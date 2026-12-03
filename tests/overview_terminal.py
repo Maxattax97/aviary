@@ -20,7 +20,7 @@ def main() -> None:
             terminal.expect("Open completion notices: 0")
             terminal.send("p")
             terminal.expect("In-flight projects")
-            terminal.expect("launch — blocked · priority 5")
+            terminal.expect("launch — blocked · unknown · priority 5")
             terminal.expect("Release the first build")
             terminal.send("p")
             terminal.expect("Pending decisions: 0")

@@ -364,6 +364,36 @@ struct ProjectRecord {
     pending_decision: Option<i64>,
 }
 
+#[derive(Debug, PartialEq, Eq)]
+enum WorkFreshness {
+    Fresh,
+    Stale,
+    Unknown,
+}
+
+fn work_freshness(reported_at: Option<i64>, now: Option<i64>, stale_after: u64) -> WorkFreshness {
+    match reported_at
+        .zip(now)
+        .and_then(|(reported, now)| now.checked_sub(reported))
+    {
+        Some(age) if age >= 0 => {
+            if u64::try_from(age).is_ok_and(|age| age >= stale_after) {
+                WorkFreshness::Stale
+            } else {
+                WorkFreshness::Fresh
+            }
+        }
+        _ => WorkFreshness::Unknown,
+    }
+}
+
+fn current_unix_time() -> Option<i64> {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()
+        .and_then(|time| i64::try_from(time.as_secs()).ok())
+}
+
 fn project_detail_lines(project: &ProjectRecord, width: usize) -> Vec<String> {
     let owners = project
         .owners
@@ -1033,6 +1063,7 @@ impl Arrivals {
 }
 
 struct View {
+    stale_after: u64,
     rendered: Option<RenderedScreen>,
     mouse_start: Option<MouseStart>,
     mouse_selection: Option<MouseSelection>,
@@ -1471,6 +1502,7 @@ impl View {
 
     fn new() -> Self {
         Self {
+            stale_after: 3600,
             rendered: None,
             mouse_start: None,
             mouse_selection: None,
@@ -2853,7 +2885,7 @@ enum Action {
     Submit(Operation),
 }
 
-pub async fn terminal(address: &str) -> Result<()> {
+pub async fn terminal(address: &str, stale_after: u64) -> Result<()> {
     // Register handlers before entering raw mode, so ordinary termination
     // signals return through the terminal guard instead of leaving raw mode set.
     let mut interrupt = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::interrupt())?;
@@ -2881,6 +2913,9 @@ pub async fn terminal(address: &str) -> Result<()> {
         EnableMouseCapture
     )?;
     let mut view = View::new();
+    view.stale_after = stale_after;
+    let mut freshness_tick = time::interval(Duration::from_secs(1));
+    freshness_tick.set_missed_tick_behavior(time::MissedTickBehavior::Skip);
     let mut screen = Terminal::new(CrosstermBackend::new(BasicColorWriter {
         inner: io::stdout(),
         pending: Vec::new(),
@@ -2900,6 +2935,9 @@ pub async fn terminal(address: &str) -> Result<()> {
     loop {
         let status_deadline = view.status_expires;
         tokio::select! {
+            _ = freshness_tick.tick(), if view.overview.as_ref().is_some_and(|overview| overview.project_mode) && !view.help => {
+                display(&mut screen, &mut view)?;
+            }
             _ = async { if let Some(deadline) = status_deadline { time::sleep_until(deadline.into()).await } else { std::future::pending().await } }, if status_deadline.is_some() => {
                 if view.status_expires.is_some_and(|deadline| Instant::now() >= deadline) {
                     view.status = None;
@@ -3806,8 +3844,17 @@ Ctrl-G opens help anywhere; Ctrl-C quits";
                         .enumerate()
                     {
                         let absolute = overview.project_scroll + index;
+                        let freshness = match work_freshness(
+                            project.reported_at,
+                            current_unix_time(),
+                            view.stale_after,
+                        ) {
+                            WorkFreshness::Fresh => "fresh",
+                            WorkFreshness::Stale => "stale",
+                            WorkFreshness::Unknown => "unknown",
+                        };
                         println!(
-                            "{}{} — {} · priority {}",
+                            "{}{} — {} · {} · priority {}",
                             if absolute == overview.project_selected {
                                 "> "
                             } else {
@@ -3815,6 +3862,7 @@ Ctrl-G opens help anywhere; Ctrl-C quits";
                             },
                             safe(&project.id),
                             safe(&project.status),
+                            freshness,
                             project.priority
                         );
                     }
@@ -4635,6 +4683,28 @@ fn render(screen: &mut Screen, view: &mut View, output: &str) -> Result<()> {
 mod tests {
     use super::*;
     use crate::protocol::DecisionRequest;
+
+    #[test]
+    fn freshness_boundary_and_unknown_clock_are_explicit() {
+        assert_eq!(
+            work_freshness(Some(100), Some(109), 10),
+            WorkFreshness::Fresh
+        );
+        assert_eq!(
+            work_freshness(Some(100), Some(110), 10),
+            WorkFreshness::Stale
+        );
+        assert_eq!(
+            work_freshness(Some(110), Some(110), 10),
+            WorkFreshness::Fresh
+        );
+        assert_eq!(work_freshness(None, Some(110), 10), WorkFreshness::Unknown);
+        assert_eq!(
+            work_freshness(Some(111), Some(110), 10),
+            WorkFreshness::Unknown
+        );
+        assert_eq!(work_freshness(Some(100), None, 10), WorkFreshness::Unknown);
+    }
 
     fn request(recommendation: Option<usize>, count: usize) -> PendingRequest {
         PendingRequest {

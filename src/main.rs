@@ -55,6 +55,9 @@ enum Command {
         /// Start or reuse a local service on an explicit loopback address.
         #[arg(long, conflicts_with = "address")]
         local_address: Option<std::net::SocketAddr>,
+        /// Mark a project update stale after this many seconds (provisional default: 3600).
+        #[arg(long, default_value_t = 3600, value_parser = clap::value_parser!(u64).range(1..))]
+        stale_after: u64,
     },
     /// Send a JSON operation, or read it from standard input with -.
     Call { address: String, operation: String },
@@ -89,6 +92,7 @@ impl Command {
             Self::Terminal {
                 address,
                 local_address,
+                stale_after,
             } => {
                 let address = match address {
                     Some(address) => address,
@@ -99,7 +103,7 @@ impl Command {
                         address
                     }
                 };
-                client::terminal(&address).await
+                client::terminal(&address, stale_after).await
             }
             Self::Call { address, operation } => {
                 let response = network::call(&address, &parse_operation(&operation)?).await?;
@@ -161,7 +165,8 @@ mod tests {
             cli.command,
             Command::Terminal {
                 address: None,
-                local_address: None
+                local_address: None,
+                stale_after: 3600
             }
         ));
         assert!(Cli::try_parse_from([
@@ -172,5 +177,6 @@ mod tests {
             DEFAULT_ADDRESS
         ])
         .is_err());
+        assert!(Cli::try_parse_from(["aviary", "tui", "--stale-after", "0"]).is_err());
     }
 }

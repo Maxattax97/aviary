@@ -107,10 +107,12 @@ class Terminal:
         *,
         cwd: Path | None = None,
         env: dict[str, str] | None = None,
+        args: list[str] | None = None,
     ) -> None:
         self.service = service
         self.cwd = cwd
         self.env = env
+        self.args = args or []
 
     def __enter__(self) -> Terminal:
         self.master, self.slave = pty.openpty()
@@ -123,7 +125,7 @@ class Terminal:
         self.decoder = codecs.getincrementaldecoder("utf-8")("replace")
         try:
             self.process = subprocess.Popen(
-                [str(BINARY), "tui", self.service.address],
+                [str(BINARY), "tui", self.service.address, *self.args],
                 stdin=self.slave,
                 stdout=self.slave,
                 stderr=self.slave,

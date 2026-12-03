@@ -471,6 +471,10 @@ Aviary integrations use a harness-neutral contract and portable guidance. US-089
 
 ## Open baseline decisions
 
+### Project freshness prototype (2026-12-02)
+
+The terminal provisionally classifies a project report as stale at an age greater than or equal to the configurable `--stale-after` threshold, with a default of 3600 seconds. It compares the report's service-recorded Unix seconds to the terminal's wall clock. A missing report, unavailable clock, or future timestamp is unknown. Blocked remains an independent project state, and a fresh report is not a health judgment. Only `report_project_work` supplies the meaningful update used here; changing priority or state does not reset it, and replaying an old report cannot make it recent. The project view redraws as time passes without periodic service reads. This is a configurable prototype, not an operator-approved threshold; clock synchronization, non-project work and representative review remain open.
+
 ### Project work reports (2026-12-02)
 
 The existing managed project is the first work record in the in-flight prototype. A `report_project_work` action retains an explicit, nonempty set of owner labels and a meaningful update, with an independent identity and service-assigned timestamp; identical retries return the original report without moving it ahead of later reports. Existing project state remains managed through `update_project`. The project view shows the latest report, missing owners or update as unknown, and the lowest-ID linked decision that is still pending. Completed projects leave the in-flight list. Project status changes or priority edits do not count as a work report. This prototype does not yet aggregate work that is not represented by a project, and it does not define a stale threshold. These choices need realistic operator review under P-13.

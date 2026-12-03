@@ -149,6 +149,8 @@ Projects are managed labels independent of agents and workspaces. Create and lis
 
 Agents can report owners and a meaningful update for a project with `report_project_work`. The in-flight project view displays the latest report and a linked pending decision, and shows missing reports as unknown. It currently covers managed projects, not all work in the service; see the [CLI reference](docs/cli.md) for the retry contract.
 
+The project view labels the age of each report fresh, stale or unknown alongside the project's state. The provisional stale threshold is one hour; set `aviary tui --stale-after SECONDS` to change it. The label compares service and terminal wall clocks, and a recent report does not establish health.
+
 ```sh
 ./target/debug/aviary call 127.0.0.1:7432 '{"op":"create_project","id":"launch","description":"Launch work","status":"in_progress","priority":4}'
 ./target/debug/aviary call 127.0.0.1:7432 '{"op":"list_projects"}'
