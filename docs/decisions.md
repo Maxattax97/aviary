@@ -568,3 +568,7 @@ The terminal requests a steady block cursor and shows it at the instruction/shar
 ## Primary editor selection (2026-12-03)
 
 Shift with Left/Right or Home/End extends a visible selection in instruction, shared-work, follow-up and custom-answer drafts. Selection boundaries follow grapheme clusters; typing and bracketed paste replace the selection, while Backspace/Delete remove it. Unshifted arrows collapse a selection to the corresponding edge. Suspended drafts retain their selection with their original target; an unconfirmed instruction remains locked against content edits. Terminal support for shifted keys and selection in other fields remain open.
+
+## Reply editor controls (2026-12-03)
+
+Reply identity and text fields use the same grapheme-aware navigation, selection and block-cursor presentation as instruction drafts. Ctrl-N inserts a newline in the reply body; the review represents it with `↵` before explicit confirmation. The existing review stage retains the exact reply and identity for an unchanged retry after an unconfirmed result. Selection and cursor support in recipient, search and history lookup fields remain open.

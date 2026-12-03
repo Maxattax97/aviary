@@ -2216,20 +2216,23 @@ impl View {
             }
             if composer.reply_to.is_none() {
                 let body = &mut composer.fields[3];
-                delete_selection(body, &mut composer.cursor, &mut composer.selection_anchor);
-                let at = body
-                    .grapheme_indices(true)
-                    .nth(composer.cursor)
-                    .map(|(i, _)| i)
-                    .unwrap_or(body.len());
-                body.insert_str(at, text);
-                composer.cursor = body[..at + text.len()].graphemes(true).count();
+                insert_draft(
+                    body,
+                    &mut composer.cursor,
+                    &mut composer.selection_anchor,
+                    text,
+                );
                 return Action::Redraw;
             }
             if composer.stage < composer.review_stage() {
                 let index = composer.editing_field();
                 if let Some(field) = composer.fields.get_mut(index) {
-                    field.push_str(text);
+                    insert_draft(
+                        field,
+                        &mut composer.cursor,
+                        &mut composer.selection_anchor,
+                        text,
+                    );
                     return Action::Redraw;
                 }
             }
@@ -2383,111 +2386,13 @@ impl View {
                             return Action::SendInstruction(message);
                         }
                     }
-                    KeyCode::Left | KeyCode::Right => move_horizontal(
-                        &mut composer.cursor,
-                        &mut composer.selection_anchor,
-                        composer.fields[3].graphemes(true).count(),
-                        key.code == KeyCode::Right,
-                        key.modifiers.contains(KeyModifiers::SHIFT),
-                    ),
-                    KeyCode::Home | KeyCode::Char('a')
-                        if key.code == KeyCode::Home
-                            || key.modifiers.contains(KeyModifiers::CONTROL) =>
-                    {
-                        let next = line_boundary(
-                            composer.fields[3].graphemes(true).map(|g| g == "\n"),
-                            composer.cursor,
-                            false,
-                        );
-                        move_selection(
-                            &mut composer.cursor,
-                            &mut composer.selection_anchor,
-                            next,
-                            key.modifiers.contains(KeyModifiers::SHIFT),
-                        );
-                    }
-                    KeyCode::End | KeyCode::Char('e')
-                        if key.code == KeyCode::End
-                            || key.modifiers.contains(KeyModifiers::CONTROL) =>
-                    {
-                        let next = line_boundary(
-                            composer.fields[3].graphemes(true).map(|g| g == "\n"),
-                            composer.cursor,
-                            true,
-                        );
-                        move_selection(
-                            &mut composer.cursor,
-                            &mut composer.selection_anchor,
-                            next,
-                            key.modifiers.contains(KeyModifiers::SHIFT),
-                        );
-                    }
-                    KeyCode::Backspace if composer.error.is_none() => {
-                        if delete_selection(
+                    _ if composer.error.is_none() => {
+                        edit_draft_key(
                             &mut composer.fields[3],
                             &mut composer.cursor,
                             &mut composer.selection_anchor,
-                        ) {
-                            return Action::Redraw;
-                        }
-                        if composer.cursor == 0 {
-                            return Action::Redraw;
-                        }
-                        let start = composer.fields[3]
-                            .grapheme_indices(true)
-                            .nth(composer.cursor - 1)
-                            .map(|(i, _)| i)
-                            .unwrap_or(0);
-                        let end = composer.fields[3]
-                            .grapheme_indices(true)
-                            .nth(composer.cursor)
-                            .map(|(i, _)| i)
-                            .unwrap_or(composer.fields[3].len());
-                        composer.fields[3].replace_range(start..end, "");
-                        composer.cursor -= 1;
-                    }
-                    KeyCode::Delete if composer.error.is_none() => {
-                        let body = &mut composer.fields[3];
-                        if delete_selection(
-                            body,
-                            &mut composer.cursor,
-                            &mut composer.selection_anchor,
-                        ) {
-                            return Action::Redraw;
-                        }
-                        if composer.cursor < body.graphemes(true).count() {
-                            let start = body
-                                .grapheme_indices(true)
-                                .nth(composer.cursor)
-                                .map_or(body.len(), |(i, _)| i);
-                            let end = body
-                                .grapheme_indices(true)
-                                .nth(composer.cursor + 1)
-                                .map_or(body.len(), |(i, _)| i);
-                            body.replace_range(start..end, "");
-                        }
-                    }
-                    KeyCode::Char(c)
-                        if composer.error.is_none()
-                            && !c.is_control()
-                            && !key
-                                .modifiers
-                                .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) =>
-                    {
-                        delete_selection(
-                            &mut composer.fields[3],
-                            &mut composer.cursor,
-                            &mut composer.selection_anchor,
+                            key,
                         );
-                        let at = composer.fields[3]
-                            .grapheme_indices(true)
-                            .nth(composer.cursor)
-                            .map(|(i, _)| i)
-                            .unwrap_or(composer.fields[3].len());
-                        composer.fields[3].insert(at, c);
-                        composer.cursor = composer.fields[3][..at + c.len_utf8()]
-                            .graphemes(true)
-                            .count();
                     }
                     _ => {}
                 }
@@ -2527,25 +2432,20 @@ impl View {
                         .is_some_and(|field| !field.is_empty());
                     if valid {
                         composer.stage += 1;
+                        composer.cursor = 0;
+                        composer.selection_anchor = None;
                         composer.error = None;
                     }
                 }
-                KeyCode::Backspace if composer.stage < composer.review_stage() => {
+                _ if composer.stage < composer.review_stage() && composer.error.is_none() => {
                     let index = composer.editing_field();
                     if let Some(field) = composer.fields.get_mut(index) {
-                        field.pop();
-                    }
-                }
-                KeyCode::Char(c)
-                    if composer.stage < composer.review_stage()
-                        && !c.is_control()
-                        && !key
-                            .modifiers
-                            .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) =>
-                {
-                    let index = composer.editing_field();
-                    if let Some(field) = composer.fields.get_mut(index) {
-                        field.push(c);
+                        edit_draft_key(
+                            field,
+                            &mut composer.cursor,
+                            &mut composer.selection_anchor,
+                            key,
+                        );
                     }
                 }
                 _ => {}
@@ -4231,6 +4131,85 @@ fn move_horizontal(
     move_selection(cursor, anchor, next, shift);
 }
 
+fn insert_draft(text: &mut String, cursor: &mut usize, anchor: &mut Option<usize>, inserted: &str) {
+    delete_selection(text, cursor, anchor);
+    let at = text
+        .grapheme_indices(true)
+        .nth(*cursor)
+        .map_or(text.len(), |(i, _)| i);
+    text.insert_str(at, inserted);
+    *cursor = text[..at + inserted.len()].graphemes(true).count();
+}
+
+fn edit_draft_key(
+    text: &mut String,
+    cursor: &mut usize,
+    anchor: &mut Option<usize>,
+    key: KeyEvent,
+) {
+    match key.code {
+        KeyCode::Left | KeyCode::Right => move_horizontal(
+            cursor,
+            anchor,
+            text.graphemes(true).count(),
+            key.code == KeyCode::Right,
+            key.modifiers.contains(KeyModifiers::SHIFT),
+        ),
+        KeyCode::Home | KeyCode::Char('a')
+            if key.code == KeyCode::Home || key.modifiers.contains(KeyModifiers::CONTROL) =>
+        {
+            let next = line_boundary(text.graphemes(true).map(|g| g == "\n"), *cursor, false);
+            move_selection(
+                cursor,
+                anchor,
+                next,
+                key.modifiers.contains(KeyModifiers::SHIFT),
+            );
+        }
+        KeyCode::End | KeyCode::Char('e')
+            if key.code == KeyCode::End || key.modifiers.contains(KeyModifiers::CONTROL) =>
+        {
+            let next = line_boundary(text.graphemes(true).map(|g| g == "\n"), *cursor, true);
+            move_selection(
+                cursor,
+                anchor,
+                next,
+                key.modifiers.contains(KeyModifiers::SHIFT),
+            );
+        }
+        KeyCode::Backspace | KeyCode::Delete => {
+            if delete_selection(text, cursor, anchor) {
+                return;
+            }
+            let count = text.graphemes(true).count();
+            let start = if key.code == KeyCode::Backspace {
+                cursor.saturating_sub(1)
+            } else {
+                *cursor
+            };
+            let end = if key.code == KeyCode::Backspace {
+                *cursor
+            } else {
+                (*cursor + 1).min(count)
+            };
+            if start != end {
+                *anchor = Some(start);
+                *cursor = end;
+                delete_selection(text, cursor, anchor);
+            }
+        }
+        KeyCode::Char(c)
+            if !c.is_control()
+                && !key
+                    .modifiers
+                    .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) =>
+        {
+            insert_draft(text, cursor, anchor, &c.to_string());
+        }
+        _ => {}
+    }
+}
+
 fn line_boundary(units: impl Iterator<Item = bool>, cursor: usize, end: bool) -> usize {
     let breaks: Vec<bool> = units.collect();
     let cursor = cursor.min(breaks.len());
@@ -4302,6 +4281,49 @@ fn safe_draft(text: &str) -> String {
             }
         })
         .collect()
+}
+
+fn draft_preview(
+    text: &str,
+    cursor: usize,
+    anchor: Option<usize>,
+    width: u16,
+) -> (String, usize, Option<(usize, usize)>) {
+    let capacity = usize::from(width.saturating_sub(4)).max(1) / 2;
+    let start = cursor.saturating_sub(capacity.saturating_sub(1));
+    let visible: String = text.graphemes(true).skip(start).take(capacity).collect();
+    let before_cursor: String = text
+        .graphemes(true)
+        .skip(start)
+        .take(cursor.saturating_sub(start))
+        .collect();
+    let column =
+        usize::from(start > 0) + UnicodeWidthStr::width(safe_draft(&before_cursor).as_str());
+    let selection = selection_range(cursor, anchor).and_then(|(lo, hi)| {
+        let lo = lo.max(start);
+        let hi = hi.min(start + capacity).min(text.graphemes(true).count());
+        if lo >= hi {
+            return None;
+        }
+        let before: String = text.graphemes(true).skip(start).take(lo - start).collect();
+        let selected: String = text.graphemes(true).skip(lo).take(hi - lo).collect();
+        let left = usize::from(start > 0) + UnicodeWidthStr::width(safe_draft(&before).as_str());
+        Some((
+            left,
+            left + UnicodeWidthStr::width(safe_draft(&selected).as_str()),
+        ))
+    });
+    let preview = format!(
+        "{}{}{}",
+        if start > 0 { "…" } else { "" },
+        safe_draft(&visible),
+        if start + capacity < text.graphemes(true).count() {
+            "…"
+        } else {
+            ""
+        }
+    );
+    (preview, column, selection)
 }
 
 // Do not let remote content inject terminal control sequences.
@@ -4386,7 +4408,7 @@ fn composer_pages(composer: &Composer) -> Vec<String> {
             "Request: {request_id}   To: {}   Identity: {}   Reply: {}",
             safe(target),
             safe(identity),
-            safe(channel)
+            safe_draft(channel)
         ));
     }
     if composer.shared_work {
@@ -4530,33 +4552,8 @@ Ctrl-G opens help anywhere; Ctrl-C quits";
             }
             let body = &composer.fields[3];
             let (width, _) = terminal::size().unwrap_or((80, 24));
-            let capacity = usize::from(width.saturating_sub(4)).max(1) / 2;
-            let start = composer.cursor.saturating_sub(capacity.saturating_sub(1));
-            let visible: String = body.graphemes(true).skip(start).take(capacity).collect();
-            let before_cursor: String = body
-                .graphemes(true)
-                .skip(start)
-                .take(composer.cursor.saturating_sub(start))
-                .collect();
-            let cursor_column = UnicodeWidthStr::width(safe_draft(&before_cursor).as_str())
-                + usize::from(start > 0);
-            let highlighted =
-                selection_range(composer.cursor, composer.selection_anchor).and_then(|(lo, hi)| {
-                    let lo = lo.max(start);
-                    let hi = hi.min(start + capacity).min(body.graphemes(true).count());
-                    if lo >= hi {
-                        return None;
-                    }
-                    let before: String =
-                        body.graphemes(true).skip(start).take(lo - start).collect();
-                    let selected: String = body.graphemes(true).skip(lo).take(hi - lo).collect();
-                    let left = usize::from(start > 0)
-                        + UnicodeWidthStr::width(safe_draft(&before).as_str());
-                    Some((
-                        left,
-                        left + UnicodeWidthStr::width(safe_draft(&selected).as_str()),
-                    ))
-                });
+            let (visible, cursor_column, highlighted) =
+                draft_preview(body, composer.cursor, composer.selection_anchor, width);
             let (title, destination, target) = if composer.shared_work {
                 (
                     "Compose shared work",
@@ -4588,10 +4585,7 @@ Ctrl-G opens help anywhere; Ctrl-C quits";
                 )
             };
             let body_row = output.lines().count() + 3;
-            println!("{title}\r\n{destination}\r\n{target}\r\n{}{}{}\r\n{}^\r\nEnter sends; Ctrl-N newline; ←/→ moves; Esc discards.",
-                if start > 0 { "…" } else { "" }, safe_draft(&visible),
-                if start + capacity < body.graphemes(true).count() { "…" } else { "" },
-                " ".repeat(cursor_column));
+            println!("{title}\r\n{destination}\r\n{target}\r\n{visible}\r\n{}^\r\nEnter sends; Ctrl-N newline; ←/→ moves; Esc discards.", " ".repeat(cursor_column));
             if view.busy {
                 println!("Sending — outcome unconfirmed.");
             }
@@ -4614,25 +4608,23 @@ Ctrl-G opens help anywhere; Ctrl-C quits";
                 highlighted.map(|(lo, hi)| (body_row, lo, hi)),
             );
         }
-        let labels = ["Instruction text"];
         if composer.stage < composer.review_stage() {
             let reply_labels = ["Retry identity (unique deployment-wide)", "Reply text"];
-            let (title, labels) = if composer.reply_to.is_some() {
-                ("Compose reply", reply_labels.as_slice())
-            } else {
-                ("Compose instruction", labels.as_slice())
-            };
-            println!(
-                "{}: {}\r\n{}\r\n\r\nEnter continues; Esc cancels; Ctrl-G help.",
-                title,
-                labels.get(composer.stage).unwrap_or(&""),
-                preview_tail(
-                    composer
-                        .fields
-                        .get(composer.editing_field())
-                        .map(String::as_str)
-                        .unwrap_or("")
-                )
+            let field = composer
+                .fields
+                .get(composer.editing_field())
+                .expect("reply editing stage has a field");
+            let (width, _) = terminal::size().unwrap_or((80, 24));
+            let (visible, column, highlighted) =
+                draft_preview(field, composer.cursor, composer.selection_anchor, width);
+            let body_row = output.lines().count() + 1;
+            println!("Compose reply: {}\r\n{visible}\r\n{}^\r\nEnter continues; Esc cancels; Ctrl-G help.", reply_labels.get(composer.stage).unwrap_or(&""), " ".repeat(column));
+            return render_with_cursor(
+                screen,
+                view,
+                &output,
+                (!view.busy).then_some((body_row, column)),
+                highlighted.map(|(lo, hi)| (body_row, lo, hi)),
             );
         } else {
             let pages = composer_pages(composer);
