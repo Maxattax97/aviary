@@ -730,6 +730,10 @@ Local tests cover XDG and HOME resolution, legacy-store refusal, startup reuse a
 
 The service count test exercises empty, pending, deferred, answered and restarted states. `tests/decision_count_terminal.py` exercises live updates in Inbox and Notices, disconnection, reconnection and an independent count-read failure while the inbox remains visible. `cargo test --locked`, `tests/terminal_pty.py` and `tests/tmux_smoke.py` also passed; the tmux help-scroll fixture was adjusted for the current help length. Local loopback and process restart do not establish remote operation, OS-crash durability or representative operator acceptance.
 
+## Decision defaults and guidance (2026-12-03)
+
+Local checks cover first-suggestion and custom preselection without automatic submission, recommendation-first rendering with a separate reason, and guidance for actionable choices and importance. `cargo test --locked -- --test-threads=1` passed 32 unit and 27 integration tests; `tests/default_selection_terminal.py`, `tests/terminal_pty.py`, `tests/tmux_smoke.py` and `tests/skill_smoke.py` passed locally. A prior parallel Rust run failed when the sidecar-lock test could not reacquire a released lock; the serial rerun passed, without establishing the cause of that failure. Representative guidance and operator review remain open.
+
 The linked requirements specify the test fixtures and observable pass conditions. Use a disposable store and distinct participant labels for integration tests. Record the commit, platform, configuration, observed result and artifacts for each execution. Force interrupted writes or acknowledgments only in test fixtures. Process-kill evidence and loopback exercises leave OS-crash and trusted multi-machine acceptance open.
 
 | Test | Requirement | Method | Status |

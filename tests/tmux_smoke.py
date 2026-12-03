@@ -74,7 +74,7 @@ def main() -> None:
                 service.address,
             )
             screen = wait_for_screen("Approve tmux check?")
-            assert "> 1. Yes (recommended: Ready)" in screen, screen
+            assert "> 1. Yes" in screen and "Recommendation reason: Ready" in screen, screen
             assert service.call({"op": "get", "id": request_id})["answer"] is None
             tmux("send-keys", "-t", "aviary:", "Enter")
             service.wait_for(
@@ -297,7 +297,7 @@ def main() -> None:
             tmux("resize-window", "-t", "aviary:", "-x", "100", "-y", "15")
             deadline = time.monotonic() + 8
             while time.monotonic() < deadline:
-                screen = wait_for_screen("[rec]")
+                screen = wait_for_screen("Long answer review")
                 if any(len(line) >= 90 for line in screen.splitlines()):
                     break
                 time.sleep(0.05)

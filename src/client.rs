@@ -1622,9 +1622,7 @@ impl View {
         self.detail_scroll.set(0);
         self.detail_anchor.set((0, 0, 0));
         self.follow_answer = true;
-        self.selected = self
-            .current()
-            .and_then(|r| r.request.recommendation.map(|_| 0));
+        self.selected = self.current().map(|_| 0);
         self.editing = false;
         self.priority_edit = false;
         self.detail_page = None;
@@ -4230,6 +4228,15 @@ Ctrl-G opens help anywhere; Ctrl-C quits";
         if let Some(explanation) = &request.explanation {
             println!("{}\r", preview(&format!("Explanation: {explanation}")));
         }
+        if request.recommendation.is_some() {
+            println!(
+                "{}\r",
+                preview(&format!(
+                    "Recommendation reason: {}",
+                    request.reason.as_deref().unwrap_or("")
+                ))
+            );
+        }
         let choices = view.choices();
         // Leave space for the queue header, explanation and help. Follow the
         // selection so a long list cannot scroll the selected choice away.
@@ -4248,28 +4255,7 @@ Ctrl-G opens help anywhere; Ctrl-C quits";
             };
             if let Some(index) = choices.get(position) {
                 if let Some(option) = request.options.get(*index) {
-                    let recommended = if Some(*index) == request.recommendation {
-                        format!(
-                            " (recommended: {})",
-                            safe(request.reason.as_deref().unwrap_or(""))
-                        )
-                    } else {
-                        String::new()
-                    };
-                    let line = format!(
-                        "{} {}. {}{}",
-                        selected_mark,
-                        position + 1,
-                        option,
-                        recommended
-                    );
-                    let line = if Some(*index) == request.recommendation
-                        && preview(&line) != safe(&line)
-                    {
-                        format!("{} {}. [rec] {}", selected_mark, position + 1, option)
-                    } else {
-                        line
-                    };
+                    let line = format!("{} {}. {}", selected_mark, position + 1, option);
                     println!("{}\r", preview(&line));
                 }
             } else {
@@ -4425,6 +4411,12 @@ fn display_queue(screen: &mut Screen, view: &mut View) -> Result<()> {
                 if let Some(context) = &r.context {
                     text.push_str(&format!("Context: {}\n", safe(context)));
                 }
+                if r.recommendation.is_some() {
+                    text.push_str(&format!(
+                        "Recommendation: first answer\nRecommendation reason: {}\n",
+                        safe(r.reason.as_deref().unwrap_or(""))
+                    ));
+                }
                 text.push_str("Answers:\n");
                 for (position, index) in view.choices().iter().enumerate() {
                     let option = r.options.get(*index).map(String::as_str).unwrap_or("");
@@ -4433,27 +4425,8 @@ fn display_queue(screen: &mut Screen, view: &mut View) -> Result<()> {
                     } else {
                         " "
                     };
-                    let rec = if Some(*index) == r.recommendation {
-                        format!(
-                            " (recommended: {})",
-                            safe(r.reason.as_deref().unwrap_or(""))
-                        )
-                    } else {
-                        String::new()
-                    };
-                    let prefix = if Some(*index) == r.recommendation && option.chars().count() > 30
-                    {
-                        "[rec] "
-                    } else {
-                        ""
-                    };
                     let option_start = text.chars().count();
-                    text.push_str(&format!(
-                        "{mark} {}. {prefix}{}{}\n",
-                        position + 1,
-                        safe(option),
-                        rec
-                    ));
+                    text.push_str(&format!("{mark} {}. {}\n", position + 1, safe(option)));
                     if view.selected == Some(position) {
                         selected_option_range = Some((option_start, text.chars().count() - 1));
                     }
@@ -4654,7 +4627,7 @@ fn display_queue(screen: &mut Screen, view: &mut View) -> Result<()> {
                 saved_scroll.get()
             }
             .min(max_scroll);
-            if !view.inbox_view && !view.notice_view && view.follow_answer {
+            if !view.inbox_view && !view.notice_view && !view.list_focus && view.follow_answer {
                 if let Some(answer_line) = lines.iter().position(|(line, _)| line.starts_with("> "))
                 {
                     scroll = answer_line
@@ -5090,7 +5063,12 @@ mod tests {
         let mut view = View::new();
         view.update(vec![request(None, 12)]);
         view.request_loaded = true;
-        assert!(matches!(view.key(key(KeyCode::Enter)), Action::None));
+        assert_eq!(view.selected, Some(0));
+        assert!(!view.editing && !view.busy);
+        assert!(matches!(
+            view.key(key(KeyCode::Enter)),
+            Action::Submit(Operation::Answer { id: 42, index: 0 })
+        ));
         for _ in 0..13 {
             view.key(key(KeyCode::Char('j')));
         }
@@ -5102,6 +5080,18 @@ mod tests {
         assert!(
             matches!(view.key(key(KeyCode::Enter)), Action::Submit(Operation::AnswerCustom { id: 42, value }) if value == "鳥 q")
         );
+    }
+
+    #[test]
+    fn empty_suggestions_preselect_custom_without_editing_or_submission() {
+        let mut view = View::new();
+        view.update(vec![request(None, 0)]);
+        view.request_loaded = true;
+        assert_eq!(view.selected, Some(0));
+        assert!(!view.editing && !view.busy && view.custom.is_empty());
+        assert!(matches!(view.key(key(KeyCode::Enter)), Action::Redraw));
+        assert!(view.editing && view.custom.is_empty());
+        assert!(matches!(view.key(key(KeyCode::Enter)), Action::Redraw));
     }
 
     #[test]

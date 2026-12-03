@@ -83,9 +83,9 @@
 | SYS-075 | US-082 | V1 proposed | T-083 (test) | P-09.1 | Proposed; interaction and paste priority need review |
 | SYS-076 | US-077 | V1 proposed | T-084 (test) | P-09.1 | Proposed; Markdown subset and terminal limits open |
 | SYS-077 | US-077 | V1 proposed | T-085 (test) | P-09.2 | Proposed; compact properties and time format open |
-| SYS-078 | US-013, US-014 | V1 | T-086 | P-09.3 | Revised criterion. Not run |
+| SYS-078 | US-013, US-014 | V1 | T-086 | P-09.3 | Local terminal and guidance examples exercised; representative review open |
 | SYS-079 | US-086 | V1 proposed | T-087 (test) | P-09.4 | Proposed; command-request handling unresolved |
-| SYS-080 | US-013, US-085 | V1 proposed | T-088 (inspection/test) | P-09.3 | Proposed; priority mapping and skill policy open |
+| SYS-080 | US-013, US-085 | V1 proposed | T-088 (inspection/test) | P-09.3 | Local terminal and guidance examples exercised; representative review open |
 | SYS-081 | US-030 | V1 proposed | T-089 (test) | P-09.5 | Proposed; latency bound not selected |
 | SYS-082 | US-077 | V1 proposed | T-090 (test) | P-09.2 | Proposed; reported defect not reproduced |
 | SYS-083 | US-088 | V1 | T-091 | P-09.4 | Local protocol and TUI evidence. Full acceptance open |
