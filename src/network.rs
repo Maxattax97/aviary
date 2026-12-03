@@ -339,6 +339,7 @@ pub async fn serve(database_path: &str, address: &str, ready: bool) -> Result<()
                 | Operation::DismissNotice { .. }
                 | Operation::CreateProject { .. }
                 | Operation::UpdateProject { .. }
+                | Operation::ReportAgentStatus { .. }
                 | Operation::AssociateDecision { .. }
         );
         tracing::debug!("processing request");

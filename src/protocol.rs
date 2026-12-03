@@ -71,6 +71,15 @@ pub enum Operation {
         priority: u8,
     },
     ListProjects,
+    ReportAgentStatus {
+        identity: String,
+        agent: String,
+        status: String,
+    },
+    AgentStatusPage {
+        #[serde(default)]
+        offset: usize,
+    },
     AssociateDecision {
         id: i64,
         project_id: Option<String>,

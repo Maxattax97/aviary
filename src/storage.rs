@@ -77,7 +77,7 @@ impl Storage {
     }
 
     async fn migrate(pool: &SqlitePool) -> Result<()> {
-        const CURRENT_SCHEMA_VERSION: i64 = 3;
+        const CURRENT_SCHEMA_VERSION: i64 = 4;
         let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
         let version: i64 = sqlx::query_scalar("PRAGMA user_version")
             .fetch_one(&mut *tx)
@@ -139,6 +139,18 @@ impl Storage {
                 .execute(&mut *tx)
                 .await?;
         }
+        if version < 4 {
+            sqlx::query("CREATE TABLE agent_status_reports (id INTEGER PRIMARY KEY, identity TEXT NOT NULL UNIQUE, agent TEXT NOT NULL, status TEXT NOT NULL, reported_at INTEGER NOT NULL DEFAULT (unixepoch()))")
+                .execute(&mut *tx).await?;
+            sqlx::query(
+                "CREATE INDEX agent_status_reports_latest ON agent_status_reports(agent, id DESC)",
+            )
+            .execute(&mut *tx)
+            .await?;
+            sqlx::query("PRAGMA user_version = 4")
+                .execute(&mut *tx)
+                .await?;
+        }
         tx.commit().await?;
         Ok(())
     }
@@ -168,6 +180,12 @@ impl Storage {
                     .await
             }
             Operation::ListProjects => self.list_projects().await,
+            Operation::ReportAgentStatus {
+                identity,
+                agent,
+                status,
+            } => self.report_agent_status(identity, agent, status).await,
+            Operation::AgentStatusPage { offset } => self.agent_status_page(offset).await,
             Operation::AssociateDecision { id, project_id } => {
                 self.associate_decision(id, project_id).await
             }
@@ -263,6 +281,73 @@ impl Storage {
                     .await
             }
         }
+    }
+
+    async fn report_agent_status(
+        &self,
+        identity: String,
+        agent: String,
+        status: String,
+    ) -> Result<Value> {
+        if identity.trim().is_empty()
+            || agent.trim().is_empty()
+            || status.trim().is_empty()
+            || identity.len() > 256
+            || agent.len() > 256
+            || status.len() > 4096
+        {
+            return Err(AppError::InvalidRequest);
+        }
+        let payload = serde_json::to_string(
+            &json!({"identity": identity, "agent": agent, "status": status}),
+        )?;
+        let mut tx = self.pool.begin().await?;
+        let inserted = sqlx::query("INSERT INTO submission_keys (identity, kind, payload) VALUES (?, 'agent_status', ?) ON CONFLICT(identity) DO NOTHING")
+            .bind(&identity).bind(&payload).execute(&mut *tx).await?.rows_affected() == 1;
+        let id = if inserted {
+            let id = sqlx::query(
+                "INSERT INTO agent_status_reports(identity,agent,status) VALUES (?,?,?)",
+            )
+            .bind(&identity)
+            .bind(&agent)
+            .bind(&status)
+            .execute(&mut *tx)
+            .await?
+            .last_insert_rowid();
+            sqlx::query("UPDATE submission_keys SET record_id = ? WHERE identity = ?")
+                .bind(id)
+                .bind(&identity)
+                .execute(&mut *tx)
+                .await?;
+            id
+        } else {
+            Self::retry_id(&mut tx, &identity, "agent_status", &payload).await?
+        };
+        let reported_at: i64 =
+            sqlx::query_scalar("SELECT reported_at FROM agent_status_reports WHERE id = ?")
+                .bind(id)
+                .fetch_one(&mut *tx)
+                .await?;
+        tx.commit().await?;
+        Ok(json!({"id":id,"agent":agent,"status":status,"reported_at":reported_at}))
+    }
+
+    async fn agent_status_page(&self, offset: usize) -> Result<Value> {
+        let sql_offset = i64::try_from(offset).map_err(|_| AppError::InvalidRequest)?;
+        let rows: Vec<(String, Option<String>, Option<i64>)> = sqlx::query_as(
+            "WITH known(agent) AS (SELECT value FROM channels, json_each(channels.members) WHERE value != 'operator' UNION SELECT json_extract(payload, '$.agent') FROM requests UNION SELECT agent FROM agent_status_reports) SELECT known.agent, r.status, r.reported_at FROM known LEFT JOIN agent_status_reports r ON r.id = (SELECT id FROM agent_status_reports WHERE agent=known.agent ORDER BY id DESC LIMIT 1) WHERE known.agent IS NOT NULL AND known.agent != '' ORDER BY known.agent LIMIT 101 OFFSET ?")
+            .bind(sql_offset).fetch_all(&self.pool).await?;
+        let mut page = PageBuilder::new(offset);
+        let mut more = false;
+        for (index, (agent, status, reported_at)) in rows.into_iter().enumerate() {
+            if index == 100
+                || !page.push(json!({"agent":agent,"status":status,"reported_at":reported_at}))?
+            {
+                more = true;
+                break;
+            }
+        }
+        Ok(page.finish("agents", more))
     }
 
     async fn save_project(
@@ -1544,7 +1629,7 @@ mod tests {
         )
         .fetch_one(&second.pool)
         .await?;
-        assert_eq!(version, 3);
+        assert_eq!(version, 4);
         assert_eq!(keys, 1);
         assert_eq!(positions, 1);
         first.pool.close().await;

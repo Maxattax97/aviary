@@ -365,6 +365,40 @@ struct ProjectList {
     projects: Vec<ProjectRecord>,
 }
 
+#[derive(serde::Deserialize)]
+struct AgentStatus {
+    agent: String,
+    status: Option<String>,
+    reported_at: Option<i64>,
+}
+
+#[derive(serde::Deserialize)]
+struct AgentStatusPage {
+    agents: Vec<AgentStatus>,
+    next_offset: Option<usize>,
+}
+
+fn agent_status_lines(page: &AgentStatusPage, width: usize) -> Vec<String> {
+    page.agents
+        .iter()
+        .flat_map(|agent| {
+            let text = match (&agent.status, agent.reported_at) {
+                (Some(status), Some(time)) => format!(
+                    "{}: {} (reported at Unix {})",
+                    safe(&agent.agent),
+                    safe(status),
+                    time
+                ),
+                _ => format!("{}: unknown (no status report)", safe(&agent.agent)),
+            };
+            wrap_visible(&text, width.max(1))
+                .into_iter()
+                .map(|(line, _)| line)
+                .collect::<Vec<_>>()
+        })
+        .collect()
+}
+
 #[derive(Default)]
 struct OverviewView {
     counts: Option<OverviewCounts>,
@@ -375,16 +409,30 @@ struct OverviewView {
     project_mode: bool,
     project_selected: usize,
     project_scroll: usize,
+    agent_mode: bool,
+    agent_offset: usize,
+    agent_previous: Vec<usize>,
+    agent_scroll: usize,
+    agents: Option<AgentStatusPage>,
 }
 
-async fn fetch_overview(address: &str) -> Result<(OverviewCounts, Vec<ProjectRecord>)> {
-    let (counts, projects) = tokio::try_join!(
+async fn fetch_overview(
+    address: &str,
+    offset: usize,
+) -> Result<(OverviewCounts, Vec<ProjectRecord>, AgentStatusPage)> {
+    let agent_operation = Operation::AgentStatusPage { offset };
+    let (counts, projects, agents) = tokio::try_join!(
         network::call_with_timeout(address, &Operation::Overview, READ_TIMEOUT_MS),
         network::call_with_timeout(address, &Operation::ListProjects, READ_TIMEOUT_MS),
+        network::call_with_timeout(address, &agent_operation, READ_TIMEOUT_MS),
     )?;
     let counts = serde_json::from_value(counts)?;
     let projects: ProjectList = serde_json::from_value(projects)?;
-    Ok((counts, projects.projects))
+    let agents: AgentStatusPage = serde_json::from_value(agents)?;
+    if agents.next_offset.is_some_and(|next| next <= offset) {
+        return Err(crate::error::AppError::InvalidFrame);
+    }
+    Ok((counts, projects.projects, agents))
 }
 
 #[derive(Default)]
@@ -1947,7 +1995,50 @@ impl View {
                     self.overview = None;
                     Action::CloseOverview
                 }
+                KeyCode::Char('a') => {
+                    overview.agent_mode = !overview.agent_mode;
+                    overview.project_mode = false;
+                    Action::Redraw
+                }
+                KeyCode::Char('n') if overview.agent_mode && !overview.loading => {
+                    if let Some(next) = overview.agents.as_ref().and_then(|page| page.next_offset) {
+                        overview.agent_previous.push(overview.agent_offset);
+                        overview.agent_offset = next;
+                        overview.agent_scroll = 0;
+                        overview.dirty = true;
+                        Action::LoadOverview
+                    } else {
+                        Action::None
+                    }
+                }
+                KeyCode::Char('b') if overview.agent_mode && !overview.loading => {
+                    if let Some(previous) = overview.agent_previous.pop() {
+                        overview.agent_offset = previous;
+                        overview.agent_scroll = 0;
+                        overview.dirty = true;
+                        Action::LoadOverview
+                    } else {
+                        Action::None
+                    }
+                }
+                KeyCode::Down | KeyCode::Char('j') if overview.agent_mode => {
+                    let width = usize::from(terminal::size().map(|(w, _)| w).unwrap_or(80));
+                    let len = overview
+                        .agents
+                        .as_ref()
+                        .map_or(0, |page| agent_status_lines(page, width).len());
+                    overview.agent_scroll = overview
+                        .agent_scroll
+                        .saturating_add(1)
+                        .min(len.saturating_sub(1));
+                    Action::Redraw
+                }
+                KeyCode::Up | KeyCode::Char('k') if overview.agent_mode => {
+                    overview.agent_scroll = overview.agent_scroll.saturating_sub(1);
+                    Action::Redraw
+                }
                 KeyCode::Char('p') if !overview.project_mode => {
+                    overview.agent_mode = false;
                     overview.project_mode = true;
                     overview.project_selected = 0;
                     overview.project_scroll = 0;
@@ -2741,7 +2832,7 @@ pub async fn terminal(address: &str) -> Result<()> {
     let mut history_task: Option<tokio::task::JoinHandle<_>> = None;
     let mut search_task: Option<tokio::task::JoinHandle<Result<SearchPage>>> = None;
     let mut overview_task: Option<
-        tokio::task::JoinHandle<Result<(OverviewCounts, Vec<ProjectRecord>)>>,
+        tokio::task::JoinHandle<Result<(OverviewCounts, Vec<ProjectRecord>, AgentStatusPage)>>,
     > = None;
     display(&mut screen, &mut view)?;
     loop {
@@ -2788,7 +2879,8 @@ pub async fn terminal(address: &str) -> Result<()> {
                     overview.loading = true;
                     overview.error = None;
                     let address = address.to_owned();
-                    overview_task = Some(tokio::spawn(async move { fetch_overview(&address).await }));
+                    let offset = overview.agent_offset;
+                    overview_task = Some(tokio::spawn(async move { fetch_overview(&address, offset).await }));
                     display(&mut screen, &mut view)?;
                 }
             }
@@ -2874,12 +2966,15 @@ pub async fn terminal(address: &str) -> Result<()> {
                 if let Some(overview) = &mut view.overview {
                     overview.loading = false;
                     match result {
-                        Ok((counts, projects)) => {
+                        Ok((counts, projects, agents)) => {
                             let active_count = projects.iter().filter(|project| project.status != "completed").count();
                             overview.project_selected = overview.project_selected.min(active_count.saturating_sub(1));
                             overview.project_scroll = overview.project_scroll.min(overview.project_selected);
+                            let width = usize::from(terminal::size().map(|(w, _)| w).unwrap_or(80));
+                            overview.agent_scroll = overview.agent_scroll.min(agent_status_lines(&agents, width).len().saturating_sub(1));
                             overview.counts = Some(counts);
                             overview.projects = Some(projects);
+                            overview.agents = Some(agents);
                             overview.error = None;
                         }
                         Err(error) => { overview.counts = None; overview.error = Some(error.to_string()); }
@@ -3333,7 +3428,7 @@ d defer; U retry unconfirmed deferral; p importance; c context; o answer detail
 Tab focus; d defers to queue bottom
 i inbox; n notices; m instruction; w shared work
 Instruction: Ctrl-T recipient; Ctrl-D selects group in recipient editor
-v overview; p projects/status/priority
+v overview; p projects; a agent status
 / search retained records
 Inbox: Tab focus; arrows move; r reply; H history
 Notices: Tab focus; arrows move; d dismiss
@@ -3584,6 +3679,40 @@ Ctrl-G opens help anywhere; Ctrl-C quits";
         return Ok(());
     }
     if let Some(overview) = &view.overview {
+        if overview.agent_mode {
+            println!("Agent status\r\n");
+            if view.connection_unavailable {
+                println!("Unavailable: live connection disconnected.");
+            } else if overview.loading || overview.dirty {
+                println!("Loading agent status...");
+            } else if let Some(error) = &overview.error {
+                println!("Unavailable: {}\r\nR retries.", safe(error));
+            } else if let Some(page) = &overview.agents {
+                if page.agents.is_empty() {
+                    println!("No known agents on this page.");
+                }
+                let capacity = usize::from(
+                    terminal::size()
+                        .map(|(_, h)| h)
+                        .unwrap_or(24)
+                        .saturating_sub(8),
+                )
+                .max(1);
+                let width = usize::from(terminal::size().map(|(w, _)| w).unwrap_or(80));
+                for line in agent_status_lines(page, width)
+                    .iter()
+                    .skip(overview.agent_scroll)
+                    .take(capacity)
+                {
+                    println!("{}", line);
+                }
+                if page.next_offset.is_some() {
+                    println!("More agents available.");
+                }
+            }
+            println!("\r\nj/k scroll · n/b pages · a returns · R refreshes · q closes.");
+            return render(screen, view, &output);
+        }
         if overview.project_mode {
             println!("In-flight projects\r\n");
             if view.connection_unavailable {
@@ -3655,7 +3784,7 @@ Ctrl-G opens help anywhere; Ctrl-C quits";
         } else {
             println!("Loading current counts...");
         }
-        println!("\r\np in-flight projects · R refreshes; q or Esc returns.");
+        println!("\r\np in-flight projects · a agent status · R refreshes; q or Esc returns.");
         return render(screen, view, &output);
     }
     if let Some(search) = &view.search {

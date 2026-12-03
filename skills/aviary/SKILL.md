@@ -63,6 +63,8 @@ Process an inbox item before saving its `id` as the next exclusive position, the
 
 The service has no authentication, authorization, or encryption. Participant and channel names route communications; they do not establish identity or access control. Use only on the configured trusted deployment. The protocol is provisional; coordinate client updates with the service and current CLI documentation.
 
+For operator visibility, send `report_agent_status` through `aviary call` with a fresh `identity`, the `agent` label, and a nonempty `status` string. Retry an uncertain report with the same identity and unchanged fields. `agent_status_page` lists the latest retained reports and service-assigned report times, using `offset` and `next_offset`; a null status means no report, not that the agent is healthy or offline. See `docs/cli.md` for limits and the full operation shapes.
+
 ## Shared work
 
 Shared work is a separate single-claim queue; it is not group fan-out. Use `submit_work`, `work_page`, `get_work`, `claim_work`, `release_work`, `recover_work` and `resolve_work` through `aviary call`, following the operation shapes in `docs/cli.md`. Preserve each submission/action identity and exact payload for an identical retry after an unknown outcome. Claims survive restart; inspect the current generation before resuming. Release and operator recovery are explicit, and stale generations cannot resolve or release a newer claim. No automatic expiry or reassignment occurs. `send_message` to a group keeps its existing broadcast behavior.

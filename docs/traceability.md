@@ -102,7 +102,7 @@
 | SYS-094 | US-117 | V1 | T-103 | P-12.2 | Planned / not run |
 | SYS-095 | US-117 | V1 | T-104 | P-12.2 | Planned / not run |
 | SYS-096 | US-117 | V1 | T-105 | P-12.3 | Planned / not run |
-| SYS-097 | US-113 | V1 | T-106 | P-13.1 | Planned / not run |
+| SYS-097 | US-113 | V1 | T-106 | P-13.1 | Local status report and terminal evidence; broader validation open |
 | SYS-098 | US-118 | V1 | T-107 | P-13.2 | Planned / not run |
 | SYS-099 | US-118 | V1 | T-108 | P-13.3 | Planned / not run |
 | SYS-100 | US-097 | V1 | T-109 | P-14.1 | Planned / not run |

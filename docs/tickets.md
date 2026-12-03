@@ -159,7 +159,7 @@ Each item has one primary implementation ticket in the [traceability matrix](tra
 | P-12.2 | P1 | P-12.1 | V1 | Make claim inspection and retries recoverable | — | Verify active claim inspection and original outcomes after restart and lost acknowledgment. SYS-094, SYS-095 / T-103, T-104 |
 | P-12.3 | P1 | P-12.2 | V1 | Recover a stranded claim without disturbing other claims | — | Verify old claim mutations are fenced and unaffected claims remain valid. SYS-096 / T-105 |
 | P-12.4 | P1 | P-12.3 | V1 | Resolve jointly claimed work | — | Verify partial and final completion, including a race with recovery and one retained resolution. SYS-135 / T-144 |
-| P-13.1 | P1 | — | V1 | Accept agent status reports and expose their freshness | open status interface design | Verify independent reports, report timestamps and explicit missing state. SYS-097 / T-106 |
+| P-13.1 | P1 | — | V1 | Accept agent status reports and expose their freshness | status contract recorded | Independent reports, timestamps, unknown labels, retry and restart locally exercised in the CLI and terminal; broader agent and operator validation remain open. SYS-097 / T-106 |
 | P-13.2 | P1 | P-13.1, P-08 | V1 | Show in-flight work and its relationship to owners and decisions | SYS-072, SYS-073 | Exercise active, blocked and completed work, including multiple owners and a linked decision. SYS-098 / T-107 |
 | P-13.3 | P1 | P-13.2 | V1 | Identify stale and unknown work | open stale-work decision | Verify the stale boundary with a controlled clock and observe the operator workflow with a realistic fixture. SYS-099 / T-108 |
 | P-14.1 | P1 | P-04 | V1 | Display received timestamps and advancing ages | SYS-064 | Verify elapsed ages advance without modifying records or ordering. SYS-100 / T-109 |

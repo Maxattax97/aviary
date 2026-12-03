@@ -471,6 +471,10 @@ Aviary integrations use a harness-neutral contract and portable guidance. US-089
 
 ## Open baseline decisions
 
+### Agent status reports (2026-12-02)
+
+`report_agent_status` records an immutable, individually identified self-report in the same durable transaction as its retry key. A retry returns the original report and time without superseding later reports; changed reuse of an identity is rejected. The service records wall-clock Unix seconds, while report ID orders updates even when timestamps tie. The `agent_status_page` view includes channel member labels (excluding the operator label), decision requester labels and reporting labels, with null status and time when no report exists. A label is not proof of a running agent, and neither a report nor its age establishes health or connectivity. The overview's `a` view displays these records and supports scrolling and pages. Offset pages are independent snapshots and may shift as known labels change. This implements the status-report portion of P-13; definitions of meaningful work updates and stale thresholds remain open.
+
 ### Named instruction recipient (2026-12-02)
 
 Each instruction starts with group `all` selected. Ctrl-T opens a recipient editor; Enter selects a nonempty participant label, Ctrl-D selects the group, and Escape cancels the edit. The displayed destination is included in the explicit send confirmation. The existing `all` channel membership validation rejects an unknown label; no fallback is performed. Once a send is rejected or unconfirmed, its destination and payload remain locked with the same identity for a deliberate retry. This is routing on a trusted network, not authorization.
