@@ -77,7 +77,7 @@ impl Storage {
     }
 
     async fn migrate(pool: &SqlitePool) -> Result<()> {
-        const CURRENT_SCHEMA_VERSION: i64 = 4;
+        const CURRENT_SCHEMA_VERSION: i64 = 5;
         let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
         let version: i64 = sqlx::query_scalar("PRAGMA user_version")
             .fetch_one(&mut *tx)
@@ -151,6 +151,15 @@ impl Storage {
                 .execute(&mut *tx)
                 .await?;
         }
+        if version < 5 {
+            sqlx::query("CREATE TABLE project_work_reports (id INTEGER PRIMARY KEY, identity TEXT NOT NULL UNIQUE, project_id TEXT NOT NULL REFERENCES projects(id), owners TEXT NOT NULL, update_text TEXT NOT NULL, reported_at INTEGER NOT NULL DEFAULT (unixepoch()))")
+                .execute(&mut *tx).await?;
+            sqlx::query("CREATE INDEX project_work_reports_latest ON project_work_reports(project_id, id DESC)")
+                .execute(&mut *tx).await?;
+            sqlx::query("PRAGMA user_version = 5")
+                .execute(&mut *tx)
+                .await?;
+        }
         tx.commit().await?;
         Ok(())
     }
@@ -180,6 +189,15 @@ impl Storage {
                     .await
             }
             Operation::ListProjects => self.list_projects().await,
+            Operation::ReportProjectWork {
+                identity,
+                project_id,
+                owners,
+                update,
+            } => {
+                self.report_project_work(identity, project_id, owners, update)
+                    .await
+            }
             Operation::ReportAgentStatus {
                 identity,
                 agent,
@@ -335,7 +353,7 @@ impl Storage {
     async fn agent_status_page(&self, offset: usize) -> Result<Value> {
         let sql_offset = i64::try_from(offset).map_err(|_| AppError::InvalidRequest)?;
         let rows: Vec<(String, Option<String>, Option<i64>)> = sqlx::query_as(
-            "WITH known(agent) AS (SELECT value FROM channels, json_each(channels.members) WHERE value != 'operator' UNION SELECT json_extract(payload, '$.agent') FROM requests UNION SELECT agent FROM agent_status_reports) SELECT known.agent, r.status, r.reported_at FROM known LEFT JOIN agent_status_reports r ON r.id = (SELECT id FROM agent_status_reports WHERE agent=known.agent ORDER BY id DESC LIMIT 1) WHERE known.agent IS NOT NULL AND known.agent != '' ORDER BY known.agent LIMIT 101 OFFSET ?")
+            "WITH known(agent) AS (SELECT value FROM channels, json_each(channels.members) WHERE value != 'operator' UNION SELECT json_extract(payload, '$.agent') FROM requests UNION SELECT agent FROM agent_status_reports UNION SELECT value FROM project_work_reports, json_each(project_work_reports.owners)) SELECT known.agent, r.status, r.reported_at FROM known LEFT JOIN agent_status_reports r ON r.id = (SELECT id FROM agent_status_reports WHERE agent=known.agent ORDER BY id DESC LIMIT 1) WHERE known.agent IS NOT NULL AND known.agent != '' ORDER BY known.agent LIMIT 101 OFFSET ?")
             .bind(sql_offset).fetch_all(&self.pool).await?;
         let mut page = PageBuilder::new(offset);
         let mut more = false;
@@ -348,6 +366,70 @@ impl Storage {
             }
         }
         Ok(page.finish("agents", more))
+    }
+
+    async fn report_project_work(
+        &self,
+        identity: String,
+        project_id: String,
+        owners: Vec<String>,
+        update: String,
+    ) -> Result<Value> {
+        if identity.trim().is_empty()
+            || identity.len() > 256
+            || project_id.trim().is_empty()
+            || project_id.len() > 128
+            || update.trim().is_empty()
+            || update.len() > 4096
+            || owners.is_empty()
+            || owners.len() > 64
+            || owners
+                .iter()
+                .any(|owner| owner.trim().is_empty() || owner.len() > 256)
+            || owners
+                .iter()
+                .collect::<std::collections::HashSet<_>>()
+                .len()
+                != owners.len()
+        {
+            return Err(AppError::InvalidRequest);
+        }
+        let payload = serde_json::to_string(
+            &json!({"identity":identity,"project_id":project_id,"owners":owners,"update":update}),
+        )?;
+        let mut tx = self.pool.begin().await?;
+        let inserted = sqlx::query("INSERT INTO submission_keys (identity, kind, payload) VALUES (?, 'project_work', ?) ON CONFLICT(identity) DO NOTHING")
+            .bind(&identity).bind(&payload).execute(&mut *tx).await?.rows_affected() == 1;
+        let id = if inserted {
+            let exists: bool =
+                sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM projects WHERE id = ?)")
+                    .bind(&project_id)
+                    .fetch_one(&mut *tx)
+                    .await?;
+            if !exists {
+                return Err(AppError::RequestNotFound);
+            }
+            let id = sqlx::query("INSERT INTO project_work_reports(identity,project_id,owners,update_text) VALUES (?,?,?,?)")
+                .bind(&identity).bind(&project_id).bind(serde_json::to_string(&owners)?).bind(&update)
+                .execute(&mut *tx).await?.last_insert_rowid();
+            sqlx::query("UPDATE submission_keys SET record_id = ? WHERE identity = ?")
+                .bind(id)
+                .bind(&identity)
+                .execute(&mut *tx)
+                .await?;
+            id
+        } else {
+            Self::retry_id(&mut tx, &identity, "project_work", &payload).await?
+        };
+        let reported_at: i64 =
+            sqlx::query_scalar("SELECT reported_at FROM project_work_reports WHERE id = ?")
+                .bind(id)
+                .fetch_one(&mut *tx)
+                .await?;
+        tx.commit().await?;
+        Ok(
+            json!({"id":id,"project_id":project_id,"owners":owners,"update":update,"reported_at":reported_at}),
+        )
     }
 
     async fn save_project(
@@ -396,9 +478,12 @@ impl Storage {
     }
 
     async fn list_projects(&self) -> Result<Value> {
-        let rows: Vec<(String,String,String,i64,i64,i64)> = sqlx::query_as("SELECT p.id,p.description,p.status,p.priority,COUNT(dp.request_id),p.updated_at FROM projects p LEFT JOIN decision_projects dp ON dp.project_id=p.id GROUP BY p.id ORDER BY CASE p.status WHEN 'blocked' THEN 0 WHEN 'in_progress' THEN 1 ELSE 2 END,p.priority DESC,p.id")
+        let rows: Vec<(String,String,String,i64,i64,i64,Option<String>,Option<String>,Option<i64>,Option<i64>)> = sqlx::query_as("SELECT p.id,p.description,p.status,p.priority,(SELECT COUNT(*) FROM decision_projects WHERE project_id=p.id),p.updated_at,w.owners,w.update_text,w.reported_at,(SELECT MIN(dp.request_id) FROM decision_projects dp JOIN requests r ON r.id=dp.request_id WHERE dp.project_id=p.id AND r.answer IS NULL) FROM projects p LEFT JOIN project_work_reports w ON w.id=(SELECT id FROM project_work_reports WHERE project_id=p.id ORDER BY id DESC LIMIT 1) ORDER BY CASE p.status WHEN 'blocked' THEN 0 WHEN 'in_progress' THEN 1 ELSE 2 END,p.priority DESC,p.id")
             .fetch_all(&self.pool).await?;
-        let projects: Vec<Value> = rows.into_iter().map(|(id,description,status,priority,decision_count,updated_at)| json!({"id":id,"description":description,"status":status,"priority":priority,"decision_count":decision_count,"updated_at":updated_at})).collect();
+        let projects: Vec<Value> = rows.into_iter().map(|(id,description,status,priority,decision_count,updated_at,owners,update,reported_at,pending_decision)| -> Result<Value> {
+            let owners = owners.map(|value| serde_json::from_str::<Vec<String>>(&value)).transpose()?;
+            Ok(json!({"id":id,"description":description,"status":status,"priority":priority,"decision_count":decision_count,"updated_at":updated_at,"owners":owners,"latest_update":update,"reported_at":reported_at,"pending_decision":pending_decision}))
+        }).collect::<Result<_>>()?;
         Ok(json!({"projects":projects}))
     }
 
@@ -1629,7 +1714,7 @@ mod tests {
         )
         .fetch_one(&second.pool)
         .await?;
-        assert_eq!(version, 4);
+        assert_eq!(version, 5);
         assert_eq!(keys, 1);
         assert_eq!(positions, 1);
         first.pool.close().await;

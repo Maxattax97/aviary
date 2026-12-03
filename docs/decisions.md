@@ -471,6 +471,10 @@ Aviary integrations use a harness-neutral contract and portable guidance. US-089
 
 ## Open baseline decisions
 
+### Project work reports (2026-12-02)
+
+The existing managed project is the first work record in the in-flight prototype. A `report_project_work` action retains an explicit, nonempty set of owner labels and a meaningful update, with an independent identity and service-assigned timestamp; identical retries return the original report without moving it ahead of later reports. Existing project state remains managed through `update_project`. The project view shows the latest report, missing owners or update as unknown, and the lowest-ID linked decision that is still pending. Completed projects leave the in-flight list. Project status changes or priority edits do not count as a work report. This prototype does not yet aggregate work that is not represented by a project, and it does not define a stale threshold. These choices need realistic operator review under P-13.
+
 ### Agent status reports (2026-12-02)
 
 `report_agent_status` records an immutable, individually identified self-report in the same durable transaction as its retry key. A retry returns the original report and time without superseding later reports; changed reuse of an identity is rejected. The service records wall-clock Unix seconds, while report ID orders updates even when timestamps tie. The `agent_status_page` view includes channel member labels (excluding the operator label), decision requester labels and reporting labels, with null status and time when no report exists. A label is not proof of a running agent, and neither a report nor its age establishes health or connectivity. The overview's `a` view displays these records and supports scrolling and pages. Offset pages are independent snapshots and may shift as known labels change. This implements the status-report portion of P-13; definitions of meaningful work updates and stale thresholds remain open.

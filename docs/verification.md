@@ -696,6 +696,10 @@ On Linux, `cargo test --locked` passed (24 unit tests and 25 integration tests).
 
 `cargo test --locked` passed 28 unit and 26 integration tests; `cargo build --locked --bins`, `tests/terminal_pty.py`, `tests/overview_terminal.py` and `tests/skill_smoke.py` passed. `python3 tests/agent_status.py` passed with an isolated local service and PTY. It reported two independent agents, displayed their statuses and service timestamps, showed a known channel member with no report as unknown, observed a live update, and checked an older identical retry and conflicting retry. Reports survived service-process restart. A version-3 fixture with an existing decision upgraded to schema version 4 without losing that decision; a 105-agent fixture traversed both bounded pages. A sandboxed Rust run failed when its network integration tests could not create loopback sockets and libzmq aborted; the successful run had approved loopback access. These checks do not establish accurate host clocks, remote operation, OS-crash durability, representative operator acceptance, or work-level stale detection.
 
+## Project work reports (2026-12-02)
+
+`cargo test --locked` passed 28 unit and 26 integration tests; `cargo build --locked --bins`, `tests/terminal_pty.py`, `tests/overview_terminal.py`, `tests/agent_status.py` and `tests/skill_smoke.py` passed. `tests/project_work.py` exercised the local CLI and PTY with active, blocked, completed and unreported projects; one and multiple owners; a linked pending decision that disappeared after answer; unknown fields; identical and conflicting retries; a rejected missing project; and report retention after service restart. The agent-status fixture upgraded a version-4 database to version 5 without losing retained status reports, and separately upgraded a version-3 fixture without losing a decision. This covers project-backed work only; it does not establish non-project work coverage, stale detection, remote or OS-crash recovery, or representative operator acceptance.
+
 ## Verification index for the consolidated story requirements
 
 The linked requirements specify the test fixtures and observable pass conditions. Use a disposable store and distinct participant labels for integration tests. Record the commit, platform, configuration, observed result and artifacts for each execution. Force interrupted writes or acknowledgments only in test fixtures. Process-kill evidence and loopback exercises leave OS-crash and trusted multi-machine acceptance open.
@@ -714,7 +718,7 @@ The linked requirements specify the test fixtures and observable pass conditions
 | T-104 | [SYS-095](requirements.md#requirements-derived-from-the-consolidated-stories) | Failure injection | Planned |
 | T-105 | [SYS-096](requirements.md#requirements-derived-from-the-consolidated-stories) | Concurrency and recovery test | Planned |
 | T-106 | [SYS-097](requirements.md#requirements-derived-from-the-consolidated-stories) | Service and terminal test | Local reports, unknown state, retry and restart; broader validation open |
-| T-107 | [SYS-098](requirements.md#requirements-derived-from-the-consolidated-stories) | Terminal demonstration | Planned |
+| T-107 | [SYS-098](requirements.md#requirements-derived-from-the-consolidated-stories) | Terminal demonstration | Local project-backed PTY prototype; broader work and operator acceptance open |
 | T-108 | [SYS-099](requirements.md#requirements-derived-from-the-consolidated-stories) | Controlled-clock test | Planned |
 | T-109 | [SYS-100](requirements.md#requirements-derived-from-the-consolidated-stories) | Controlled-clock terminal test | Planned |
 | T-110 | [SYS-101](requirements.md#requirements-derived-from-the-consolidated-stories) | Terminal integration | Planned |

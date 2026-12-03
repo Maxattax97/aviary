@@ -358,6 +358,43 @@ struct ProjectRecord {
     status: String,
     priority: u8,
     decision_count: u64,
+    owners: Option<Vec<String>>,
+    latest_update: Option<String>,
+    reported_at: Option<i64>,
+    pending_decision: Option<i64>,
+}
+
+fn project_detail_lines(project: &ProjectRecord, width: usize) -> Vec<String> {
+    let owners = project
+        .owners
+        .as_ref()
+        .map(|owners| {
+            owners
+                .iter()
+                .map(|owner| safe(owner))
+                .collect::<Vec<_>>()
+                .join(", ")
+        })
+        .unwrap_or_else(|| "unknown".into());
+    let update = project
+        .latest_update
+        .as_ref()
+        .map_or_else(|| "unknown".to_owned(), |value| safe(value));
+    let time = project
+        .reported_at
+        .map_or_else(|| "unknown".to_owned(), |value| format!("Unix {value}"));
+    let decision = project
+        .pending_decision
+        .map_or_else(|| "none".to_owned(), |id| format!("#{id}"));
+    let detail = format!("{}\nOwners: {owners}\nLatest update: {update}\nReported: {time}\nPending decision: {decision}\nAssociated decisions: {}", safe(&project.description), project.decision_count);
+    detail
+        .lines()
+        .flat_map(|line| {
+            wrap_visible(line, width.max(1))
+                .into_iter()
+                .map(|(text, _)| text)
+        })
+        .collect()
 }
 
 #[derive(serde::Deserialize)]
@@ -409,6 +446,7 @@ struct OverviewView {
     project_mode: bool,
     project_selected: usize,
     project_scroll: usize,
+    project_detail_scroll: usize,
     agent_mode: bool,
     agent_offset: usize,
     agent_previous: Vec<usize>,
@@ -2042,6 +2080,7 @@ impl View {
                     overview.project_mode = true;
                     overview.project_selected = 0;
                     overview.project_scroll = 0;
+                    overview.project_detail_scroll = 0;
                     Action::Redraw
                 }
                 KeyCode::Char('p') => {
@@ -2059,11 +2098,13 @@ impl View {
                         .project_selected
                         .saturating_add(1)
                         .min(count.saturating_sub(1));
+                    overview.project_detail_scroll = 0;
                     let capacity = usize::from(
                         terminal::size()
                             .map(|(_, rows)| rows)
                             .unwrap_or(24)
-                            .saturating_sub(9),
+                            .saturating_sub(10)
+                            / 2,
                     )
                     .max(1);
                     overview.project_scroll = overview
@@ -2073,11 +2114,13 @@ impl View {
                 }
                 KeyCode::Up | KeyCode::Char('k') if overview.project_mode => {
                     overview.project_selected = overview.project_selected.saturating_sub(1);
+                    overview.project_detail_scroll = 0;
                     let capacity = usize::from(
                         terminal::size()
                             .map(|(_, rows)| rows)
                             .unwrap_or(24)
-                            .saturating_sub(9),
+                            .saturating_sub(10)
+                            / 2,
                     )
                     .max(1);
                     overview.project_scroll =
@@ -2086,6 +2129,25 @@ impl View {
                                 .project_selected
                                 .saturating_sub(capacity.saturating_sub(1)),
                         );
+                    Action::Redraw
+                }
+                KeyCode::PageDown if overview.project_mode => {
+                    if let Some(project) = overview.projects.as_ref().and_then(|projects| {
+                        projects
+                            .iter()
+                            .filter(|project| project.status != "completed")
+                            .nth(overview.project_selected)
+                    }) {
+                        let width = usize::from(terminal::size().map(|(w, _)| w).unwrap_or(80));
+                        let last = project_detail_lines(project, width).len().saturating_sub(1);
+                        overview.project_detail_scroll =
+                            overview.project_detail_scroll.saturating_add(4).min(last);
+                    }
+                    Action::Redraw
+                }
+                KeyCode::PageUp if overview.project_mode => {
+                    overview.project_detail_scroll =
+                        overview.project_detail_scroll.saturating_sub(4);
                     Action::Redraw
                 }
                 KeyCode::Char('R') if !overview.loading => {
@@ -3733,7 +3795,8 @@ Ctrl-G opens help anywhere; Ctrl-C quits";
                         terminal::size()
                             .map(|(_, rows)| rows)
                             .unwrap_or(24)
-                            .saturating_sub(9),
+                            .saturating_sub(10)
+                            / 2,
                     )
                     .max(1);
                     for (index, project) in active
@@ -3756,17 +3819,21 @@ Ctrl-G opens help anywhere; Ctrl-C quits";
                         );
                     }
                     if let Some(project) = active.get(overview.project_selected) {
-                        println!(
-                            "\r\n{}\r\nAssociated decisions: {}",
-                            safe(&project.description),
-                            project.decision_count
-                        );
+                        println!("");
+                        let width = usize::from(terminal::size().map(|(w, _)| w).unwrap_or(80));
+                        for line in project_detail_lines(project, width)
+                            .iter()
+                            .skip(overview.project_detail_scroll)
+                            .take(capacity)
+                        {
+                            println!("{}", line);
+                        }
                     }
                 }
             } else {
                 println!("Loading projects...");
             }
-            println!("\r\nj/k select · R refresh · p returns to counts · q or Esc closes.");
+            println!("\r\nj/k select · PgUp/PgDn details · R refresh · p returns · q closes.");
             return render(screen, view, &output);
         }
         println!("Overview\r\n");

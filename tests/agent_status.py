@@ -33,6 +33,9 @@ def main():
             terminal.expect("No decisions")
             terminal.quit()
         stop(service)
+        with sqlite3.connect(Path(service.directory.name) / "state.sqlite") as db:
+            db.execute("DROP TABLE project_work_reports")
+            db.execute("PRAGMA user_version = 4")
         restart(service)
         agents = service.call({"op": "agent_status_page"})["agents"]
         by_name = {agent["agent"]: agent for agent in agents}
@@ -46,6 +49,7 @@ def main():
         decision = service.call({"op": "submit", "request": {"identity": "migration-decision", "agent": "agent-000", "question": "Existing", "options": []}})["id"]
         stop(service)
         with sqlite3.connect(Path(service.directory.name) / "state.sqlite") as db:
+            db.execute("DROP TABLE project_work_reports")
             db.execute("DROP TABLE agent_status_reports")
             db.execute("PRAGMA user_version = 3")
         restart(service)

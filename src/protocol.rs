@@ -71,6 +71,12 @@ pub enum Operation {
         priority: u8,
     },
     ListProjects,
+    ReportProjectWork {
+        identity: String,
+        project_id: String,
+        owners: Vec<String>,
+        update: String,
+    },
     ReportAgentStatus {
         identity: String,
         agent: String,

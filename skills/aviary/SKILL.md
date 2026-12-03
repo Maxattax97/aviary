@@ -65,6 +65,8 @@ The service has no authentication, authorization, or encryption. Participant and
 
 For operator visibility, send `report_agent_status` through `aviary call` with a fresh `identity`, the `agent` label, and a nonempty `status` string. Retry an uncertain report with the same identity and unchanged fields. `agent_status_page` lists the latest retained reports and service-assigned report times, using `offset` and `next_offset`; a null status means no report, not that the agent is healthy or offline. See `docs/cli.md` for limits and the full operation shapes.
 
+For work represented by a managed project, `report_project_work` records its owners and a meaningful update for the in-flight project view. Supply a fresh `identity`, existing `project_id`, nonempty `owners` array and `update`; retry an uncertain report with its original identity and fields. Project state remains managed separately with `update_project`. Work that is not associated with a managed project is not included in this view.
+
 ## Shared work
 
 Shared work is a separate single-claim queue; it is not group fan-out. Use `submit_work`, `work_page`, `get_work`, `claim_work`, `release_work`, `recover_work` and `resolve_work` through `aviary call`, following the operation shapes in `docs/cli.md`. Preserve each submission/action identity and exact payload for an identical retry after an unknown outcome. Claims survive restart; inspect the current generation before resuming. Release and operator recovery are explicit, and stale generations cannot resolve or release a newer claim. No automatic expiry or reassignment occurs. `send_message` to a group keeps its existing broadcast behavior.
