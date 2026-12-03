@@ -552,3 +552,7 @@ The terminal requests bracketed paste and inserts paste events as text in instru
 ## Decision paragraph rendering (2026-12-03)
 
 Decision question, explanation, context, recommendation rationale and suggested-answer details retain supplied line feeds in the main detail pane and expanded detail pages. Other control characters remain neutralized; list summaries remain single-line. The interface treats Markdown syntax literally. Answer following uses the selected answer's range rather than matching a `>` at the beginning of arbitrary supplied text. Local resize and rendering checks do not establish readability in every terminal or representative-operator acceptance.
+
+## Literal content styling (2026-12-03)
+
+The main detail renderer styles selected answers by their recorded range, not by a leading `>` in displayed text. Generic mixed-content pages use plain text instead of inferring styles from words or prefixes, because their lines can come from untrusted request content. Structural labels and non-color selection markers remain visible. This fixes a locally reproduced style misclassification; it does not establish the cause of the separately reported original terminal issue.

@@ -5379,7 +5379,7 @@ fn display_queue_at<B: Backend>(
                 .map(|(line, start)| {
                     let selected_option_line =
                         is_selected_option_line(*start, selected_option_range);
-                    if line.starts_with("> ") || selected_option_line {
+                    if selected_option_line {
                         Line::from(Span::styled(line.as_str(), focus_style))
                     } else {
                         Line::from(line.as_str())
@@ -5426,38 +5426,9 @@ fn render(screen: &mut Screen, view: &mut View, output: &str) -> Result<()> {
         .lines()
         .map(|line| {
             let line = line.trim_end_matches('\r');
-            let use_color = std::env::var_os("NO_COLOR").is_none()
-                && std::env::var("TERM").ok().as_deref() != Some("dumb");
-            let style = if line.starts_with('>')
-                || [
-                    "Compose ",
-                    "Review ",
-                    "Keyboard help",
-                    "History",
-                    "Custom answer review",
-                    "Request ",
-                ]
-                .iter()
-                .any(|prefix| line.starts_with(prefix))
-            {
-                Style::default()
-                    .fg(if use_color { Color::Cyan } else { Color::Reset })
-                    .add_modifier(Modifier::BOLD)
-            } else if line.contains("outcome unknown")
-                || line.contains("outcome unconfirmed")
-                || line.contains("unavailable")
-                || line.starts_with("Unconfirmed:")
-                || line.starts_with("Rejected:")
-            {
-                Style::default().fg(if use_color {
-                    Color::Yellow
-                } else {
-                    Color::Reset
-                })
-            } else {
-                Style::default()
-            };
-            Line::from(Span::styled(line, style))
+            // This output mixes UI labels and supplied content. Inferring style
+            // from its text would let a request style itself or following rows.
+            Line::from(line)
         })
         .collect();
     view.rendered = Some(draw_with_selection(
@@ -6166,6 +6137,24 @@ mod tests {
         assert_eq!(row_for("- first bullet"), row_for("Paragraph one") + 2);
         assert_eq!(row_for("- second bullet"), row_for("- first bullet") + 1);
         assert!(rows.iter().all(|row| !row.contains('\u{1b}')));
+        let buffer_rows: Vec<_> = screen.backend().buffer().content.chunks(100).collect();
+        for literal in ["> untrusted marker", "[31m literal"] {
+            let row_index = row_for(literal);
+            let column = rows[row_index].find(literal).expect("fixture column");
+            assert!(
+                !buffer_rows[row_index][column]
+                    .modifier
+                    .contains(Modifier::BOLD),
+                "supplied text must not acquire selection styling"
+            );
+        }
+        let selected_row = row_for("> 1. Accept");
+        let selected_column = rows[selected_row]
+            .find("> 1. Accept")
+            .expect("selected column");
+        assert!(buffer_rows[selected_row][selected_column]
+            .modifier
+            .contains(Modifier::BOLD));
         assert!(detail_pages(&view.requests[0].request, None)
             .concat()
             .contains("Paragraph one\n\n- first bullet"));
