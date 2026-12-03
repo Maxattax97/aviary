@@ -194,6 +194,20 @@ pub enum Operation {
     Inbox {
         participant: String,
     },
+    SetMessageState {
+        id: i64,
+        participant: String,
+        state: String,
+    },
+    MessageState {
+        id: i64,
+        participant: String,
+    },
+    PendingInboxPage {
+        participant: String,
+        #[serde(default)]
+        offset: usize,
+    },
     /// Return the first retained message for a participant after an exclusive ID.
     InboxNext {
         participant: String,

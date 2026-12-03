@@ -95,7 +95,7 @@
 | SYS-087 | US-103 | V1 | T-096 | P-10.1 | Local CLI and controlled idle-read evidence; broader acceptance open |
 | SYS-088 | US-103, US-053 | V1 | T-097 | P-10.2 | Local restart and controlled boundary evidence; remote and broader acceptance open |
 | SYS-089 | US-053 | V1 | T-098 | P-10.4 | Portable example exercised locally; broader agent acceptance open |
-| SYS-090 | US-105 | V1 | T-099 | P-11.1 | Planned / not run |
+| SYS-090 | US-105 | V1 | T-099 | P-11.1 | Local recipient-state and restart evidence; broader acceptance open |
 | SYS-091 | US-105 | V1 | T-100 | P-11.2 | Planned / not run |
 | SYS-092 | US-107 | V1 | T-101 | P-11.3 | Planned / not run |
 | SYS-093 | US-076, US-117 | V1 | T-102 | P-12.1 | Planned / not run |

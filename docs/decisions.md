@@ -471,6 +471,10 @@ Aviary integrations use a harness-neutral contract and portable guidance. US-089
 
 ## Open baseline decisions
 
+### Recipient message state (2026-12-02)
+
+An addressed recipient begins with implicit `unread` state. `set_message_state` monotonically advances that recipient to `read` or `handled`; direct unread-to-handled is permitted, repeats are idempotent, and an old read retry cannot undo handled. Each update commits before acknowledgement and cannot modify another recipient's state. `message_state` retrieves the effective state, and `pending_inbox_page` provides non-destructive unhandled discovery for a replacement session. Offset pages are separate snapshots and must be restarted when they change. Legacy inbox operations and retained messages are unchanged, and upgraded existing recipient records begin unread. Labels are routing data, not authentication. The optional linked-reply and handled transition are not yet atomic and remain P-11.2.
+
 ### Project freshness prototype (2026-12-02)
 
 The terminal provisionally classifies a project report as stale at an age greater than or equal to the configurable `--stale-after` threshold, with a default of 3600 seconds. It compares the report's service-recorded Unix seconds to the terminal's wall clock. A missing report, unavailable clock, or future timestamp is unknown. Blocked remains an independent project state, and a fresh report is not a health judgment. Only `report_project_work` supplies the meaningful update used here; changing priority or state does not reset it, and replaying an old report cannot make it recent. The project view redraws as time passes without periodic service reads. This is a configurable prototype, not an operator-approved threshold; clock synchronization, non-project work and representative review remain open.

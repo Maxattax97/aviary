@@ -77,7 +77,7 @@ impl Storage {
     }
 
     async fn migrate(pool: &SqlitePool) -> Result<()> {
-        const CURRENT_SCHEMA_VERSION: i64 = 5;
+        const CURRENT_SCHEMA_VERSION: i64 = 6;
         let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
         let version: i64 = sqlx::query_scalar("PRAGMA user_version")
             .fetch_one(&mut *tx)
@@ -157,6 +157,13 @@ impl Storage {
             sqlx::query("CREATE INDEX project_work_reports_latest ON project_work_reports(project_id, id DESC)")
                 .execute(&mut *tx).await?;
             sqlx::query("PRAGMA user_version = 5")
+                .execute(&mut *tx)
+                .await?;
+        }
+        if version < 6 {
+            sqlx::query("CREATE TABLE message_recipient_state (message_id INTEGER NOT NULL, participant TEXT NOT NULL, state INTEGER NOT NULL CHECK(state IN (1,2)), PRIMARY KEY(message_id, participant), FOREIGN KEY(message_id, participant) REFERENCES message_recipients(message_id, participant))")
+                .execute(&mut *tx).await?;
+            sqlx::query("PRAGMA user_version = 6")
                 .execute(&mut *tx)
                 .await?;
         }
@@ -271,6 +278,18 @@ impl Storage {
                     .await
             }
             Operation::Inbox { participant } => self.inbox(participant).await,
+            Operation::SetMessageState {
+                id,
+                participant,
+                state,
+            } => self.set_message_state(id, participant, state).await,
+            Operation::MessageState { id, participant } => {
+                self.message_state(id, participant).await
+            }
+            Operation::PendingInboxPage {
+                participant,
+                offset,
+            } => self.pending_inbox_page(participant, offset).await,
             Operation::InboxNext { participant, after } => {
                 self.inbox_next(participant, after).await
             }
@@ -1170,6 +1189,71 @@ impl Storage {
         Ok(result)
     }
 
+    async fn set_message_state(
+        &self,
+        id: i64,
+        participant: String,
+        state: String,
+    ) -> Result<Value> {
+        let requested = match state.as_str() {
+            "read" => 1,
+            "handled" => 2,
+            _ => return Err(AppError::InvalidRequest),
+        };
+        if id <= 0 || participant.is_empty() {
+            return Err(AppError::InvalidRequest);
+        }
+        let mut tx = self.pool.begin().await?;
+        let result = sqlx::query("INSERT INTO message_recipient_state(message_id,participant,state) SELECT message_id,participant,? FROM message_recipients WHERE message_id=? AND participant=? ON CONFLICT(message_id,participant) DO UPDATE SET state=MAX(state,excluded.state)")
+            .bind(requested).bind(id).bind(&participant).execute(&mut *tx).await?;
+        if result.rows_affected() == 0 {
+            return Err(AppError::RequestNotFound);
+        }
+        let effective: i64 = sqlx::query_scalar(
+            "SELECT state FROM message_recipient_state WHERE message_id=? AND participant=?",
+        )
+        .bind(id)
+        .bind(&participant)
+        .fetch_one(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok(
+            json!({"id":id,"participant":participant,"state":if effective == 2 { "handled" } else { "read" }}),
+        )
+    }
+
+    async fn message_state(&self, id: i64, participant: String) -> Result<Value> {
+        if id <= 0 || participant.is_empty() {
+            return Err(AppError::InvalidRequest);
+        }
+        let state: Option<i64> = sqlx::query_scalar("SELECT COALESCE(s.state,0) FROM message_recipients r LEFT JOIN message_recipient_state s ON s.message_id=r.message_id AND s.participant=r.participant WHERE r.message_id=? AND r.participant=?")
+            .bind(id).bind(&participant).fetch_optional(&self.pool).await?;
+        let state = match state.ok_or(AppError::RequestNotFound)? {
+            0 => "unread",
+            1 => "read",
+            2 => "handled",
+            _ => return Err(AppError::InvalidFrame),
+        };
+        Ok(json!({"id":id,"participant":participant,"state":state}))
+    }
+
+    async fn pending_inbox_page(&self, participant: String, offset: usize) -> Result<Value> {
+        if participant.is_empty() {
+            return Err(AppError::InvalidRequest);
+        }
+        let sql_offset = i64::try_from(offset).map_err(|_| AppError::InvalidRequest)?;
+        let mut page = PageBuilder::new(offset);
+        let mut rows = sqlx::query_as::<_, (i64,String,i64)>("SELECT m.id,m.payload,COALESCE(s.state,0) FROM messages m JOIN message_recipients r ON r.message_id=m.id LEFT JOIN message_recipient_state s ON s.message_id=r.message_id AND s.participant=r.participant WHERE r.participant=? AND COALESCE(s.state,0)<2 ORDER BY m.id LIMIT -1 OFFSET ?")
+            .bind(participant).bind(sql_offset).fetch(&self.pool);
+        while let Some((id, payload, state)) = rows.try_next().await? {
+            let item = json!({"id":id,"message":serde_json::from_str::<Message>(&payload)?,"state":if state == 1 { "read" } else { "unread" }});
+            if !page.push(item)? {
+                return Ok(page.finish("messages", true));
+            }
+        }
+        Ok(page.finish("messages", false))
+    }
+
     async fn inbox_next(&self, participant: String, after: i64) -> Result<Value> {
         if participant.is_empty() || after < 0 {
             return Err(AppError::InvalidRequest);
@@ -1714,7 +1798,7 @@ mod tests {
         )
         .fetch_one(&second.pool)
         .await?;
-        assert_eq!(version, 5);
+        assert_eq!(version, 6);
         assert_eq!(keys, 1);
         assert_eq!(positions, 1);
         first.pool.close().await;
