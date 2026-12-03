@@ -208,6 +208,13 @@ impl Storage {
             Operation::SubscribeChanges => Err(AppError::InvalidRequest),
             Operation::ServiceInfo => Err(AppError::InvalidRequest),
             Operation::Overview => self.overview().await,
+            Operation::DecisionCount => {
+                let count: i64 =
+                    sqlx::query_scalar("SELECT COUNT(*) FROM requests WHERE answer IS NULL")
+                        .fetch_one(&self.pool)
+                        .await?;
+                Ok(json!({"count":count}))
+            }
             Operation::Submit { request } => self.submit(request).await,
             Operation::SendFollowup {
                 identity,

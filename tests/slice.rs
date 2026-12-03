@@ -2298,3 +2298,45 @@ fn shared_work_claim_recovery_and_group_coexistence() -> TestResult<()> {
     std::fs::remove_dir_all(directory)?;
     Ok(())
 }
+
+#[test]
+fn decision_count_includes_deferred_and_excludes_answered() -> TestResult<()> {
+    let listener = TcpListener::bind("127.0.0.1:0")?;
+    let address = listener.local_addr()?.to_string();
+    drop(listener);
+    let directory =
+        std::env::temp_dir().join(format!("aviary-decision-count-{}", std::process::id()));
+    std::fs::create_dir_all(&directory)?;
+    let database_path = directory.join("test.sqlite");
+    let database = database_path.to_str().ok_or("database path is not UTF-8")?;
+    let server = start_server(database, &address)?;
+
+    assert_eq!(call(&address, json!({"op":"decision_count"}))?["count"], 0);
+    let first = call(&address, json!({"op":"submit","request":{"identity":"count-first","agent":"a","question":"First?","options":[]}}))?["id"].as_i64().ok_or("missing id")?;
+    let second = call(&address, json!({"op":"submit","request":{"identity":"count-second","agent":"b","question":"Second?","options":[]}}))?["id"].as_i64().ok_or("missing id")?;
+    assert_eq!(call(&address, json!({"op":"decision_count"}))?["count"], 2);
+    assert_eq!(
+        call(
+            &address,
+            json!({"op":"set_deferred","id":first,"deferred":true}),
+        )?["deferred"],
+        true
+    );
+    assert_eq!(call(&address, json!({"op":"decision_count"}))?["count"], 2);
+    call(
+        &address,
+        json!({"op":"answer_custom","id":second,"value":"done"}),
+    )?;
+    assert_eq!(call(&address, json!({"op":"decision_count"}))?["count"], 1);
+    drop(server);
+    let server = start_server(database, &address)?;
+    assert_eq!(call(&address, json!({"op":"decision_count"}))?["count"], 1);
+    call(
+        &address,
+        json!({"op":"answer_custom","id":first,"value":"done"}),
+    )?;
+    assert_eq!(call(&address, json!({"op":"decision_count"}))?["count"], 0);
+    drop(server);
+    std::fs::remove_dir_all(directory)?;
+    Ok(())
+}

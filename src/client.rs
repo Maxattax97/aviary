@@ -185,6 +185,15 @@ pub async fn wait_for_inbox(address: &str, participant: &str, after: i64) -> Res
     }
 }
 
+async fn fetch_decision_count(address: &str) -> Result<u64> {
+    let value =
+        network::call_with_timeout(address, &Operation::DecisionCount, READ_TIMEOUT_MS).await?;
+    value
+        .get("count")
+        .and_then(serde_json::Value::as_u64)
+        .ok_or(crate::error::AppError::InvalidFrame)
+}
+
 pub async fn wait_for_message_response(address: &str, id: i64) -> Result<()> {
     let (_watch, mut changes) = network::watch_changes(address);
     loop {
@@ -1086,6 +1095,7 @@ impl Arrivals {
 
 struct View {
     stale_after: u64,
+    decision_count: Option<u64>,
     rendered: Option<RenderedScreen>,
     mouse_start: Option<MouseStart>,
     mouse_selection: Option<MouseSelection>,
@@ -1525,6 +1535,7 @@ impl View {
     fn new() -> Self {
         Self {
             stale_after: 3600,
+            decision_count: None,
             rendered: None,
             mouse_start: None,
             mouse_selection: None,
@@ -3026,6 +3037,7 @@ pub async fn terminal(address: &str, stale_after: u64) -> Result<()> {
                 let state = *changes.borrow_and_update();
                 let was_unavailable = view.connection_unavailable;
                 view.connection_unavailable = !state.connected;
+                if !state.connected { view.decision_count = None; }
                 if let Some(overview) = &mut view.overview {
                     overview.dirty = true;
                     if state.connected { overview_trigger.notify_one(); }
@@ -3063,6 +3075,7 @@ pub async fn terminal(address: &str, stale_after: u64) -> Result<()> {
                             fetch_requests(&address, request_offset),
                             fetch_notices(&address, notice_offset),
                             async { if inbox_view { Some(fetch_operator_inbox(&address, inbox_offset).await) } else { None } },
+                            fetch_decision_count(&address),
                         );
                         (current_generation, inbox_view, result)
                     }));
@@ -3082,12 +3095,18 @@ pub async fn terminal(address: &str, stale_after: u64) -> Result<()> {
                     refresh_trigger.notify_one();
                     continue;
                 }
-                let (requests, notices, messages) = refreshed;
+                let (requests, notices, messages, count) = refreshed;
                 let requests_ok = requests.is_ok();
                 let notices_ok = notices.is_ok();
                 let messages_ok = messages.as_ref().is_some_and(|result| result.is_ok());
                 let mut errors = Vec::new();
                 let mut changed = false;
+                let next_count = match count {
+                    Ok(count) => Some(count),
+                    Err(error) => { errors.push(("decision count", error.to_string())); None }
+                };
+                let next_count = if view.connection_unavailable { None } else { next_count };
+                if view.decision_count != next_count { view.decision_count = next_count; changed = true; }
                 match requests {
                     Ok(page) => changed |= view.update_request_page(page),
                     Err(error) => errors.push(("decisions", error.to_string())),
@@ -4685,13 +4704,21 @@ fn display_queue(screen: &mut Screen, view: &mut View) -> Result<()> {
                 .collect::<Vec<_>>();
             frame.render_widget(Paragraph::new(content).block(detail_block), panes[1]);
             let hint = if view.editing {
-                "Enter submits · Ctrl-O suspends · Esc cancels"
-            } else if view.inbox_view {
-                "Tab focus · ↑↓ move · PgUp/PgDn · ?"
-            } else if view.notice_view {
-                "Tab focus · ↑↓ move · d dismiss · ?"
+                "Enter submits · Ctrl-O suspends · Esc cancels".to_owned()
+            } else if view.inbox_view || view.notice_view {
+                let count = if view.connection_unavailable {
+                    "unavailable".to_owned()
+                } else {
+                    view.decision_count
+                        .map_or_else(|| "unavailable".to_owned(), |count| count.to_string())
+                };
+                if view.notice_view {
+                    format!("Decisions: {count} · d dismiss · ?")
+                } else {
+                    format!("Decisions: {count} · Tab · ↑↓ · ?")
+                }
             } else {
-                "Tab focus · ↑↓ · Enter confirms · ?"
+                "Tab focus · ↑↓ · Enter confirms · ?".to_owned()
             };
             let action_lines = action_status
                 .as_deref()

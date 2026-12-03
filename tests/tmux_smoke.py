@@ -331,7 +331,11 @@ def main() -> None:
             first_help_scroll = wait_for_screen_change(before_help_scroll)
             assert "Keyboard help" in first_help_scroll, first_help_scroll
             assert "Inbox:" not in first_help_scroll, first_help_scroll
-            tmux("send-keys", "-t", "aviary:", "j")
+            for _ in range(30):
+                if "Inbox:" in tmux("capture-pane", "-p", "-t", "aviary:").stdout:
+                    break
+                tmux("send-keys", "-t", "aviary:", "j")
+                time.sleep(0.03)
             wait_for_screen("Inbox:")
             for _ in range(30):
                 if "Custom:" in tmux("capture-pane", "-p", "-t", "aviary:").stdout:

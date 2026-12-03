@@ -515,6 +515,8 @@ For P-15.2 the compiled CLI embeds its matching portable skill and operation ref
 
 For P-15.1 the default local database is `$XDG_DATA_HOME/aviary/aviary.sqlite` (falling back to `$HOME/.local/share/aviary/aviary.sqlite`) and the detached service log is `$XDG_STATE_HOME/aviary/service.log` (falling back to `$HOME/.local/state/aviary/service.log`). Relative base paths are rejected. Default startup refuses when the current directory contains a legacy database or SQLite sidecar, whether or not the per-user database already exists. It never silently copies, overwrites, merges or selects among legacy data. Explicit database paths continue to work. A documented, offline SQLite backup can populate a missing per-user store, retaining the source; legacy files must then be moved deliberately before default startup. Only the current directory can be checked automatically, so operators must account for stores elsewhere. Platform and live upgrade verification remain open.
 
+The P-14.2 count uses a dedicated `decision_count` read, counting all unanswered decisions including deferred ones. Inbox and Notices display unavailable on read failure or disconnection and require a fresh count after reconnect. This additive operation requires upgrading the service before the terminal; older services cannot supply the count.
+
 | Decision to close | Review owner and evidence needed | Gates |
 |---|---|---|
 | Message resume position, eligible decision and answer events, retention and duplicate handling | Engineering proposes a versioned recipient/cursor contract and demonstrates the start/reconnect race and the older-client path. | P-10, SYS-087–089 |

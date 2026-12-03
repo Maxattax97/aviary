@@ -106,7 +106,7 @@
 | SYS-098 | US-118 | V1 | T-107 | P-13.2 | Project-backed local prototype; non-project work and broader operator acceptance open |
 | SYS-099 | US-118 | V1 | T-108 | P-13.3 | Project-backed controlled-clock and local PTY prototype; broader work and operator acceptance open |
 | SYS-100 | US-097 | V1 | T-109 | P-14.1 | Planned / not run |
-| SYS-101 | US-062 | V1 | T-110 | P-14.2 | Planned / not run |
+| SYS-101 | US-062 | V1 | T-110 | P-14.2 | Service and live terminal count, failure and reconnect locally exercised; broader acceptance open |
 | SYS-102 | US-099 | V1 | T-111 | P-14.3 | Planned / not run |
 | SYS-103 | US-101 | V1 | T-112 | P-14.4 | Planned / not run |
 | SYS-104 | US-095 | V1 | T-113 | P-15.1 | Planned / not run |

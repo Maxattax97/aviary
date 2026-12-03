@@ -55,6 +55,7 @@ pub enum Operation {
     SubscribeChanges,
     ServiceInfo,
     Overview,
+    DecisionCount,
     Submit {
         request: DecisionRequest,
     },
