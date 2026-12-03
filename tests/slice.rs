@@ -2396,3 +2396,239 @@ fn notice_priorities_survive_retry_restart_and_independent_dismissal() -> TestRe
     std::fs::remove_dir_all(directory)?;
     Ok(())
 }
+
+#[test]
+fn shared_work_report_round_trips_through_service() -> TestResult<()> {
+    let listener = TcpListener::bind("127.0.0.1:0")?;
+    let address = listener.local_addr()?.to_string();
+    drop(listener);
+    let directory = std::env::temp_dir().join(format!(
+        "aviary-shared-report-protocol-{}",
+        std::process::id()
+    ));
+    std::fs::create_dir_all(&directory)?;
+    let path = directory.join("test.sqlite");
+    let database = path.to_str().ok_or("database path is not UTF-8")?;
+    let server = start_server(database, &address)?;
+    let id = call(
+        &address,
+        json!({"op":"submit_work","work":{"identity":"protocol-work","body":"Investigate"}}),
+    )?["id"]
+        .as_i64()
+        .ok_or("missing work id")?;
+    let report = json!({"op":"report_shared_work","identity":"protocol-report","id":id,"owners":["a","b"],"status":"blocked","update":"Waiting"});
+    let accepted = call(&address, report.clone())?;
+    assert!(accepted["id"].is_i64());
+    drop(server);
+    let server = start_server(database, &address)?;
+    assert_eq!(call(&address, report)?, accepted);
+    let page = call(&address, json!({"op":"shared_work_reports_page"}))?;
+    assert_eq!(page["items"][0]["status"], "blocked");
+    assert_eq!(page["items"][0]["owners"], json!(["a", "b"]));
+    assert_eq!(page["items"][0]["update"], "Waiting");
+    let body = "x".repeat(1_047_000);
+    let submit = json!({"op":"submit_work","work":{"identity":"large-report-work","body":body}});
+    assert!(
+        serde_json::to_vec(&json!({"version":1,"correlation":"test","operation":submit}))?.len()
+            < 1_048_576
+    );
+    let large_id = call(&address, submit)?["id"]
+        .as_i64()
+        .ok_or("missing work id")?;
+    let update = "u".repeat(4096);
+    assert!(call(&address, json!({"op":"report_shared_work","identity":"large-report","id":large_id,"owners":["a"],"status":"in_progress","update":update}))?["id"].is_i64());
+    let first = call_version(&address, json!({"op":"shared_work_reports_page"}), 2)?;
+    assert_eq!(first["next_offset"], 1);
+    let next = json!({"op":"shared_work_reports_page","offset":1});
+    assert_eq!(
+        call_version(&address, next.clone(), 1)?["error"],
+        "response too large"
+    );
+    let large = call_version(&address, next, 2)?;
+    assert_eq!(large["items"][0]["body"], body);
+    assert_eq!(large["items"][0]["update"], update);
+    drop(server);
+    std::fs::remove_dir_all(directory)?;
+    Ok(())
+}
+
+#[test]
+fn shared_work_report_lost_ack_and_conflicting_race() -> TestResult<()> {
+    let listener = TcpListener::bind("127.0.0.1:0")?;
+    let address = listener.local_addr()?.to_string();
+    drop(listener);
+    let directory =
+        std::env::temp_dir().join(format!("aviary-shared-report-race-{}", std::process::id()));
+    std::fs::create_dir_all(&directory)?;
+    let path = directory.join("test.sqlite");
+    let database = path.to_str().ok_or("database path is not UTF-8")?;
+    let server = start_server(database, &address)?;
+    let id = call(
+        &address,
+        json!({"op":"submit_work","work":{"identity":"race-work","body":"Work"}}),
+    )?["id"]
+        .as_i64()
+        .ok_or("missing work id")?;
+    let report = json!({"op":"report_shared_work","identity":"lost-report","id":id,"owners":["a"],"status":"blocked","update":"First"});
+    let context = zmq::Context::new();
+    let socket = dealer(&context, &address)?;
+    send_request(&socket, "discard", report.clone())?;
+    let mut observed = None;
+    for _ in 0..100 {
+        let page = call(&address, json!({"op":"shared_work_reports_page"}))?;
+        if page["items"][0]["update"] == "First" {
+            observed = Some(page["items"][0].clone());
+            break;
+        }
+        thread::sleep(Duration::from_millis(20));
+    }
+    let observed = observed.ok_or("report did not commit")?;
+    drop(socket);
+    drop(server);
+    let server = start_server(database, &address)?;
+    let recovered = call(&address, report.clone())?;
+    assert_eq!(recovered["reported_at"], observed["reported_at"]);
+    assert!(recovered["id"].is_i64());
+    call(
+        &address,
+        json!({"op":"report_shared_work","identity":"newer-report","id":id,"owners":["b"],"status":"in_progress","update":"Newer"}),
+    )?;
+    assert_eq!(call(&address, report)?, recovered);
+    assert_eq!(
+        call(&address, json!({"op":"shared_work_reports_page"}))?["items"][0]["update"],
+        "Newer"
+    );
+    let barrier = Arc::new(Barrier::new(2));
+    let tasks = ["Candidate A", "Candidate B"].into_iter().map(|update| {
+        let address = address.clone();
+        let barrier = barrier.clone();
+        thread::spawn(move || { barrier.wait(); call(&address, json!({"op":"report_shared_work","identity":"race-report","id":id,"owners":["a"],"status":"blocked","update":update})) })
+    }).collect();
+    let outcomes = collect_results(tasks)?;
+    assert_eq!(
+        outcomes
+            .iter()
+            .filter(|outcome| outcome["id"].is_i64())
+            .count(),
+        1
+    );
+    assert_eq!(
+        outcomes
+            .iter()
+            .filter(|outcome| outcome["error"] == "identity conflict")
+            .count(),
+        1
+    );
+    let accepted = outcomes
+        .iter()
+        .find(|outcome| outcome["id"].is_i64())
+        .ok_or("missing winner")?;
+    let page = call(&address, json!({"op":"shared_work_reports_page"}))?;
+    assert_eq!(page["items"][0]["update"], accepted["update"]);
+    drop(server);
+    std::fs::remove_dir_all(directory)?;
+    Ok(())
+}
+
+#[test]
+fn shared_work_report_hints_prompt_durable_reconciliation() -> TestResult<()> {
+    let listener = TcpListener::bind("127.0.0.1:0")?;
+    let address = listener.local_addr()?.to_string();
+    drop(listener);
+    let directory =
+        std::env::temp_dir().join(format!("aviary-shared-report-hints-{}", std::process::id()));
+    std::fs::create_dir_all(&directory)?;
+    let path = directory.join("test.sqlite");
+    let database = path.to_str().ok_or("database path is not UTF-8")?;
+    let server = start_server(database, &address)?;
+    let id = call(
+        &address,
+        json!({"op":"submit_work","work":{"identity":"hint-work","body":"Work"}}),
+    )?["id"]
+        .as_i64()
+        .ok_or("missing work id")?;
+    let context = zmq::Context::new();
+    let subscriber = dealer(&context, &address)?;
+    let subscribe = |socket: &zmq::Socket, correlation: &str| -> TestResult<()> {
+        let envelope =
+            json!({"version":2,"correlation":correlation,"operation":{"op":"subscribe_changes"}});
+        socket.send(envelope.to_string().as_bytes(), 0)?;
+        Ok(())
+    };
+    subscribe(&subscriber, "subscribe")?;
+    assert_eq!(receive_reply(&subscriber)?["result"]["watching"], true);
+    let report = json!({"op":"report_shared_work","identity":"hint-report","id":id,"owners":["a"],"status":"blocked","update":"Waiting"});
+    assert!(call(&address, report.clone())?["id"].is_i64());
+    let hint = receive_reply(&subscriber)?;
+    assert_eq!(hint["correlation"], "event");
+    assert_eq!(hint["result"]["changed"], true);
+    assert_eq!(
+        call(&address, json!({"op":"shared_work_reports_page"}))?["items"][0]["update"],
+        "Waiting"
+    );
+    let mut conflict = report.clone();
+    conflict["update"] = json!("changed");
+    assert_eq!(call(&address, conflict)?["error"], "identity conflict");
+    subscriber.set_rcvtimeo(250)?;
+    assert_eq!(
+        subscriber
+            .recv_bytes(0)
+            .expect_err("rejected report must not notify"),
+        zmq::Error::EAGAIN
+    );
+    drop(subscriber);
+    call(
+        &address,
+        json!({"op":"report_shared_work","identity":"offline-report","id":id,"owners":["b"],"status":"in_progress","update":"Resumed"}),
+    )?;
+    drop(server);
+    let server = start_server(database, &address)?;
+    let subscriber = dealer(&context, &address)?;
+    subscribe(&subscriber, "resubscribe")?;
+    assert_eq!(receive_reply(&subscriber)?["result"]["watching"], true);
+    let page = call(&address, json!({"op":"shared_work_reports_page"}))?;
+    assert_eq!(page["items"][0]["update"], "Resumed");
+    assert_eq!(page["items"][0]["owners"], json!(["b"]));
+    drop(subscriber);
+    drop(server);
+    std::fs::remove_dir_all(directory)?;
+    Ok(())
+}
+
+#[test]
+fn independent_work_reports_round_trip_and_complete() -> TestResult<()> {
+    let listener = TcpListener::bind("127.0.0.1:0")?;
+    let address = listener.local_addr()?.to_string();
+    drop(listener);
+    let directory = std::env::temp_dir().join(format!(
+        "aviary-independent-protocol-{}",
+        std::process::id()
+    ));
+    std::fs::create_dir_all(&directory)?;
+    let path = directory.join("test.sqlite");
+    let database = path.to_str().ok_or("database path is not UTF-8")?;
+    let server = start_server(database, &address)?;
+    let report = json!({"op":"report_independent_work","identity":"independent-report","work_key":"task-1","description":"Investigate","owners":["a","b"],"status":"blocked","update":"Waiting"});
+    let accepted = call(&address, report.clone())?;
+    assert!(accepted["id"].is_i64());
+    let page = call(&address, json!({"op":"independent_work_page"}))?;
+    assert_eq!(page["items"][0]["work_key"], "task-1");
+    assert_eq!(page["items"][0]["owners"], json!(["a", "b"]));
+    assert_eq!(page["items"][0]["status"], "blocked");
+    drop(server);
+    let server = start_server(database, &address)?;
+    assert_eq!(call(&address, report)?, accepted);
+    call(
+        &address,
+        json!({"op":"report_independent_work","identity":"independent-done","work_key":"task-1","description":"Investigate","status":"completed","update":"Done"}),
+    )?;
+    assert!(
+        call(&address, json!({"op":"independent_work_page"}))?["items"]
+            .as_array()
+            .ok_or("missing items")?
+            .is_empty()
+    );
+    drop(server);
+    std::fs::remove_dir_all(directory)?;
+    Ok(())
+}

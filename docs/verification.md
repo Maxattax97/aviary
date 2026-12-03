@@ -746,6 +746,10 @@ Local service checks exercise priorities 0 and 5, omission, invalid input, retry
 
 `cargo test --locked -- --test-threads=1` passed 36 unit and 28 integration tests. Additional targeted tests verified the active decision queue returns the retained timestamp and controlled clock labels. `tests/receipt_age_terminal.py` showed advancing ages without changing stored records or decision order. The affected agent-status, follow-up, handling, message-state and shared-claim upgrade workflows passed, as did `tests/terminal_pty.py` and `tests/tmux_smoke.py`. Schema-9 upgrade retains old records with unknown times; a forced second-column failure rolls the migration back. This does not establish synchronized clocks, OS-crash durability, remote operation or representative operator acceptance.
 
+## Shared and independent in-flight work (2026-12-03)
+
+`cargo test --locked -- --test-threads=1` passed 51 unit and 32 integration tests. Local checks cover explicit and missing reports, blocked and stale states, linked pending decisions, completion, retries, conflicting identities, restart, schema upgrades, bounded pages and change-hint reconciliation. `tests/shared_work_overview.py`, `tests/independent_work_overview.py`, `tests/schema_fixture.py`, `tests/agent_status.py`, `tests/project_work.py`, `tests/project_freshness.py`, `tests/terminal_pty.py` and `tests/tmux_smoke.py` passed. The stale threshold is provisional. Local process and PTY checks do not establish clock synchronization, OS-crash durability, remote operation or representative operator acceptance.
+
 The linked requirements specify the test fixtures and observable pass conditions. Use a disposable store and distinct participant labels for integration tests. Record the commit, platform, configuration, observed result and artifacts for each execution. Force interrupted writes or acknowledgments only in test fixtures. Process-kill evidence and loopback exercises leave OS-crash and trusted multi-machine acceptance open.
 
 | Test | Requirement | Method | Status |
@@ -762,8 +766,8 @@ The linked requirements specify the test fixtures and observable pass conditions
 | T-104 | [SYS-095](requirements.md#requirements-derived-from-the-consolidated-stories) | Failure injection | Local unreceived acknowledgments and retry; broader acceptance open |
 | T-105 | [SYS-096](requirements.md#requirements-derived-from-the-consolidated-stories) | Concurrency and recovery test | Local targeted recovery and fencing; broader acceptance open |
 | T-106 | [SYS-097](requirements.md#requirements-derived-from-the-consolidated-stories) | Service and terminal test | Local reports, unknown state, retry and restart; broader validation open |
-| T-107 | [SYS-098](requirements.md#requirements-derived-from-the-consolidated-stories) | Terminal demonstration | Local project-backed PTY prototype; broader work and operator acceptance open |
-| T-108 | [SYS-099](requirements.md#requirements-derived-from-the-consolidated-stories) | Controlled-clock test | Fixed-clock unit and local timed PTY for project work; operator review open |
+| T-107 | [SYS-098](requirements.md#requirements-derived-from-the-consolidated-stories) | Terminal demonstration | Local project, shared and independent work workflows exercised; representative and remote acceptance open |
+| T-108 | [SYS-099](requirements.md#requirements-derived-from-the-consolidated-stories) | Controlled-clock test | Local project, shared and independent work workflows exercised; representative and remote acceptance open |
 | T-109 | [SYS-100](requirements.md#requirements-derived-from-the-consolidated-stories) | Controlled-clock terminal test | Local migration, retry, live advancing ages and queue ordering exercised; broader acceptance open |
 | T-110 | [SYS-101](requirements.md#requirements-derived-from-the-consolidated-stories) | Terminal integration | Planned |
 | T-111 | [SYS-102](requirements.md#requirements-derived-from-the-consolidated-stories) | Terminal demonstration | Local primary-view and text-entry PTY workflow passed; broader operator review open |

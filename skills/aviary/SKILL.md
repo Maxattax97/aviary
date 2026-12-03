@@ -13,6 +13,9 @@ Aviary separates three kinds of work:
 - **Messages** are targeted communications between participants or groups. They appear in the recipient's inbox, not the decision queue.
 - **Notices** report completed work, status, or progress for the operator to read. They appear in the operator's completion notices, not as a request for a decision. An optional integer `priority` from 0 to 5 is displayed; omit it when unspecified.
 
+- For unresolved shared work, `report_shared_work` can record an explicit owner list, `in_progress` or `blocked` state, meaningful update, and optional linked decision. Use a fresh stable identity for each report and retry an uncertain result with the same content. `shared_work_reports_page` lists latest reports; unreported fields are unknown.
+- Work outside a project or shared queue may be reported with `report_independent_work`: provide a stable `work_key`, description, meaningful update and a fresh report identity. Owners, `in_progress`/`blocked`/`completed` status and linked decision are optional. `independent_work_page` returns latest non-completed reports; absent owners or status are unknown.
+
 A decision may include a nonempty `reason` as agent context even when it has no recommendation. If you provide a `recommendation`, also provide a nonempty `reason` explaining it; the index must identify an existing option. The operator can inspect standalone reason/context in full decision details.
 
 Pending decisions have importance 0–5 (default 0). Higher importance appears first; items of equal importance retain their queue order. The operator can change importance, and deferral keeps a decision pending while moving it to the bottom of its importance group. Send FYIs, status updates and progress reports as notices with `submit_notice`, never as decisions, even with a lone acknowledgment option such as "OK". If the operator has nothing to choose, it is a notice.

@@ -345,6 +345,8 @@ pub async fn serve(database_path: &str, address: &str, ready: bool) -> Result<()
                 | Operation::CreateProject { .. }
                 | Operation::UpdateProject { .. }
                 | Operation::ReportProjectWork { .. }
+                | Operation::ReportSharedWork { .. }
+                | Operation::ReportIndependentWork { .. }
                 | Operation::ReportAgentStatus { .. }
                 | Operation::AssociateDecision { .. }
         );

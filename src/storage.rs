@@ -27,6 +27,16 @@ struct PageBuilder {
     items: Vec<Value>,
 }
 
+struct IndependentWorkInput {
+    identity: String,
+    work_key: String,
+    description: String,
+    owners: Option<Vec<String>>,
+    status: Option<String>,
+    update: String,
+    decision_id: Option<i64>,
+}
+
 impl PageBuilder {
     fn new(offset: usize) -> Self {
         Self {
@@ -96,7 +106,7 @@ impl Storage {
     }
 
     async fn migrate(pool: &SqlitePool) -> Result<()> {
-        const CURRENT_SCHEMA_VERSION: i64 = 10;
+        const CURRENT_SCHEMA_VERSION: i64 = 12;
         let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
         let version: i64 = sqlx::query_scalar("PRAGMA user_version")
             .fetch_one(&mut *tx)
@@ -229,6 +239,24 @@ impl Storage {
                 .execute(&mut *tx)
                 .await?;
         }
+        if version < 11 {
+            sqlx::query("CREATE TABLE shared_work_reports (id INTEGER PRIMARY KEY, identity TEXT NOT NULL UNIQUE, work_id INTEGER NOT NULL REFERENCES shared_work(id), owners TEXT NOT NULL, status TEXT NOT NULL CHECK(status IN ('in_progress','blocked')), update_text TEXT NOT NULL, decision_id INTEGER REFERENCES requests(id), reported_at INTEGER NOT NULL DEFAULT (unixepoch()))").execute(&mut *tx).await?;
+            sqlx::query(
+                "CREATE INDEX shared_work_reports_latest ON shared_work_reports(work_id,id DESC)",
+            )
+            .execute(&mut *tx)
+            .await?;
+            sqlx::query("PRAGMA user_version = 11")
+                .execute(&mut *tx)
+                .await?;
+        }
+        if version < 12 {
+            sqlx::query("CREATE TABLE independent_work_reports (id INTEGER PRIMARY KEY, identity TEXT NOT NULL UNIQUE, work_key TEXT NOT NULL, description TEXT NOT NULL, owners TEXT, status TEXT CHECK(status IN ('in_progress','blocked','completed')), update_text TEXT NOT NULL, decision_id INTEGER REFERENCES requests(id), reported_at INTEGER NOT NULL DEFAULT (unixepoch()))").execute(&mut *tx).await?;
+            sqlx::query("CREATE INDEX independent_work_reports_latest ON independent_work_reports(work_key,id DESC)").execute(&mut *tx).await?;
+            sqlx::query("PRAGMA user_version = 12")
+                .execute(&mut *tx)
+                .await?;
+        }
         tx.commit().await?;
         Ok(())
     }
@@ -290,6 +318,27 @@ impl Storage {
                 agent,
                 status,
             } => self.report_agent_status(identity, agent, status).await,
+            Operation::ReportIndependentWork {
+                identity,
+                work_key,
+                description,
+                owners,
+                status,
+                update,
+                decision_id,
+            } => {
+                self.report_independent_work(IndependentWorkInput {
+                    identity,
+                    work_key,
+                    description,
+                    owners,
+                    status,
+                    update,
+                    decision_id,
+                })
+                .await
+            }
+            Operation::IndependentWorkPage { offset } => self.independent_work_page(offset).await,
             Operation::AgentStatusPage { offset } => self.agent_status_page(offset).await,
             Operation::AssociateDecision { id, project_id } => {
                 self.associate_decision(id, project_id).await
@@ -330,6 +379,20 @@ impl Storage {
             Operation::CreateChannel { channel } => self.create_channel(channel).await,
             Operation::SendMessage { message } => self.send_message(message).await,
             Operation::SubmitWork { work } => self.submit_work(work).await,
+            Operation::ReportSharedWork {
+                identity,
+                id,
+                owners,
+                status,
+                update,
+                decision_id,
+            } => {
+                self.report_shared_work(identity, id, owners, status, update, decision_id)
+                    .await
+            }
+            Operation::SharedWorkReportsPage { offset } => {
+                self.shared_work_reports_page(offset).await
+            }
             Operation::SetWorkPolicy { policy } => self.set_work_policy(policy).await,
             Operation::GetWorkPolicy => self.get_work_policy().await,
             Operation::RecoverClaim {
@@ -482,6 +545,100 @@ impl Storage {
             }
         }
         Ok(page.finish("agents", more))
+    }
+
+    async fn report_independent_work(&self, input: IndependentWorkInput) -> Result<Value> {
+        let IndependentWorkInput {
+            identity,
+            work_key,
+            description,
+            owners,
+            status,
+            update,
+            decision_id,
+        } = input;
+        if identity.trim().is_empty()
+            || identity.len() > 256
+            || work_key.trim().is_empty()
+            || work_key.len() > 128
+            || description.trim().is_empty()
+            || description.len() > 4096
+            || update.trim().is_empty()
+            || update.len() > 4096
+            || status
+                .as_deref()
+                .is_some_and(|value| !matches!(value, "in_progress" | "blocked" | "completed"))
+            || decision_id.is_some_and(|id| id <= 0)
+            || owners.as_ref().is_some_and(|owners| {
+                owners.is_empty()
+                    || owners.len() > 64
+                    || owners
+                        .iter()
+                        .any(|owner| owner.trim().is_empty() || owner.len() > 256)
+                    || owners
+                        .iter()
+                        .collect::<std::collections::HashSet<_>>()
+                        .len()
+                        != owners.len()
+            })
+        {
+            return Err(AppError::InvalidRequest);
+        }
+        let payload = serde_json::to_string(
+            &json!({"identity":identity,"work_key":work_key,"description":description,"owners":owners,"status":status,"update":update,"decision_id":decision_id}),
+        )?;
+        let mut tx = self.pool.begin().await?;
+        let inserted = sqlx::query("INSERT INTO submission_keys(identity,kind,payload) VALUES (?, 'independent_work_report', ?) ON CONFLICT(identity) DO NOTHING")
+            .bind(&identity).bind(&payload).execute(&mut *tx).await?.rows_affected() == 1;
+        let id = if inserted {
+            if let Some(decision) = decision_id {
+                let exists: bool =
+                    sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM requests WHERE id=?)")
+                        .bind(decision)
+                        .fetch_one(&mut *tx)
+                        .await?;
+                if !exists {
+                    return Err(AppError::RequestNotFound);
+                }
+            }
+            let owners_json = owners.as_ref().map(serde_json::to_string).transpose()?;
+            let id = sqlx::query("INSERT INTO independent_work_reports(identity,work_key,description,owners,status,update_text,decision_id) VALUES (?,?,?,?,?,?,?)")
+                .bind(&identity).bind(&work_key).bind(&description).bind(owners_json).bind(&status).bind(&update).bind(decision_id).execute(&mut *tx).await?.last_insert_rowid();
+            sqlx::query("UPDATE submission_keys SET record_id=? WHERE identity=?")
+                .bind(id)
+                .bind(&identity)
+                .execute(&mut *tx)
+                .await?;
+            id
+        } else {
+            Self::retry_id(&mut tx, &identity, "independent_work_report", &payload).await?
+        };
+        let reported_at: i64 =
+            sqlx::query_scalar("SELECT reported_at FROM independent_work_reports WHERE id=?")
+                .bind(id)
+                .fetch_one(&mut *tx)
+                .await?;
+        tx.commit().await?;
+        Ok(
+            json!({"id":id,"work_key":work_key,"description":description,"owners":owners,"status":status,"update":update,"decision_id":decision_id,"reported_at":reported_at}),
+        )
+    }
+
+    async fn independent_work_page(&self, offset: usize) -> Result<Value> {
+        let sql_offset = i64::try_from(offset).map_err(|_| AppError::InvalidRequest)?;
+        let mut rows = sqlx::query_as::<_, (String,String,Option<String>,Option<String>,String,i64,Option<i64>)>("SELECT r.work_key,r.description,r.owners,r.status,r.update_text,r.reported_at,CASE WHEN d.answer IS NULL THEN d.id ELSE NULL END FROM independent_work_reports r LEFT JOIN requests d ON d.id=r.decision_id WHERE r.id=(SELECT id FROM independent_work_reports WHERE work_key=r.work_key ORDER BY id DESC LIMIT 1) AND (r.status IS NULL OR r.status!='completed') ORDER BY r.work_key LIMIT 101 OFFSET ?").bind(sql_offset).fetch(&self.pool);
+        let mut page = PageBuilder::new(offset);
+        let mut count = 0;
+        while let Some((work_key, description, owners, status, update, reported_at, decision_id)) =
+            rows.try_next().await?
+        {
+            let owners: Option<Vec<String>> = owners
+                .map(|value| serde_json::from_str(&value))
+                .transpose()?;
+            if count == 100 || !page.push(json!({"work_key":work_key,"description":description,"owners":owners,"status":status,"update":update,"reported_at":reported_at,"pending_decision":decision_id}))? { return Ok(page.finish("items", true)); }
+            count += 1;
+        }
+        Ok(page.finish("items", false))
     }
 
     async fn report_project_work(
@@ -825,6 +982,101 @@ impl Storage {
             .await?;
         tx.commit().await?;
         Ok(json!({"id":id}))
+    }
+
+    async fn report_shared_work(
+        &self,
+        identity: String,
+        id: i64,
+        owners: Vec<String>,
+        status: String,
+        update: String,
+        decision_id: Option<i64>,
+    ) -> Result<Value> {
+        if identity.trim().is_empty()
+            || identity.len() > 256
+            || id <= 0
+            || !matches!(status.as_str(), "in_progress" | "blocked")
+            || update.trim().is_empty()
+            || update.len() > 4096
+            || owners.is_empty()
+            || owners.len() > 64
+            || owners
+                .iter()
+                .any(|owner| owner.trim().is_empty() || owner.len() > 256)
+            || owners
+                .iter()
+                .collect::<std::collections::HashSet<_>>()
+                .len()
+                != owners.len()
+            || decision_id.is_some_and(|decision| decision <= 0)
+        {
+            return Err(AppError::InvalidRequest);
+        }
+        let payload = serde_json::to_string(
+            &json!({"identity":identity,"work_id":id,"owners":owners,"status":status,"update":update,"decision_id":decision_id}),
+        )?;
+        let mut tx = self.pool.begin().await?;
+        let inserted = sqlx::query("INSERT INTO submission_keys(identity,kind,payload) VALUES (?, 'shared_work_report', ?) ON CONFLICT(identity) DO NOTHING")
+            .bind(&identity).bind(&payload).execute(&mut *tx).await?.rows_affected() == 1;
+        let report_id = if inserted {
+            let exists: bool = sqlx::query_scalar(
+                "SELECT EXISTS(SELECT 1 FROM shared_work WHERE id=? AND status!='resolved')",
+            )
+            .bind(id)
+            .fetch_one(&mut *tx)
+            .await?;
+            if !exists {
+                return Err(AppError::RequestNotFound);
+            }
+            if let Some(decision) = decision_id {
+                let exists: bool =
+                    sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM requests WHERE id=?)")
+                        .bind(decision)
+                        .fetch_one(&mut *tx)
+                        .await?;
+                if !exists {
+                    return Err(AppError::RequestNotFound);
+                }
+            }
+            let report = sqlx::query("INSERT INTO shared_work_reports(identity,work_id,owners,status,update_text,decision_id) VALUES (?,?,?,?,?,?)")
+                .bind(&identity).bind(id).bind(serde_json::to_string(&owners)?).bind(&status).bind(&update).bind(decision_id).execute(&mut *tx).await?.last_insert_rowid();
+            sqlx::query("UPDATE submission_keys SET record_id=? WHERE identity=?")
+                .bind(report)
+                .bind(&identity)
+                .execute(&mut *tx)
+                .await?;
+            report
+        } else {
+            Self::retry_id(&mut tx, &identity, "shared_work_report", &payload).await?
+        };
+        let reported_at: i64 =
+            sqlx::query_scalar("SELECT reported_at FROM shared_work_reports WHERE id=?")
+                .bind(report_id)
+                .fetch_one(&mut *tx)
+                .await?;
+        tx.commit().await?;
+        Ok(
+            json!({"id":report_id,"work_id":id,"owners":owners,"status":status,"update":update,"decision_id":decision_id,"reported_at":reported_at}),
+        )
+    }
+
+    async fn shared_work_reports_page(&self, offset: usize) -> Result<Value> {
+        let sql_offset = i64::try_from(offset).map_err(|_| AppError::InvalidRequest)?;
+        let mut rows = sqlx::query_as::<_, (i64, String, Option<String>, Option<String>, Option<String>, Option<i64>, Option<i64>)>("SELECT w.id,w.payload,r.owners,r.status,r.update_text,r.reported_at,CASE WHEN d.answer IS NULL THEN d.id ELSE NULL END FROM shared_work w LEFT JOIN shared_work_reports r ON r.id=(SELECT id FROM shared_work_reports WHERE work_id=w.id ORDER BY id DESC LIMIT 1) LEFT JOIN requests d ON d.id=r.decision_id WHERE w.status!='resolved' ORDER BY w.id LIMIT 101 OFFSET ?").bind(sql_offset).fetch(&self.pool);
+        let mut page = PageBuilder::new(offset);
+        let mut count = 0;
+        while let Some((id, payload, owners, status, update, reported_at, decision_id)) =
+            rows.try_next().await?
+        {
+            let work: crate::protocol::SharedWork = serde_json::from_str(&payload)?;
+            let owners: Option<Vec<String>> = owners
+                .map(|value| serde_json::from_str(&value))
+                .transpose()?;
+            if count == 100 || !page.push(json!({"id":id,"body":work.body,"owners":owners,"status":status,"update":update,"reported_at":reported_at,"pending_decision":decision_id}))? { return Ok(page.finish("items", true)); }
+            count += 1;
+        }
+        Ok(page.finish("items", false))
     }
 
     async fn work_page(&self, offset: usize) -> Result<Value> {
@@ -2013,56 +2265,432 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn pooled_connections_use_wal_and_full_synchronous(
+    async fn independent_work_reports_preserve_unknowns_and_completion(
     ) -> std::result::Result<(), Box<dyn std::error::Error>> {
-        let directory = std::env::temp_dir().join(format!("aviary-pragmas-{}", std::process::id()));
+        let directory =
+            std::env::temp_dir().join(format!("aviary-independent-work-{}", std::process::id()));
         std::fs::create_dir_all(&directory)?;
-        let database_path = directory.join("state.sqlite");
-        let database = database_path.to_str().ok_or("database path is not UTF-8")?;
-        // Start with a pre-existing database in rollback-journal mode.
-        let original = SqlitePoolOptions::new()
-            .max_connections(1)
-            .connect_with(
-                SqliteConnectOptions::new()
-                    .filename(database)
-                    .create_if_missing(true)
-                    .journal_mode(SqliteJournalMode::Delete)
-                    .synchronous(SqliteSynchronous::Off),
+        let path = directory.join("state.sqlite");
+        let database = path.to_str().ok_or("database path is not UTF-8")?;
+        let storage = Storage::open(database).await?;
+        let decision: DecisionRequest = serde_json::from_value(
+            json!({"identity":"independent-decision","agent":"a","question":"Continue?","options":[]}),
+        )?;
+        let decision_id = storage.submit(decision).await?["id"]
+            .as_i64()
+            .ok_or("missing decision id")?;
+        let first = json!({"op":"report_independent_work","identity":"independent-1","work_key":"research","description":"Research","update":"Started","decision_id":decision_id});
+        let first_result = storage
+            .handle(serde_json::from_value(first.clone())?)
+            .await?;
+        let page = storage.independent_work_page(0).await?;
+        assert!(page["items"][0]["status"].is_null() && page["items"][0]["owners"].is_null());
+        assert_eq!(page["items"][0]["pending_decision"], decision_id);
+        let blocked = json!({"op":"report_independent_work","identity":"independent-2","work_key":"research","description":"Research","owners":["a","b"],"status":"blocked","update":"Waiting","decision_id":decision_id});
+        storage.handle(serde_json::from_value(blocked)?).await?;
+        assert_eq!(
+            storage
+                .handle(serde_json::from_value(first.clone())?)
+                .await?,
+            first_result
+        );
+        assert_eq!(
+            storage.independent_work_page(0).await?["items"][0]["status"],
+            "blocked"
+        );
+        let mut conflict = first.clone();
+        conflict["update"] = json!("changed");
+        assert!(storage
+            .handle(serde_json::from_value(conflict)?)
+            .await
+            .is_err());
+        storage.pool.close().await;
+        let storage = Storage::open(database).await?;
+        assert_eq!(
+            storage.independent_work_page(0).await?["items"][0]["owners"],
+            json!(["a", "b"])
+        );
+        storage.answer_custom(decision_id, "done".into()).await?;
+        assert!(storage.independent_work_page(0).await?["items"][0]["pending_decision"].is_null());
+        storage.handle(serde_json::from_value(json!({"op":"report_independent_work","identity":"independent-3","work_key":"research","description":"Research","status":"completed","update":"Finished"}))?).await?;
+        assert!(storage.independent_work_page(0).await?["items"]
+            .as_array()
+            .ok_or("missing items")?
+            .is_empty());
+        assert_eq!(
+            storage.handle(serde_json::from_value(first)?).await?,
+            first_result
+        );
+        assert!(storage.independent_work_page(0).await?["items"]
+            .as_array()
+            .ok_or("missing items")?
+            .is_empty());
+        let invalid = json!({"op":"report_independent_work","identity":"reopen","work_key":"research","description":"Research","owners":[],"status":"in_progress","update":"Again"});
+        assert!(storage
+            .handle(serde_json::from_value(invalid)?)
+            .await
+            .is_err());
+        let reopen = json!({"op":"report_independent_work","identity":"reopen","work_key":"research","description":"Research","owners":["a"],"status":"in_progress","update":"Again"});
+        storage.handle(serde_json::from_value(reopen)?).await?;
+        assert_eq!(
+            storage.independent_work_page(0).await?["items"][0]["status"],
+            "in_progress"
+        );
+        storage.pool.close().await;
+        std::fs::remove_dir_all(directory)?;
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn independent_work_pages_exclude_completed_latest_reports(
+    ) -> std::result::Result<(), Box<dyn std::error::Error>> {
+        let directory =
+            std::env::temp_dir().join(format!("aviary-independent-pages-{}", std::process::id()));
+        std::fs::create_dir_all(&directory)?;
+        let path = directory.join("state.sqlite");
+        let database = path.to_str().ok_or("database path is not UTF-8")?;
+        let storage = Storage::open(database).await?;
+        let mut tx = storage.pool.begin().await?;
+        for number in 0..102 {
+            let key = format!("work-{number:03}");
+            let identity = format!("report-{number:03}");
+            sqlx::query("INSERT INTO independent_work_reports(identity,work_key,description,status,update_text) VALUES (?,?,?,'in_progress','started')")
+                .bind(identity).bind(key).bind("work").execute(&mut *tx).await?;
+        }
+        sqlx::query("INSERT INTO independent_work_reports(identity,work_key,description,status,update_text) VALUES ('completed','work-050','work','completed','done')").execute(&mut *tx).await?;
+        tx.commit().await?;
+        let first = storage.independent_work_page(0).await?;
+        let first_items = first["items"].as_array().ok_or("missing items")?;
+        assert_eq!(first_items.len(), 100);
+        assert_eq!(first["next_offset"], 100);
+        assert!(first_items
+            .iter()
+            .all(|item| item["work_key"] != "work-050"));
+        let second = storage.independent_work_page(100).await?;
+        let second_items = second["items"].as_array().ok_or("missing items")?;
+        assert_eq!(second_items.len(), 1);
+        assert_eq!(
+            second_items.first().ok_or("missing last item")?["work_key"],
+            "work-101"
+        );
+        assert!(second["next_offset"].is_null());
+        storage.pool.close().await;
+        std::fs::remove_dir_all(directory)?;
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn shared_work_reports_are_durable_and_not_inferred_from_claims(
+    ) -> std::result::Result<(), Box<dyn std::error::Error>> {
+        let directory =
+            std::env::temp_dir().join(format!("aviary-shared-report-{}", std::process::id()));
+        std::fs::create_dir_all(&directory)?;
+        let path = directory.join("state.sqlite");
+        let database = path.to_str().ok_or("database path is not UTF-8")?;
+        let storage = Storage::open(database).await?;
+        let work = serde_json::from_value(json!({"identity":"report-work","body":"Investigate"}))?;
+        let id = storage.submit_work(work).await?["id"]
+            .as_i64()
+            .ok_or("missing work id")?;
+        let decision = serde_json::from_value(
+            json!({"identity":"report-decision","agent":"a","question":"Proceed?","options":[]}),
+        )?;
+        let decision_id = storage.submit(decision).await?["id"]
+            .as_i64()
+            .ok_or("missing decision id")?;
+        let claim = storage
+            .claim_work(id, "a".into(), "report-claim".into())
+            .await?;
+        let generation = claim["generation"].as_i64().ok_or("missing generation")?;
+        let unknown = storage.shared_work_reports_page(0).await?;
+        assert!(unknown["items"][0]["owners"].is_null() && unknown["items"][0]["status"].is_null());
+        let first = storage
+            .report_shared_work(
+                "report-1".into(),
+                id,
+                vec!["a".into(), "b".into()],
+                "blocked".into(),
+                "Waiting".into(),
+                Some(decision_id),
             )
             .await?;
-        sqlx::query("CREATE TABLE preserved (value TEXT NOT NULL)")
-            .execute(&original)
+        let second = storage
+            .report_shared_work(
+                "report-2".into(),
+                id,
+                vec!["a".into()],
+                "in_progress".into(),
+                "Continuing".into(),
+                Some(decision_id),
+            )
             .await?;
-        sqlx::query("INSERT INTO preserved (value) VALUES ('existing')")
-            .execute(&original)
+        assert_ne!(first["id"], second["id"]);
+        assert_eq!(
+            storage
+                .report_shared_work(
+                    "report-1".into(),
+                    id,
+                    vec!["a".into(), "b".into()],
+                    "blocked".into(),
+                    "Waiting".into(),
+                    Some(decision_id)
+                )
+                .await?,
+            first
+        );
+        assert!(storage
+            .report_shared_work(
+                "report-1".into(),
+                id,
+                vec!["a".into()],
+                "blocked".into(),
+                "Changed".into(),
+                None
+            )
+            .await
+            .is_err());
+        assert!(storage
+            .report_shared_work(
+                "missing".into(),
+                id,
+                vec!["a".into()],
+                "blocked".into(),
+                "Waiting".into(),
+                Some(99999)
+            )
+            .await
+            .is_err());
+        storage.pool.close().await;
+        let storage = Storage::open(database).await?;
+        let page = storage.shared_work_reports_page(0).await?;
+        assert_eq!(page["items"][0]["update"], "Continuing");
+        assert_eq!(page["items"][0]["pending_decision"], decision_id);
+        storage.answer_custom(decision_id, "done".into()).await?;
+        assert!(
+            storage.shared_work_reports_page(0).await?["items"][0]["pending_decision"].is_null()
+        );
+        storage
+            .resolve_work(
+                id,
+                "a".into(),
+                generation,
+                "report-resolve".into(),
+                "done".into(),
+            )
             .await?;
-        original.close().await;
+        assert!(storage.shared_work_reports_page(0).await?["items"]
+            .as_array()
+            .ok_or("missing items")?
+            .is_empty());
+        assert_eq!(
+            storage
+                .report_shared_work(
+                    "report-1".into(),
+                    id,
+                    vec!["a".into(), "b".into()],
+                    "blocked".into(),
+                    "Waiting".into(),
+                    Some(decision_id)
+                )
+                .await?,
+            first
+        );
+        assert!(storage
+            .report_shared_work(
+                "new-after-resolution".into(),
+                id,
+                vec!["a".into()],
+                "in_progress".into(),
+                "late".into(),
+                None
+            )
+            .await
+            .is_err());
+        storage.pool.close().await;
+        std::fs::remove_dir_all(directory)?;
+        Ok(())
+    }
 
-        for _ in 0..2 {
-            let storage = Storage::open(database).await?;
-            // Hold all five simultaneously so the pool must initialize five
-            // distinct connections rather than reusing one checked connection.
-            let mut connections = Vec::new();
-            for _ in 0..5 {
-                connections.push(storage.pool.acquire().await?);
-            }
-            for connection in &mut connections {
-                let journal: String = sqlx::query_scalar("PRAGMA journal_mode")
-                    .fetch_one(&mut **connection)
-                    .await?;
-                let synchronous: i64 = sqlx::query_scalar("PRAGMA synchronous")
-                    .fetch_one(&mut **connection)
-                    .await?;
-                let value: String = sqlx::query_scalar("SELECT value FROM preserved")
-                    .fetch_one(&mut **connection)
-                    .await?;
-                assert_eq!(journal.to_lowercase(), "wal");
-                assert_eq!(synchronous, 2); // SQLite FULL
-                assert_eq!(value, "existing");
-            }
-            drop(connections);
-            storage.pool.close().await;
+    #[tokio::test]
+    async fn failed_shared_work_report_rolls_back_retry_identity(
+    ) -> std::result::Result<(), Box<dyn std::error::Error>> {
+        let directory = std::env::temp_dir().join(format!(
+            "aviary-shared-report-rollback-{}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&directory)?;
+        let path = directory.join("state.sqlite");
+        let database = path.to_str().ok_or("database path is not UTF-8")?;
+        let storage = Storage::open(database).await?;
+        let work = serde_json::from_value(json!({"identity":"rollback-work","body":"Work"}))?;
+        let id = storage.submit_work(work).await?["id"]
+            .as_i64()
+            .ok_or("missing work id")?;
+        sqlx::query("CREATE TRIGGER reject_shared_report BEFORE INSERT ON shared_work_reports BEGIN SELECT RAISE(ABORT,'forced report failure'); END").execute(&storage.pool).await?;
+        assert!(storage
+            .report_shared_work(
+                "rollback-report".into(),
+                id,
+                vec!["a".into()],
+                "blocked".into(),
+                "Waiting".into(),
+                None
+            )
+            .await
+            .is_err());
+        let keys: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM submission_keys WHERE identity='rollback-report'",
+        )
+        .fetch_one(&storage.pool)
+        .await?;
+        assert_eq!(keys, 0);
+        assert!(storage.shared_work_reports_page(0).await?["items"][0]["status"].is_null());
+        sqlx::query("DROP TRIGGER reject_shared_report")
+            .execute(&storage.pool)
+            .await?;
+        let report = storage
+            .report_shared_work(
+                "rollback-report".into(),
+                id,
+                vec!["a".into()],
+                "blocked".into(),
+                "Waiting".into(),
+                None,
+            )
+            .await?;
+        assert!(report["id"].is_i64());
+        assert_eq!(
+            storage.shared_work_reports_page(0).await?["items"][0]["status"],
+            "blocked"
+        );
+        storage.pool.close().await;
+        std::fs::remove_dir_all(directory)?;
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn version_ten_upgrade_retains_claimed_work(
+    ) -> std::result::Result<(), Box<dyn std::error::Error>> {
+        let directory =
+            std::env::temp_dir().join(format!("aviary-v10-upgrade-{}", std::process::id()));
+        std::fs::create_dir_all(&directory)?;
+        let path = directory.join("state.sqlite");
+        let database = path.to_str().ok_or("database path is not UTF-8")?;
+        let storage = Storage::open(database).await?;
+        let work = serde_json::from_value(json!({"identity":"upgrade-work","body":"existing"}))?;
+        let id = storage.submit_work(work).await?["id"]
+            .as_i64()
+            .ok_or("missing work id")?;
+        let claim = storage
+            .claim_work(id, "agent".into(), "upgrade-claim".into())
+            .await?;
+        sqlx::query("DROP TABLE independent_work_reports")
+            .execute(&storage.pool)
+            .await?;
+        sqlx::query("DROP TABLE shared_work_reports")
+            .execute(&storage.pool)
+            .await?;
+        sqlx::query("PRAGMA user_version = 10")
+            .execute(&storage.pool)
+            .await?;
+        storage.pool.close().await;
+        let storage = Storage::open(database).await?;
+        let retained = storage.get_work(id).await?;
+        assert_eq!(retained["claimant"], "agent");
+        assert_eq!(retained["generation"], claim["generation"]);
+        let page = storage.shared_work_reports_page(0).await?;
+        assert_eq!(page["items"][0]["body"], "existing");
+        assert!(page["items"][0]["owners"].is_null());
+        storage.pool.close().await;
+        std::fs::remove_dir_all(directory)?;
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn version_eleven_upgrade_retains_shared_reports(
+    ) -> std::result::Result<(), Box<dyn std::error::Error>> {
+        let directory =
+            std::env::temp_dir().join(format!("aviary-v11-upgrade-{}", std::process::id()));
+        std::fs::create_dir_all(&directory)?;
+        let path = directory.join("state.sqlite");
+        let database = path.to_str().ok_or("database path is not UTF-8")?;
+        let storage = Storage::open(database).await?;
+        let work = serde_json::from_value(json!({"identity":"v11-work","body":"existing"}))?;
+        let id = storage.submit_work(work).await?["id"]
+            .as_i64()
+            .ok_or("missing work id")?;
+        let report = storage
+            .report_shared_work(
+                "v11-report".into(),
+                id,
+                vec!["a".into()],
+                "blocked".into(),
+                "Waiting".into(),
+                None,
+            )
+            .await?;
+        sqlx::query("DROP TABLE independent_work_reports")
+            .execute(&storage.pool)
+            .await?;
+        sqlx::query("PRAGMA user_version = 11")
+            .execute(&storage.pool)
+            .await?;
+        storage.pool.close().await;
+        let storage = Storage::open(database).await?;
+        assert_eq!(
+            storage.shared_work_reports_page(0).await?["items"][0]["update"],
+            "Waiting"
+        );
+        assert_eq!(
+            storage
+                .report_shared_work(
+                    "v11-report".into(),
+                    id,
+                    vec!["a".into()],
+                    "blocked".into(),
+                    "Waiting".into(),
+                    None
+                )
+                .await?,
+            report
+        );
+        assert!(storage.independent_work_page(0).await?["items"]
+            .as_array()
+            .ok_or("missing items")?
+            .is_empty());
+        storage.pool.close().await;
+        std::fs::remove_dir_all(directory)?;
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn shared_work_report_pages_are_bounded_and_cover_active_items(
+    ) -> std::result::Result<(), Box<dyn std::error::Error>> {
+        let directory =
+            std::env::temp_dir().join(format!("aviary-shared-report-pages-{}", std::process::id()));
+        std::fs::create_dir_all(&directory)?;
+        let path = directory.join("state.sqlite");
+        let database = path.to_str().ok_or("database path is not UTF-8")?;
+        let storage = Storage::open(database).await?;
+        let mut tx = storage.pool.begin().await?;
+        for number in 0..101 {
+            let identity = format!("page-work-{number}");
+            let payload = json!({"identity":identity,"body":format!("Work {number}")}).to_string();
+            sqlx::query("INSERT INTO shared_work(identity,payload) VALUES (?,?)")
+                .bind(identity)
+                .bind(payload)
+                .execute(&mut *tx)
+                .await?;
         }
+        tx.commit().await?;
+        let first = storage.shared_work_reports_page(0).await?;
+        assert_eq!(first["items"].as_array().ok_or("missing items")?.len(), 100);
+        assert_eq!(first["next_offset"], 100);
+        let second = storage.shared_work_reports_page(100).await?;
+        assert_eq!(second["items"].as_array().ok_or("missing items")?.len(), 1);
+        assert!(second["next_offset"].is_null());
+        assert_ne!(first["items"][99]["id"], second["items"][0]["id"]);
+        storage.pool.close().await;
         std::fs::remove_dir_all(directory)?;
         Ok(())
     }
@@ -2129,6 +2757,52 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn version_nine_upgrade_preserves_decisions_and_notices(
+    ) -> std::result::Result<(), Box<dyn std::error::Error>> {
+        let directory =
+            std::env::temp_dir().join(format!("aviary-v9-upgrade-{}", std::process::id()));
+        std::fs::create_dir_all(&directory)?;
+        let path = directory.join("state.sqlite");
+        let database = path.to_str().ok_or("database path is not UTF-8")?;
+        let storage = Storage::open(database).await?;
+        let decision = serde_json::from_value(
+            json!({"identity":"v9-d","agent":"a","question":"Old?","options":[]}),
+        )?;
+        let notice = serde_json::from_value(
+            json!({"identity":"v9-n","agent":"a","work":"Old work","result":"done"}),
+        )?;
+        storage.submit(decision).await?;
+        storage.submit_notice(notice).await?;
+        // Construct the immediately preceding schema, including its real data.
+        sqlx::query("ALTER TABLE requests DROP COLUMN received_at")
+            .execute(&storage.pool)
+            .await?;
+        sqlx::query("ALTER TABLE completion_notices DROP COLUMN received_at")
+            .execute(&storage.pool)
+            .await?;
+        sqlx::query("DROP TABLE independent_work_reports")
+            .execute(&storage.pool)
+            .await?;
+        sqlx::query("DROP TABLE shared_work_reports")
+            .execute(&storage.pool)
+            .await?;
+        sqlx::query("PRAGMA user_version = 9")
+            .execute(&storage.pool)
+            .await?;
+        storage.pool.close().await;
+        let upgraded = Storage::open(database).await?;
+        let decisions = upgraded.list_page(false, 0, false).await?;
+        let notices = upgraded.notices_page(false, 0).await?;
+        assert_eq!(decisions["requests"][0]["request"]["identity"], "v9-d");
+        assert!(decisions["requests"][0]["received_at"].is_null());
+        assert_eq!(notices["notices"][0]["notice"]["identity"], "v9-n");
+        assert!(notices["notices"][0]["received_at"].is_null());
+        upgraded.pool.close().await;
+        std::fs::remove_dir_all(directory)?;
+        Ok(())
+    }
+
+    #[tokio::test]
     async fn receipt_migration_rolls_back_if_second_column_fails(
     ) -> std::result::Result<(), Box<dyn std::error::Error>> {
         let directory =
@@ -2173,41 +2847,56 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn version_nine_upgrade_preserves_decisions_and_notices(
+    async fn pooled_connections_use_wal_and_full_synchronous(
     ) -> std::result::Result<(), Box<dyn std::error::Error>> {
-        let directory =
-            std::env::temp_dir().join(format!("aviary-v9-upgrade-{}", std::process::id()));
+        let directory = std::env::temp_dir().join(format!("aviary-pragmas-{}", std::process::id()));
         std::fs::create_dir_all(&directory)?;
-        let path = directory.join("state.sqlite");
-        let database = path.to_str().ok_or("database path is not UTF-8")?;
-        let storage = Storage::open(database).await?;
-        let decision = serde_json::from_value(
-            json!({"identity":"v9-d","agent":"a","question":"Old?","options":[]}),
-        )?;
-        let notice = serde_json::from_value(
-            json!({"identity":"v9-n","agent":"a","work":"Old work","result":"done"}),
-        )?;
-        storage.submit(decision).await?;
-        storage.submit_notice(notice).await?;
-        // Construct the immediately preceding schema, including its real data.
-        sqlx::query("ALTER TABLE requests DROP COLUMN received_at")
-            .execute(&storage.pool)
+        let database_path = directory.join("state.sqlite");
+        let database = database_path.to_str().ok_or("database path is not UTF-8")?;
+        // Start with a pre-existing database in rollback-journal mode.
+        let original = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect_with(
+                SqliteConnectOptions::new()
+                    .filename(database)
+                    .create_if_missing(true)
+                    .journal_mode(SqliteJournalMode::Delete)
+                    .synchronous(SqliteSynchronous::Off),
+            )
             .await?;
-        sqlx::query("ALTER TABLE completion_notices DROP COLUMN received_at")
-            .execute(&storage.pool)
+        sqlx::query("CREATE TABLE preserved (value TEXT NOT NULL)")
+            .execute(&original)
             .await?;
-        sqlx::query("PRAGMA user_version = 9")
-            .execute(&storage.pool)
+        sqlx::query("INSERT INTO preserved (value) VALUES ('existing')")
+            .execute(&original)
             .await?;
-        storage.pool.close().await;
-        let upgraded = Storage::open(database).await?;
-        let decisions = upgraded.list_page(false, 0, false).await?;
-        let notices = upgraded.notices_page(false, 0).await?;
-        assert_eq!(decisions["requests"][0]["request"]["identity"], "v9-d");
-        assert!(decisions["requests"][0]["received_at"].is_null());
-        assert_eq!(notices["notices"][0]["notice"]["identity"], "v9-n");
-        assert!(notices["notices"][0]["received_at"].is_null());
-        upgraded.pool.close().await;
+        original.close().await;
+
+        for _ in 0..2 {
+            let storage = Storage::open(database).await?;
+            // Hold all five simultaneously so the pool must initialize five
+            // distinct connections rather than reusing one checked connection.
+            let mut connections = Vec::new();
+            for _ in 0..5 {
+                connections.push(storage.pool.acquire().await?);
+            }
+            for connection in &mut connections {
+                let journal: String = sqlx::query_scalar("PRAGMA journal_mode")
+                    .fetch_one(&mut **connection)
+                    .await?;
+                let synchronous: i64 = sqlx::query_scalar("PRAGMA synchronous")
+                    .fetch_one(&mut **connection)
+                    .await?;
+                let value: String = sqlx::query_scalar("SELECT value FROM preserved")
+                    .fetch_one(&mut **connection)
+                    .await?;
+                assert_eq!(journal.to_lowercase(), "wal");
+                assert_eq!(synchronous, 2); // SQLite FULL
+                assert_eq!(value, "existing");
+            }
+            drop(connections);
+            storage.pool.close().await;
+        }
         std::fs::remove_dir_all(directory)?;
         Ok(())
     }
@@ -2227,6 +2916,12 @@ mod tests {
             .await?;
         sqlx::query("CREATE TABLE requests (id INTEGER PRIMARY KEY, identity TEXT NOT NULL UNIQUE, payload TEXT NOT NULL, answer TEXT)")
             .execute(&legacy_pool).await?;
+        sqlx::query("CREATE TABLE completion_notices (id INTEGER PRIMARY KEY, identity TEXT NOT NULL UNIQUE, payload TEXT NOT NULL, dismissed INTEGER NOT NULL DEFAULT 0)")
+            .execute(&legacy_pool).await?;
+        sqlx::query("INSERT INTO completion_notices(identity,payload) VALUES ('legacy-notice', ?)")
+            .bind(r#"{"identity":"legacy-notice","agent":"agent","work":"old","result":"done"}"#)
+            .execute(&legacy_pool)
+            .await?;
         let payload = r#"{"identity":"legacy","agent":"agent","question":"Proceed?","options":["Yes"],"recommendation":0,"reason":"Ready"}"#;
         sqlx::query(
             "INSERT INTO requests (id, identity, payload, answer) VALUES (7, 'legacy', ?, NULL)",
@@ -2240,6 +2935,9 @@ mod tests {
             Storage::open(database_path.to_str().ok_or("database path is not UTF-8")?).await?;
         let requests = storage.handle(Operation::List).await?;
         assert_eq!(requests["requests"][0]["id"], 7);
+        assert!(requests["requests"][0]["received_at"].is_null());
+        let notices = storage.notices_page(false, 0).await?;
+        assert!(notices["notices"][0]["received_at"].is_null());
         storage
             .handle(Operation::Answer { id: 7, index: 0 })
             .await?;
@@ -2293,7 +2991,7 @@ mod tests {
         )
         .fetch_one(&second.pool)
         .await?;
-        assert_eq!(version, 10);
+        assert_eq!(version, 12);
         assert_eq!(keys, 1);
         assert_eq!(positions, 1);
         first.pool.close().await;

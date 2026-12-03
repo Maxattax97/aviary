@@ -83,6 +83,22 @@ pub enum Operation {
         agent: String,
         status: String,
     },
+    ReportIndependentWork {
+        identity: String,
+        work_key: String,
+        description: String,
+        #[serde(default)]
+        owners: Option<Vec<String>>,
+        #[serde(default)]
+        status: Option<String>,
+        update: String,
+        #[serde(default)]
+        decision_id: Option<i64>,
+    },
+    IndependentWorkPage {
+        #[serde(default)]
+        offset: usize,
+    },
     AgentStatusPage {
         #[serde(default)]
         offset: usize,
@@ -172,6 +188,19 @@ pub enum Operation {
     },
     SubmitWork {
         work: SharedWork,
+    },
+    ReportSharedWork {
+        identity: String,
+        id: i64,
+        owners: Vec<String>,
+        status: String,
+        update: String,
+        #[serde(default)]
+        decision_id: Option<i64>,
+    },
+    SharedWorkReportsPage {
+        #[serde(default)]
+        offset: usize,
     },
     SetWorkPolicy {
         policy: String,
