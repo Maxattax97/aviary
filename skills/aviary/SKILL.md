@@ -11,11 +11,11 @@ Aviary separates three kinds of work:
 
 - **Decisions** are actionable questions for the operator. Submit one only when human judgment or authorization is needed. The operator's answer is explicit; a recommendation is not an answer.
 - **Messages** are targeted communications between participants or groups. They appear in the recipient's inbox, not the decision queue.
-- **Notices** report completed work and its result. They appear in the operator's completion notices, not as a request for a decision.
+- **Notices** report completed work, status, or progress for the operator to read. They appear in the operator's completion notices, not as a request for a decision.
 
 A decision may include a nonempty `reason` as agent context even when it has no recommendation. If you provide a `recommendation`, also provide a nonempty `reason` explaining it; the index must identify an existing option. The operator can inspect standalone reason/context in full decision details.
 
-Pending decisions have importance 0–5 (default 0). Higher importance appears first; items of equal importance retain their queue order. The operator can change importance, and deferral keeps a decision pending while moving it to the bottom of its importance group. Do not use a decision as a general status message.
+Pending decisions have importance 0–5 (default 0). Higher importance appears first; items of equal importance retain their queue order. The operator can change importance, and deferral keeps a decision pending while moving it to the bottom of its importance group. Send FYIs, status updates and progress reports as notices with `submit_notice`, never as decisions, even with a lone acknowledgment option such as "OK". If the operator has nothing to choose, it is a notice.
 
 ## Submit and retrieve a decision
 
@@ -30,6 +30,15 @@ aviary call "$AVIARY_ADDR" "{\"op\":\"get\",\"id\":$id}"
 ```
 
 `get` returns `answer: null` while pending. Use `aviary wait ADDRESS ID` to wait for an answer or deferral. A deferral is not an answer; retain its `deferred_event` ID and resume with `aviary wait ADDRESS ID --after-event EVENT_ID`. Do not answer on the operator's behalf unless explicitly authorized.
+
+## Submit a notice
+
+Set `AVIARY_KEY` to a fresh identity for this notice. `work` names the task; `result` states the outcome or status.
+
+```sh
+notice=$(python3 -c 'import json,os; print(json.dumps({"op":"submit_notice","notice":{"identity":os.environ["AVIARY_KEY"],"agent":os.environ["AVIARY_AGENT"],"work":"Nightly build","result":"Passed; no action needed"}}))')
+aviary call "$AVIARY_ADDR" "$notice"
+```
 
 ## Send and retrieve a message
 
