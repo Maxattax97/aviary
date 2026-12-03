@@ -159,6 +159,16 @@ pub enum Operation {
     SendMessage {
         message: Message,
     },
+    SendFollowup {
+        identity: String,
+        kind: HistoryKind,
+        source_id: i64,
+        recipient: String,
+        body: String,
+    },
+    GetFollowup {
+        id: i64,
+    },
     SubmitWork {
         work: SharedWork,
     },

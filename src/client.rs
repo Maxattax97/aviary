@@ -52,6 +52,7 @@ async fn submit_checked(address: &str, operation: &Operation) -> Result<serde_js
     let id = response.get("id").and_then(serde_json::Value::as_i64);
     let valid = match operation {
         Operation::SendMessage { .. } => id.is_some_and(|id| id > 0),
+        Operation::SendFollowup { .. } => id.is_some_and(|id| id > 0),
         Operation::SubmitWork { .. } => id.is_some_and(|id| id > 0),
         Operation::ReplyMessage { reply } => {
             id.is_some_and(|id| id > 0)
@@ -672,6 +673,7 @@ impl Drop for TerminalGuard {
 #[derive(Default)]
 struct Composer {
     reply_to: Option<i64>,
+    followup: Option<(HistoryKind, i64)>,
     shared_work: bool,
     stage: usize,
     review_page: usize,
@@ -684,6 +686,12 @@ struct Composer {
 impl Composer {
     fn instruction() -> io::Result<Self> {
         Self::with_identity("tui-")
+    }
+    fn followup(kind: HistoryKind, id: i64, agent: String) -> io::Result<Self> {
+        let mut composer = Self::with_identity("tui-followup-")?;
+        composer.followup = Some((kind, id));
+        composer.fields[2] = agent;
+        Ok(composer)
     }
     fn shared_work() -> io::Result<Self> {
         let mut composer = Self::with_identity("tui-work-")?;
@@ -744,6 +752,20 @@ impl Composer {
             request_id,
             sender: "operator".into(),
             body,
+        })
+    }
+    fn followup_operation(&self) -> Option<Operation> {
+        let (kind, source_id) = self.followup?;
+        let [identity, _, recipient, body] = &self.fields;
+        if identity.is_empty() || recipient.is_empty() || body.trim().is_empty() {
+            return None;
+        }
+        Some(Operation::SendFollowup {
+            identity: identity.clone(),
+            kind,
+            source_id,
+            recipient: recipient.clone(),
+            body: body.clone(),
         })
     }
     fn message(&self) -> Option<Message> {
@@ -1835,6 +1857,7 @@ impl View {
                     KeyCode::Char('t')
                         if key.modifiers.contains(KeyModifiers::CONTROL)
                             && !composer.shared_work
+                            && composer.followup.is_none()
                             && composer.error.is_none() =>
                     {
                         composer.target_draft = Some(composer.fields[2].clone());
@@ -1842,6 +1865,10 @@ impl View {
                     KeyCode::Enter => {
                         if let Some(work) = composer.work() {
                             return Action::SendWork(work);
+                        } else if composer.followup.is_some() {
+                            if let Some(operation) = composer.followup_operation() {
+                                return Action::SendFollowup(operation);
+                            }
                         } else if let Some(message) = composer.message() {
                             return Action::SendInstruction(message);
                         }
@@ -2517,6 +2544,23 @@ impl View {
                         return Action::Submit(Operation::DismissNotice { id: notice.id });
                     }
                 }
+                KeyCode::Char('f')
+                    if self.notice_loaded && self.suspended_instruction.is_none() =>
+                {
+                    if let Some(notice) = self.notices.get(self.notice_current) {
+                        match Composer::followup(
+                            HistoryKind::Notice,
+                            notice.id,
+                            notice.notice.agent.clone(),
+                        ) {
+                            Ok(composer) => self.composer = Some(composer),
+                            Err(error) => {
+                                self.status =
+                                    Some(format!("Cannot create follow-up identity: {error}"))
+                            }
+                        }
+                    }
+                }
                 _ => return Action::None,
             }
             return Action::Redraw;
@@ -2657,6 +2701,21 @@ impl View {
                 _ => {}
             }
             return Action::Redraw;
+        }
+        if key.code == KeyCode::Char('f') && self.suspended_instruction.is_none() {
+            if let Some(request) = self.current() {
+                match Composer::followup(
+                    HistoryKind::Decision,
+                    request.id,
+                    request.request.agent.clone(),
+                ) {
+                    Ok(composer) => self.composer = Some(composer),
+                    Err(error) => {
+                        self.status = Some(format!("Cannot create follow-up identity: {error}"))
+                    }
+                }
+                return Action::Redraw;
+            }
         }
         if matches!(key.code, KeyCode::Char('q') | KeyCode::Esc)
             && self
@@ -2880,6 +2939,7 @@ enum Action {
     LoadOverview,
     CloseOverview,
     SendInstruction(Message),
+    SendFollowup(Operation),
     SendWork(SharedWork),
     SendReply(MessageReply),
     Submit(Operation),
@@ -3137,7 +3197,7 @@ pub async fn terminal(address: &str, stale_after: u64) -> Result<()> {
                 if is_instruction {
                     match result {
                         Ok(_response) => {
-                            let label = if view.composer.as_ref().is_some_and(|composer| composer.reply_to.is_some()) { "Reply" } else if view.composer.as_ref().is_some_and(|composer| composer.shared_work) { "Shared work" } else { "Instruction" };
+                            let label = if view.composer.as_ref().is_some_and(|composer| composer.reply_to.is_some()) { "Reply" } else if view.composer.as_ref().is_some_and(|composer| composer.shared_work) { "Shared work" } else if view.composer.as_ref().is_some_and(|composer| composer.followup.is_some()) { "Follow-up" } else { "Instruction" };
                             view.composer = None;
                             view.status = Some(format!("{label} sent"));
                             view.status_expires = Some(Instant::now() + Duration::from_secs(4));
@@ -3291,6 +3351,16 @@ pub async fn terminal(address: &str, stale_after: u64) -> Result<()> {
                         let address = address.to_owned();
                         submission = Some(tokio::spawn(async move {
                             (true, false, false, submit_checked(&address, &Operation::SendMessage { message }).await)
+                        }));
+                    },
+                    Action::SendFollowup(operation) => {
+                        generation = generation.wrapping_add(1);
+                        if let Some(composer) = &mut view.composer { composer.error = None; }
+                        view.busy = true;
+                        display(&mut screen, &mut view)?;
+                        let address = address.to_owned();
+                        submission = Some(tokio::spawn(async move {
+                            (true, false, false, submit_checked(&address, &operation).await)
                         }));
                     },
                     Action::SendWork(work) => {
@@ -3523,7 +3593,7 @@ fn display(screen: &mut Screen, view: &mut View) -> Result<()> {
     }
     if view.help {
         let help = "Mouse: drag across text; release copies the selection
-Decisions: h/l request; j/k or 1-9 choose; Enter confirms
+Decisions: h/l request; j/k or 1-9 choose; Enter confirms; f follow-up
 d defer; U retry unconfirmed deferral; p importance; c context; o answer detail
 Tab focus; d defers to queue bottom
 i inbox; n notices; m instruction; w shared work
@@ -3531,7 +3601,7 @@ Instruction: Ctrl-T recipient; Ctrl-D selects group in recipient editor
 v overview; p projects; a agent status
 / search retained records
 Inbox: Tab focus; arrows move; r reply; H history
-Notices: Tab focus; arrows move; d dismiss
+Notices: Tab focus; arrows move; d dismiss; f follow-up
 History: H selected; g lookup; 1-3 section
 ↑↓ scroll; PgUp/PgDn; R refresh; q returns
 Instruction: Enter sends; arrows move
@@ -3609,7 +3679,20 @@ Ctrl-G opens help anywhere; Ctrl-C quits";
                 (
                     "Compose shared work",
                     "Destination: shared work queue all · one claim".to_owned(),
-                    "Agents can claim it once",
+                    "Agents can claim it once".to_owned(),
+                )
+            } else if let Some((kind, id)) = composer.followup {
+                (
+                    "Compose follow-up",
+                    format!("Destination: all · {}", safe(&composer.fields[2])),
+                    format!(
+                        "Linked to {} #{id}",
+                        if kind == HistoryKind::Decision {
+                            "decision"
+                        } else {
+                            "notice"
+                        }
+                    ),
                 )
             } else {
                 (
@@ -3619,7 +3702,7 @@ Ctrl-G opens help anywhere; Ctrl-C quits";
                     } else {
                         format!("Destination: all · {}", safe(&composer.fields[2]))
                     },
-                    "Ctrl-T chooses recipient; group is default",
+                    "Ctrl-T chooses recipient; group is default".to_owned(),
                 )
             };
             println!("{title}\r\n{destination}\r\n{target}\r\n{}{}{}\r\n{}^\r\nEnter sends; ←/→ moves; Esc discards.",

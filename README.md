@@ -72,6 +72,7 @@ The interface presents a recommendation first and preselects it, but Enter is an
 | `/` | Search retained records; Enter opens the selected result |
 | `v` | Show the operator overview; press `p` for in-flight projects or `a` for reported agent statuses |
 | `d`, `p` then `0`–`5` | Defer to the bottom of this priority; override importance |
+| `f` | Compose a follow-up to the originating agent from a decision or notice |
 | `n`, `i`, `m`, `w` | View completion notices; open operator inbox; compose an instruction or shared work |
 | `q`, Escape | Return from a view or quit; Escape cancels editing |
 
@@ -82,6 +83,8 @@ Click the list or detail pane to focus it, click a list row to select it, or cli
 A brief `New decision received` notification can appear even if the decision belongs on another queue page; it does not move the current selection or draft. It is local to the open interface and can be delayed while reads pause or fail.
 
 An instruction defaults to the `all` group. In its composer, Ctrl-T opens the recipient editor; enter a channel member's name and press Enter to select it, or use Ctrl-D there to select the group. The destination is displayed before Enter sends. An unknown recipient is rejected rather than sent to the group. A failed or unconfirmed submission retains its destination, identity and text for an explicit unchanged retry.
+
+From a decision or completion notice, `f` composes a follow-up to its originating agent. The composer displays the agent and source before Enter sends. Both `operator` and the originating label must be members of `all`; an unavailable route is rejected. The retained source link is available through history and `get_followup`.
 
 ## Messages and notices
 

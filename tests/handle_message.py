@@ -82,6 +82,7 @@ def main():
         service.call({"op": "set_message_state", "id": message, "participant": "a", "state": "read"})
         stop(service)
         with sqlite3.connect(Path(service.directory.name) / "state.sqlite") as db:
+            db.execute("DROP TABLE message_followups")
             db.execute("DROP TABLE message_handlings")
             db.execute("PRAGMA user_version = 6")
         restart(service)

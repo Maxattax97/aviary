@@ -471,6 +471,10 @@ Aviary integrations use a harness-neutral contract and portable guidance. US-089
 
 ## Open baseline decisions
 
+### Linked operator follow-ups (2026-12-02)
+
+The `f` action on a decision or completion notice opens an instruction-style draft addressed to that item's retained agent label, with its source and destination visible before confirmation. The recipient is fixed for this draft. `send_followup` checks the source and its agent, and requires the immutable `all` channel to include both the operator and that agent; it never substitutes a group target. The message, source link and identity record commit together. Identical retries return the original message ID, and the link is retrievable with `get_followup` or source/message-root history. A follow-up does not answer or supersede a decision. Labels are routing information, not authentication.
+
 ### Atomic message handling (2026-12-02)
 
 `handle_message` records one handling action per original-message recipient and, optionally, a reply to the original sender in the same transaction as the handled state and global retry key. An identical retry returns its original receipt; changed identity reuse or a second handling action for the same recipient is rejected. Group recipients can each reply independently. A direct request expecting a response also records the existing response link, preserving `get_message_response` and rejecting a second response. A group or non-request reply is linked through its handling record and appears in message-root history. Existing standalone state and reply operations remain available and do not implicitly perform each other's effects. The service cannot roll back external side effects performed by the agent, and participant labels do not authenticate.

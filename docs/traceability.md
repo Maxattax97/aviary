@@ -97,7 +97,7 @@
 | SYS-089 | US-053 | V1 | T-098 | P-10.4 | Portable example exercised locally; broader agent acceptance open |
 | SYS-090 | US-105 | V1 | T-099 | P-11.1 | Local recipient-state and restart evidence; broader acceptance open |
 | SYS-091 | US-105 | V1 | T-100 | P-11.2 | Local atomic handling, linked reply and retry evidence; broader acceptance open |
-| SYS-092 | US-107 | V1 | T-101 | P-11.3 | Planned / not run |
+| SYS-092 | US-107 | V1 | T-101 | P-11.3 | Local terminal and retained-link evidence; broader acceptance open |
 | SYS-093 | US-076, US-117 | V1 | T-102 | P-12.1 | Planned / not run |
 | SYS-094 | US-117 | V1 | T-103 | P-12.2 | Planned / not run |
 | SYS-095 | US-117 | V1 | T-104 | P-12.2 | Planned / not run |
