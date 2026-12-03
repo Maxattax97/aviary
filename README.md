@@ -72,7 +72,7 @@ The interface presents a recommendation first and preselects it, but Enter is an
 | `/` | Search retained records; Enter opens the selected result |
 | `v` | Show the operator overview; press `p` there to list in-flight projects |
 | `d`, `p` then `0`–`5` | Defer to the bottom of this priority; override importance |
-| `n`, `i`, `m`, `w` | View completion notices; open operator inbox; compose a group instruction or shared work |
+| `n`, `i`, `m`, `w` | View completion notices; open operator inbox; compose an instruction or shared work |
 | `q`, Escape | Return from a view or quit; Escape cancels editing |
 
 The focused region is labeled and the selected item is marked with `>`. The list and details appear side by side in wider terminals and stack in narrower panes. The interface asks for at least 40 × 12; other size and terminal support remains under verification. Details scroll by visible lines, and the selected answer follows navigation. On resize, the interface maps the first visible text position into the newly wrapped details; a wider pane can show earlier text, and grapheme clusters are kept together, but terminal-specific widths need broader verification. Importance defaults to 0; higher values appear first and ties begin in submission order. Deferring keeps the decision pending, moves it to the bottom of its priority, and records a notice retrievable by the requesting agent. An agent can swap two decisions at equal importance using the documented queue operation. The list abbreviates long questions; `c` pages through the full question and context, and `o` pages through the selected answer and recommendation reason. Terminal control characters are rendered as spaces.
@@ -80,6 +80,8 @@ The focused region is labeled and the selected item is marked with `>`. The list
 Click the list or detail pane to focus it, click a list row to select it, or click the inbox and notices labels to navigate. Mouse clicks do not submit actions.
 
 A brief `New decision received` notification can appear even if the decision belongs on another queue page; it does not move the current selection or draft. It is local to the open interface and can be delayed while reads pause or fail.
+
+An instruction defaults to the `all` group. In its composer, Ctrl-T opens the recipient editor; enter a channel member's name and press Enter to select it, or use Ctrl-D there to select the group. The destination is displayed before Enter sends. An unknown recipient is rejected rather than sent to the group. A failed or unconfirmed submission retains its destination, identity and text for an explicit unchanged retry.
 
 ## Messages and notices
 

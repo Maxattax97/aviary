@@ -1,0 +1,63 @@
+#!/usr/bin/env python3
+"""Exercise explicit group and named operator message routing."""
+from support import Service, Terminal
+
+
+def main():
+    with Service() as service:
+        service.call({"op": "create_channel", "channel": {"name": "all", "members": ["operator", "a", "b"]}})
+        with Terminal(service) as terminal:
+            terminal.expect("No decisions")
+            terminal.send("m")
+            terminal.expect("Destination: all · group")
+            terminal.send("group message\r")
+            terminal.expect("Instruction sent")
+
+            terminal.send("m")
+            terminal.expect("Destination: all · group")
+            terminal.send("\x14")
+            terminal.expect("Choose recipient")
+            terminal.send("a\r")
+            terminal.expect("Destination: all · a")
+            terminal.send("\x14")
+            terminal.expect("Choose recipient")
+            terminal.send("b\x1b")
+            terminal.expect("Destination: all · a")
+            terminal.send("\x14")
+            terminal.expect("Choose recipient")
+            terminal.send("\x04")
+            terminal.expect("Destination: all · group")
+            terminal.send("\x14")
+            terminal.expect("Choose recipient")
+            terminal.send("a\r")
+            terminal.expect("Destination: all · a")
+            terminal.send("direct message")
+            assert len(service.call({"op": "inbox", "participant": "a"})["messages"]) == 1
+            terminal.send("\r")
+            terminal.expect("Instruction sent")
+
+            terminal.send("m")
+            terminal.expect("Destination: all · group")
+            terminal.send("\x14")
+            terminal.expect("Choose recipient")
+            terminal.send("missing\r")
+            terminal.expect("Destination: all · missing")
+            terminal.send("must not fan out\r")
+            terminal.expect("Rejected:")
+            terminal.expect("Destination: all · missing")
+            terminal.send("\x1b")
+            terminal.expect("Discard this")
+            terminal.send("y")
+            terminal.expect("No decisions")
+            terminal.quit()
+
+        a = service.call({"op": "inbox", "participant": "a"})["messages"]
+        b = service.call({"op": "inbox", "participant": "b"})["messages"]
+        assert [item["message"]["body"] for item in a] == ["group message", "direct message"]
+        assert [item["message"]["body"] for item in b] == ["group message"]
+        assert a[1]["message"]["target"] == {"kind": "participant", "name": "a"}
+    print("Default group, selected recipient and invalid recipient routing passed")
+
+
+if __name__ == "__main__":
+    main()

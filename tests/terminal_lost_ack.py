@@ -17,6 +17,7 @@ from zeromq_interop import Dealer, ZMQ_LINGER, ZMQ_RCVTIMEO
 
 
 def main() -> None:
+    directed = bool(os.environ.get("AVIARY_TEST_DIRECT"))
     with Service() as service:
         service.call({"op": "create_channel", "channel": {"name": "all", "members": ["operator", "worker"]}})
         with socket.socket() as port:
@@ -82,6 +83,11 @@ def main() -> None:
                 terminal.expect("No decisions")
                 terminal.send("m")
                 terminal.expect("Compose instruction")
+                if directed:
+                    terminal.send("\x14")
+                    terminal.expect("Choose recipient")
+                    terminal.send("worker\r")
+                    terminal.expect("Destination: all · worker")
                 terminal.send("Commit once")
                 terminal.expect("Destination: all")
                 terminal.send("\r")
@@ -129,6 +135,8 @@ def main() -> None:
                             break
                 assert expired, "success notification did not disappear"
                 assert len(calls) == 2 and calls[0] == calls[1]
+                if directed:
+                    assert calls[0]["target"] == {"kind": "participant", "name": "worker"}
                 assert len(service.call({"op": "inbox", "participant": "worker"})["messages"]) == 1
                 terminal.quit()
         finally:

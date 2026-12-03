@@ -682,6 +682,10 @@ On Linux, `cargo test --locked` passed (24 unit tests and 25 integration tests).
 
 `cargo test --locked` passed 28 unit and 26 integration tests; `cargo build --locked --bins` passed. `python3 tests/wait_inbox.py` passed on local loopback: an unrelated direct message left a participant wait pending, a direct message completed it, and retained group and direct messages were replayed in order after a service process restart. Reusing a position replayed the same item. The first run could not create a socket inside the sandbox; the successful run used the approved local loopback execution. This does not yet demonstrate a live group wake, idle request counts, the read/subscription race, disconnection during a wait, remote behavior or OS-crash recovery.
 
+## Named instruction destination (2026-12-02)
+
+`cargo test --locked` passed 28 unit and 26 integration tests. `python3 tests/terminal_pty.py` passed. `python3 tests/named_recipient_terminal.py` passed against a local service and PTY: a default group instruction reached both members, a selected participant received a second instruction alone, and an invalid participant was rejected without delivering to either member. The screen displayed the destination and the test observed no direct delivery before confirmation; canceling recipient editing and returning to the group were exercised. `tests/terminal_lost_ack.py` passed for both group and named recipients, dropping the committed response and checking that explicit retry sends the identical payload once. This is synthetic local input, not representative operator or cross-terminal validation.
+
 ## Verification index for the consolidated story requirements
 
 All cases in this index are planned. The linked requirements specify the test fixtures and observable pass conditions. Use a disposable store and distinct participant labels for integration tests. Record the commit, platform, configuration, observed result and artifacts for each execution. Force interrupted writes or acknowledgments only in test fixtures. Process-kill evidence and loopback exercises leave OS-crash and trusted multi-machine acceptance open.

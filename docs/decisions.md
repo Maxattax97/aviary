@@ -471,6 +471,10 @@ Aviary integrations use a harness-neutral contract and portable guidance. US-089
 
 ## Open baseline decisions
 
+### Named instruction recipient (2026-12-02)
+
+Each instruction starts with group `all` selected. Ctrl-T opens a recipient editor; Enter selects a nonempty participant label, Ctrl-D selects the group, and Escape cancels the edit. The displayed destination is included in the explicit send confirmation. The existing `all` channel membership validation rejects an unknown label; no fallback is performed. Once a send is rejected or unconfirmed, its destination and payload remain locked with the same identity for a deliberate retry. This is routing on a trusted network, not authorization.
+
 ### Participant message position (initial implementation)
 
 The `inbox_next` operation uses an exclusive nonnegative message ID and a participant label to select one retained recipient snapshot in ascending ID order. The position belongs to that participant and service database, and clients persist it only after processing. Reusing a position deliberately replays the same message. The blocking CLI reconciles durable state on initial read and after subscription connection or hints; hints carry no delivery guarantee. A disconnection ends the wait so a caller can restart from its saved position. The operation is additive: older clients retain their existing inbox operations, and the service must be upgraded before this client. This position covers messages only; decision and answer recovery and complete startup guidance remain open under P-10.4. Retention currently has no message deletion operation; changing retention requires a separate cursor-expiry contract.

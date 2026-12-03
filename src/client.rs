@@ -563,6 +563,7 @@ struct Composer {
     error: Option<String>,
     cursor: usize,
     confirm_discard: bool,
+    target_draft: Option<String>,
 }
 impl Composer {
     fn instruction() -> io::Result<Self> {
@@ -1684,9 +1685,42 @@ impl View {
                     }
                     return Action::Redraw;
                 }
+                if let Some(target) = &mut composer.target_draft {
+                    match key.code {
+                        KeyCode::Esc => composer.target_draft = None,
+                        KeyCode::Enter if !target.trim().is_empty() => {
+                            composer.fields[2] = target.clone();
+                            composer.target_draft = None;
+                        }
+                        KeyCode::Backspace => {
+                            target.pop();
+                        }
+                        KeyCode::Char('d') if key.modifiers.contains(KeyModifiers::CONTROL) => {
+                            composer.fields[2].clear();
+                            composer.target_draft = None;
+                        }
+                        KeyCode::Char(c)
+                            if !c.is_control()
+                                && !key
+                                    .modifiers
+                                    .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) =>
+                        {
+                            target.push(c)
+                        }
+                        _ => {}
+                    }
+                    return Action::Redraw;
+                }
                 match key.code {
                     KeyCode::Esc if composer.error.is_some() => composer.confirm_discard = true,
                     KeyCode::Esc => self.composer = None,
+                    KeyCode::Char('t')
+                        if key.modifiers.contains(KeyModifiers::CONTROL)
+                            && !composer.shared_work
+                            && composer.error.is_none() =>
+                    {
+                        composer.target_draft = Some(composer.fields[2].clone());
+                    }
                     KeyCode::Enter => {
                         if let Some(work) = composer.work() {
                             return Action::SendWork(work);
@@ -2917,7 +2951,7 @@ pub async fn terminal(address: &str) -> Result<()> {
                             composer.error = Some(match error {
                                 crate::error::AppError::Remote(message) if matches!(message.as_str(), "invalid request" | "identity conflict" | "request not found" | "request already answered" | "invalid option") => {
                                     if composer.reply_to.is_none() && !composer.shared_work && message == "invalid request" {
-                                        format!("Rejected: {message}. Ensure channel all includes operator and at least one other member.")
+                                        format!("Rejected: {message}. Ensure channel all includes operator and the selected recipient(s).")
                                     } else { format!("Rejected: {message}") }
                                 },
                                 other => format!("Unconfirmed: {other}; it may have been accepted."),
@@ -3297,7 +3331,8 @@ fn display(screen: &mut Screen, view: &mut View) -> Result<()> {
 Decisions: h/l request; j/k or 1-9 choose; Enter confirms
 d defer; U retry unconfirmed deferral; p importance; c context; o answer detail
 Tab focus; d defers to queue bottom
-i inbox; n notices; m group instruction; w shared work
+i inbox; n notices; m instruction; w shared work
+Instruction: Ctrl-T recipient; Ctrl-D selects group in recipient editor
 v overview; p projects/status/priority
 / search retained records
 Inbox: Tab focus; arrows move; r reply; H history
@@ -3352,9 +3387,11 @@ Ctrl-G opens help anywhere; Ctrl-C quits";
         if composer.reply_to.is_none() {
             if composer.confirm_discard {
                 let destination = if composer.shared_work {
-                    "shared work queue all · one claim"
+                    "shared work queue all · one claim".to_owned()
+                } else if composer.fields[2].is_empty() {
+                    "all · group".to_owned()
                 } else {
-                    "all · group"
+                    format!("all · {}", safe(&composer.fields[2]))
                 };
                 let label = if composer.shared_work {
                     "shared work"
@@ -3362,6 +3399,10 @@ Ctrl-G opens help anywhere; Ctrl-C quits";
                     "instruction"
                 };
                 println!("Discard this uncertain {label}?\r\nDestination: {destination}\r\nID: {}\r\ny discards; any other key keeps it.", safe(&composer.fields[0]));
+                return render(screen, view, &output);
+            }
+            if let Some(target) = &composer.target_draft {
+                println!("Choose recipient on channel all\r\nName: {}\r\nEnter selects a nonempty name; Ctrl-D selects group; Esc cancels.", safe(target));
                 return render(screen, view, &output);
             }
             let body = &composer.fields[3];
@@ -3372,14 +3413,18 @@ Ctrl-G opens help anywhere; Ctrl-C quits";
             let (title, destination, target) = if composer.shared_work {
                 (
                     "Compose shared work",
-                    "Destination: shared work queue all · one claim",
+                    "Destination: shared work queue all · one claim".to_owned(),
                     "Agents can claim it once",
                 )
             } else {
                 (
                     "Compose instruction",
-                    "Destination: all · group",
-                    "Send to other channel members",
+                    if composer.fields[2].is_empty() {
+                        "Destination: all · group".to_owned()
+                    } else {
+                        format!("Destination: all · {}", safe(&composer.fields[2]))
+                    },
+                    "Ctrl-T chooses recipient; group is default",
                 )
             };
             println!("{title}\r\n{destination}\r\n{target}\r\n{}{}{}\r\n{}^\r\nEnter sends; ←/→ moves; Esc discards.",
