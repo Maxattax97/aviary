@@ -2431,6 +2431,32 @@ impl View {
             }
             return Action::Redraw;
         }
+        if !self.editing && !self.priority_edit && self.detail_page.is_none() {
+            match key.code {
+                KeyCode::Char('i') => return Action::ToggleInbox,
+                KeyCode::Char('n') => return Action::ToggleNotices,
+                KeyCode::Char('m') => {
+                    if let Some(draft) = self.suspended_instruction.take() {
+                        self.composer = Some(draft);
+                    } else {
+                        match Composer::instruction() {
+                            Ok(composer) => {
+                                self.composer = Some(composer);
+                                self.status = None;
+                                self.status_expires = None;
+                            }
+                            Err(error) => {
+                                self.status_expires = None;
+                                self.status =
+                                    Some(format!("Cannot create instruction identity: {error}"));
+                            }
+                        }
+                    }
+                    return Action::Redraw;
+                }
+                _ => {}
+            }
+        }
         if self.inbox_view {
             match key.code {
                 KeyCode::Char('i') | KeyCode::Char('q') | KeyCode::Esc => {
@@ -2742,27 +2768,6 @@ impl View {
             self.history_lookup = Some(HistoryLookup::default());
             return Action::Redraw;
         }
-        if key.code == KeyCode::Char('i') {
-            return Action::ToggleInbox;
-        }
-        if key.code == KeyCode::Char('m') {
-            if let Some(draft) = self.suspended_instruction.take() {
-                self.composer = Some(draft);
-                return Action::Redraw;
-            }
-            match Composer::instruction() {
-                Ok(composer) => {
-                    self.composer = Some(composer);
-                    self.status = None;
-                    self.status_expires = None;
-                }
-                Err(error) => {
-                    self.status_expires = None;
-                    self.status = Some(format!("Cannot create instruction identity: {error}"))
-                }
-            }
-            return Action::Redraw;
-        }
         if key.code == KeyCode::Char('w') {
             match Composer::shared_work() {
                 Ok(composer) => {
@@ -2776,9 +2781,6 @@ impl View {
                 }
             }
             return Action::Redraw;
-        }
-        if key.code == KeyCode::Char('n') {
-            return Action::ToggleNotices;
         }
         if key.code == KeyCode::Char('U') {
             if let Some((id, identity)) = &self.defer_retry {
@@ -4811,6 +4813,50 @@ mod tests {
     }
     fn key(c: KeyCode) -> KeyEvent {
         KeyEvent::new(c, KeyModifiers::NONE)
+    }
+
+    #[test]
+    fn primary_shortcuts_work_across_views_without_stealing_drafts() {
+        for (inbox, notice) in [(false, false), (true, false), (false, true)] {
+            let mut view = View::new();
+            view.inbox_view = inbox;
+            view.notice_view = notice;
+            assert!(matches!(
+                view.key(key(KeyCode::Char('i'))),
+                Action::ToggleInbox
+            ));
+            assert!(matches!(
+                view.key(key(KeyCode::Char('n'))),
+                Action::ToggleNotices
+            ));
+            assert!(matches!(view.key(key(KeyCode::Char('m'))), Action::Redraw));
+            assert!(view.composer.is_some());
+            for character in ['i', 'n', 'm'] {
+                assert!(matches!(
+                    view.key(key(KeyCode::Char(character))),
+                    Action::Redraw
+                ));
+            }
+            assert_eq!(
+                view.composer
+                    .as_ref()
+                    .map(|composer| composer.fields[3].as_str()),
+                Some("inm")
+            );
+            assert_eq!((view.inbox_view, view.notice_view), (inbox, notice));
+        }
+        let mut view = View::new();
+        view.requests.push(request(None, 0));
+        view.request_loaded = true;
+        view.editing = true;
+        for character in ['i', 'n', 'm'] {
+            assert!(matches!(
+                view.key(key(KeyCode::Char(character))),
+                Action::Redraw
+            ));
+        }
+        assert_eq!(view.custom, "inm");
+        assert!(!view.inbox_view && !view.notice_view && view.composer.is_none());
     }
 
     #[test]

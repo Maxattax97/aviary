@@ -734,6 +734,10 @@ The service count test exercises empty, pending, deferred, answered and restarte
 
 Local checks cover first-suggestion and custom preselection without automatic submission, recommendation-first rendering with a separate reason, and guidance for actionable choices and importance. `cargo test --locked -- --test-threads=1` passed 32 unit and 27 integration tests; `tests/default_selection_terminal.py`, `tests/terminal_pty.py`, `tests/tmux_smoke.py` and `tests/skill_smoke.py` passed locally. A prior parallel Rust run failed when the sidecar-lock test could not reacquire a released lock; the serial rerun passed, without establishing the cause of that failure. Representative guidance and operator review remain open.
 
+## Primary-view navigation (2026-12-03)
+
+`tests/primary_navigation.py` exercised direct switching between each pair of primary views and opened a composer from each. The PTY test entered shortcut characters in composer and custom-answer drafts without triggering navigation or submitting the decision. `cargo test --locked -- --test-threads=1` passed 33 unit and 27 integration tests; `tests/terminal_pty.py` and `tests/tmux_smoke.py` also passed. Broader terminal and representative operator acceptance remain open.
+
 The linked requirements specify the test fixtures and observable pass conditions. Use a disposable store and distinct participant labels for integration tests. Record the commit, platform, configuration, observed result and artifacts for each execution. Force interrupted writes or acknowledgments only in test fixtures. Process-kill evidence and loopback exercises leave OS-crash and trusted multi-machine acceptance open.
 
 | Test | Requirement | Method | Status |
@@ -754,7 +758,7 @@ The linked requirements specify the test fixtures and observable pass conditions
 | T-108 | [SYS-099](requirements.md#requirements-derived-from-the-consolidated-stories) | Controlled-clock test | Fixed-clock unit and local timed PTY for project work; operator review open |
 | T-109 | [SYS-100](requirements.md#requirements-derived-from-the-consolidated-stories) | Controlled-clock terminal test | Planned |
 | T-110 | [SYS-101](requirements.md#requirements-derived-from-the-consolidated-stories) | Terminal integration | Planned |
-| T-111 | [SYS-102](requirements.md#requirements-derived-from-the-consolidated-stories) | Terminal demonstration | Planned |
+| T-111 | [SYS-102](requirements.md#requirements-derived-from-the-consolidated-stories) | Terminal demonstration | Local primary-view and text-entry PTY workflow passed; broader operator review open |
 | T-112 | [SYS-103](requirements.md#requirements-derived-from-the-consolidated-stories) | Service and terminal test | Planned |
 | T-113 | [SYS-104](requirements.md#requirements-derived-from-the-consolidated-stories) | Startup integration | Planned |
 | T-114 | [SYS-105](requirements.md#requirements-derived-from-the-consolidated-stories) | Upgrade test | Planned |

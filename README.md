@@ -73,7 +73,7 @@ The interface presents a recommendation first and preselects it, with its reason
 | `v` | Show the operator overview; press `p` for in-flight projects or `a` for reported agent statuses |
 | `d`, `p` then `0`–`5` | Defer to the bottom of this priority; override importance |
 | `f` | Compose a follow-up to the originating agent from a decision or notice |
-| `n`, `i`, `m`, `w` | View completion notices; open operator inbox; compose an instruction or shared work |
+| `n`, `i`, `m`, `w` | Switch to notices or inbox, compose an instruction, or compose shared work; `n` and `i` also return from their respective views |
 | `q`, Escape | Return from a view or quit; Escape cancels editing |
 
 The focused region is labeled and the selected item is marked with `>`. The list and details appear side by side in wider terminals and stack in narrower panes. The interface asks for at least 40 × 12; other size and terminal support remains under verification. Details scroll by visible lines, and the selected answer follows navigation. On resize, the interface maps the first visible text position into the newly wrapped details; a wider pane can show earlier text, and grapheme clusters are kept together, but terminal-specific widths need broader verification. Importance defaults to 0; higher values appear first and ties begin in submission order. Deferring keeps the decision pending, moves it to the bottom of its priority, and records a notice retrievable by the requesting agent. An agent can swap two decisions at equal importance using the documented queue operation. The list abbreviates long questions; `c` pages through the full question and context, and `o` pages through the selected answer and recommendation reason. Terminal control characters are rendered as spaces.

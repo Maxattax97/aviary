@@ -517,6 +517,8 @@ For P-15.1 the default local database is `$XDG_DATA_HOME/aviary/aviary.sqlite` (
 
 The P-14.2 count uses a dedicated `decision_count` read, counting all unanswered decisions including deferred ones. Inbox and Notices display unavailable on read failure or disconnection and require a fresh count after reconnect. This additive operation requires upgrading the service before the terminal; older services cannot supply the count.
 
+The P-14.3 navigation uses `i` and `n` in any primary queue to switch to Inbox or Notices; pressing the shortcut for the current view returns to Decisions. `m` opens or resumes an instruction composer from any primary queue. Active composer and custom-answer text consume these characters as text.
+
 | Decision to close | Review owner and evidence needed | Gates |
 |---|---|---|
 | Message resume position, eligible decision and answer events, retention and duplicate handling | Engineering proposes a versioned recipient/cursor contract and demonstrates the start/reconnect race and the older-client path. | P-10, SYS-087–089 |
