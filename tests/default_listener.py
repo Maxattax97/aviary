@@ -63,6 +63,7 @@ def main() -> None:
         process = subprocess.Popen(
             [str(BINARY), "serve"],
             cwd=directory,
+            env={**os.environ, "XDG_DATA_HOME": str(Path(directory, "data")), "XDG_STATE_HOME": str(Path(directory, "state"))},
             stdout=subprocess.DEVNULL,
             stderr=subprocess.PIPE,
         )

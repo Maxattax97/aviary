@@ -21,7 +21,7 @@ cargo build --locked
 ./target/debug/aviary tui
 ```
 
-With no address, `tui` starts or reuses the service on `127.0.0.1:7432` with `aviary.sqlite` in the current directory. It checks the service protocol and canonical database path before reuse. The service continues after the interface exits and writes `aviary-service.log` in that directory. `aviary tui --local-address 127.0.0.1:PORT` uses another IPv4 loopback port for the same workflow; an explicitly supplied positional address connects only and never starts a service. A conflicting or unidentifiable listener is an error. This identity check is not authentication.
+With no address, `tui` starts or reuses the service on `127.0.0.1:7432` with a per-user database and log, independent of the current directory. Run `aviary paths` to see them. It checks the service protocol and canonical database path before reuse, and the service continues after the interface exits. `aviary tui --local-address 127.0.0.1:PORT` uses another IPv4 loopback port for the same workflow; an explicitly supplied positional address connects only and never starts a service. Default startup refuses to choose a store when it finds legacy SQLite files in the current directory; see the [data transition guide](docs/data-transition.md). A conflicting or unidentifiable listener is an error. This identity check is not authentication.
 
 Run `aviary --help` or `aviary <command> --help` for the command-line interface.
 
@@ -34,7 +34,7 @@ python3 scripts/seed_demo.py
 
 The script adds five decisions, five operator messages and three completion notices to the service at `127.0.0.1:7432`. Pass a different `host:port` to seed another service. The sample records persist in that service's database, and no agents are actually waiting for replies. Each run adds a fresh set; use a disposable database if you do not want sample records in your regular one.
 
-The service defaults to `aviary.sqlite` and `127.0.0.1:7432`. To choose both the database and listener:
+The service defaults to the per-user database and `127.0.0.1:7432`. To choose both the database and listener:
 
 ```sh
 ./target/debug/aviary serve /path/to/aviary.sqlite 192.168.1.10:7432
@@ -108,7 +108,7 @@ In the terminal, `v` shows a snapshot of pending decisions, retained operator me
 
 Run `aviary watch ADDRESS` to stream agent-facing connection and change hints; reconcile against the durable queue or inbox on connection and after a hint. Hints can coalesce and the local revision is not a durable cursor.
 
-The [CLI and operation reference](docs/cli.md) documents every current operation, result shape and an executable workflow. The [portable agent skill](skills/aviary/SKILL.md) contains CLI examples for decisions and messaging and can be copied to a compatible agent or supplied as instructions. It does not require MCP.
+The [CLI and operation reference](docs/cli.md) documents every current operation, result shape and an executable workflow. The [portable agent skill](skills/aviary/SKILL.md) contains CLI examples for decisions and messaging and can be copied to a compatible agent or supplied as instructions. An installed binary provides the matching files without a checkout: `aviary skill` prints the skill and `aviary skill --reference` prints the operation reference. It does not require MCP.
 
 For larger operations, use `aviary call ADDRESS - < operation.json` to read the JSON from standard input instead of passing it as a command-line argument. The input and wire-frame limits are described in the CLI reference.
 

@@ -4,13 +4,23 @@
 import json
 import os
 import re
+import shutil
 import subprocess
+import tempfile
+from pathlib import Path
 
-from support import BINARY, ROOT, Service
+from support import BINARY, Service
 
 
 def main() -> None:
-    skill = (ROOT / "skills" / "aviary" / "SKILL.md").read_text()
+    with tempfile.TemporaryDirectory(prefix="aviary-installed-skill-") as directory:
+        installed = Path(directory) / "aviary"
+        shutil.copy2(BINARY, installed)
+        skill = subprocess.run([str(installed), "skill"], cwd=directory, text=True, capture_output=True, check=True).stdout
+        run_examples(directory, skill)
+
+
+def run_examples(directory: str, skill: str) -> None:
     blocks = re.findall(r"```sh\n(.*?)\n```", skill, re.DOTALL)
     if len(blocks) != 3:
         raise AssertionError(f"Expected three executable examples, found {len(blocks)}")
@@ -27,7 +37,7 @@ def main() -> None:
         )
         env = dict(
             os.environ,
-            PATH=f"{BINARY.parent}:{os.environ.get('PATH', '')}",
+            PATH=f"{directory}:{os.environ.get('PATH', '')}",
             AVIARY_ADDR=service.address,
             AVIARY_AGENT="agent-a",
             AVIARY_CHANNEL="team",
@@ -39,6 +49,7 @@ def main() -> None:
             result = subprocess.run(
                 ["/bin/sh", "-eu", "-c", blocks[index]],
                 env=env,
+                cwd=directory,
                 text=True,
                 capture_output=True,
                 timeout=15,

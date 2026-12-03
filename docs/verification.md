@@ -722,6 +722,10 @@ On Linux, `cargo test --locked` passed (24 unit tests and 25 integration tests).
 
 ## Verification index for the consolidated story requirements
 
+## Per-user paths and installed skill (2026-12-03)
+
+Local tests cover XDG and HOME resolution, legacy-store refusal, startup reuse across directories, an offline SQLite backup including WAL and destination conflict, and examples run from an isolated installed binary. `cargo test --locked`, `tests/auto_startup.py`, `tests/startup_hangup.py`, `tests/data_transition.py` and `tests/skill_smoke.py` were exercised. Broader upgrade, platform and operator acceptance remain open; process tests do not establish OS-crash durability.
+
 The linked requirements specify the test fixtures and observable pass conditions. Use a disposable store and distinct participant labels for integration tests. Record the commit, platform, configuration, observed result and artifacts for each execution. Force interrupted writes or acknowledgments only in test fixtures. Process-kill evidence and loopback exercises leave OS-crash and trusted multi-machine acceptance open.
 
 | Test | Requirement | Method | Status |

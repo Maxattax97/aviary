@@ -28,7 +28,8 @@ def main():
         def terminal_session():
             os.setsid()
             fcntl.ioctl(slave, termios.TIOCSCTTY, 0)
-        process = subprocess.Popen([str(BINARY), "tui", "--local-address", address], cwd=cwd, stdin=slave, stdout=slave, stderr=slave, preexec_fn=terminal_session, env={**os.environ, "TERM": "xterm-256color"})
+        env = {**os.environ, "TERM": "xterm-256color", "XDG_DATA_HOME": str(Path(cwd, "data")), "XDG_STATE_HOME": str(Path(cwd, "state"))}
+        process = subprocess.Popen([str(BINARY), "tui", "--local-address", address], cwd=cwd, stdin=slave, stdout=slave, stderr=slave, preexec_fn=terminal_session, env=env)
         os.close(slave)
         pid = None
         def call(operation):
@@ -44,7 +45,7 @@ def main():
                     output += os.read(master, 65536)
             assert b"Aviary" in output
             info = call({"op": "service_info"})
-            assert info["database"] == str(Path(cwd, "aviary.sqlite").resolve())
+            assert info["database"] == str(Path(cwd, "data", "aviary", "aviary.sqlite").resolve())
             pid = info["pid"]
             assert os.getsid(pid) == pid and os.getsid(pid) != os.getsid(process.pid)
             os.close(master)

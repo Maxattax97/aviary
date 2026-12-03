@@ -41,8 +41,7 @@ struct Cli {
 enum Command {
     /// Start the communication service.
     Serve {
-        #[arg(default_value = "aviary.sqlite")]
-        database: String,
+        database: Option<String>,
         #[arg(default_value = DEFAULT_ADDRESS)]
         address: String,
         #[arg(long, hide = true)]
@@ -70,6 +69,16 @@ enum Command {
     },
     /// Stream change hints and connection state for durable-state reconciliation.
     Watch { address: String },
+    /// Print the bundled agent skill or its operation reference.
+    Skill {
+        /// Print the bundled operation reference instead of the skill.
+        #[arg(long)]
+        reference: bool,
+    },
+    /// Print the default local database and log paths without creating them.
+    Paths,
+    /// Print the offline legacy-data transition guide.
+    DataTransition,
     /// Wait for a message response.
     WaitMessage { address: String, id: i64 },
     /// Wait for the next retained message addressed to a participant.
@@ -88,7 +97,17 @@ impl Command {
                 database,
                 address,
                 ready,
-            } => network::serve(&database, &address, ready).await,
+            } => {
+                let database = match database {
+                    Some(database) => database,
+                    None => startup::prepare_default_paths()?
+                        .database
+                        .into_os_string()
+                        .into_string()
+                        .map_err(|_| AppError::Task("default database path is not UTF-8".into()))?,
+                };
+                network::serve(&database, &address, ready).await
+            }
             Self::Terminal {
                 address,
                 local_address,
@@ -116,6 +135,23 @@ impl Command {
                 after_event,
             } => client::wait_for_answer(&address, id, after_event).await,
             Self::Watch { address } => client::watch(&address).await,
+            Self::Skill { reference } => {
+                let text = if reference {
+                    include_str!("../docs/cli.md")
+                } else {
+                    include_str!("../skills/aviary/SKILL.md")
+                };
+                print!("{text}");
+                Ok(())
+            }
+            Self::Paths => {
+                println!("{}", serde_json::to_string(&startup::default_paths()?)?);
+                Ok(())
+            }
+            Self::DataTransition => {
+                print!("{}", include_str!("../docs/data-transition.md"));
+                Ok(())
+            }
             Self::WaitMessage { address, id } => {
                 client::wait_for_message_response(&address, id).await
             }
@@ -153,7 +189,12 @@ mod tests {
     fn cli_preserves_positional_commands_and_checks_arguments() {
         let cli = Cli::try_parse_from(["aviary", "serve"]).expect("default service arguments");
         assert!(
-            matches!(cli.command, Command::Serve { database, address, ready: false } if database == "aviary.sqlite" && address == DEFAULT_ADDRESS)
+            matches!(cli.command, Command::Serve { database: None, address, ready: false } if address == DEFAULT_ADDRESS)
+        );
+        let cli = Cli::try_parse_from(["aviary", "serve", "legacy.sqlite"])
+            .expect("explicit service database");
+        assert!(
+            matches!(cli.command, Command::Serve { database: Some(database), .. } if database == "legacy.sqlite")
         );
         let cli =
             Cli::try_parse_from(["aviary", "call", DEFAULT_ADDRESS, "-"]).expect("stdin operation");

@@ -376,6 +376,8 @@ The `v` overview displays counts of unanswered decisions, all retained messages 
 
 ## Local automatic startup (2026-11-11)
 
+The current-directory paths in this historical decision are superseded by the P-15.1 per-user path decision below; the service identity and lifecycle constraints remain applicable.
+
 `aviary tui` uses `aviary.sqlite` in the current directory and `127.0.0.1:7432`. An explicit `--local-address` selects an IPv4 loopback port for the same database; a positional address is connect-only. A local service reports its protocol, canonical database path and PID. The terminal rejects an incompatible, unidentifiable or different-database listener. If absent, it launches the same executable as an independent service and waits for its readiness pipe; the listener is acquired before opening storage so a losing concurrent launch cannot initialize a different database. Logs append to `aviary-service.log`, created with mode 0600 subject to umask; existing file permissions are unchanged. The child survives terminal exit. A startup timeout is an unknown outcome and may leave a service starting; inspect the endpoint and log before retrying. The identity response is not authentication and any process able to connect remains trusted. Stop the service with SIGTERM after inspecting the current `service_info` PID. This replaces the earlier startup decision; status/stop commands, non-Linux and broader platform validation remain open.
 
 ## Managed service terminal separation (2026-11-11)
@@ -508,6 +510,10 @@ Each instruction starts with group `all` selected. Ctrl-T opens a recipient edit
 ### Participant message position (initial implementation)
 
 The `inbox_next` operation uses an exclusive nonnegative message ID and a participant label to select one retained recipient snapshot in ascending ID order. The position belongs to that participant and service database, and clients persist it only after processing. Reusing a position deliberately replays the same message. The blocking CLI reconciles durable state on initial read and after subscription connection or hints; hints carry no delivery guarantee. A disconnection ends the wait so a caller can restart from its saved position. The operation is additive: older clients retain their existing inbox operations, and the service must be upgraded before this client. This position covers messages only; decision and answer recovery and complete startup guidance remain open under P-10.4. Retention currently has no message deletion operation; changing retention requires a separate cursor-expiry contract.
+
+For P-15.2 the compiled CLI embeds its matching portable skill and operation reference. `aviary skill` prints the skill, and `aviary skill --reference` prints the reference; neither requires a source checkout. The installed skill points to that reference command. The installed examples were exercised locally; broader platform packaging remains open.
+
+For P-15.1 the default local database is `$XDG_DATA_HOME/aviary/aviary.sqlite` (falling back to `$HOME/.local/share/aviary/aviary.sqlite`) and the detached service log is `$XDG_STATE_HOME/aviary/service.log` (falling back to `$HOME/.local/state/aviary/service.log`). Relative base paths are rejected. Default startup refuses when the current directory contains a legacy database or SQLite sidecar, whether or not the per-user database already exists. It never silently copies, overwrites, merges or selects among legacy data. Explicit database paths continue to work. A documented, offline SQLite backup can populate a missing per-user store, retaining the source; legacy files must then be moved deliberately before default startup. Only the current directory can be checked automatically, so operators must account for stores elsewhere. Platform and live upgrade verification remain open.
 
 | Decision to close | Review owner and evidence needed | Gates |
 |---|---|---|
