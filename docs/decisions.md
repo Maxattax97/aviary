@@ -564,3 +564,7 @@ The instruction, shared-work and follow-up editor tracks its insertion point in 
 ## Primary editor cursor (2026-12-03)
 
 The terminal requests a steady block cursor and shows it at the instruction/shared-work/follow-up insertion point and the visible custom-answer insertion point. The existing caret and underscore remain as fallback cues. The cursor hides outside those editors and while a submission is in progress; ordinary exit and handled signals request the terminal's default cursor shape. If composer header lines wrap or the insertion point is outside the visible pane, the fallback cue remains instead of guessing a cursor position. Terminal support for the cursor-shape escape and the other editable fields remains to be verified.
+
+## Primary editor selection (2026-12-03)
+
+Shift with Left/Right or Home/End extends a visible selection in instruction, shared-work, follow-up and custom-answer drafts. Selection boundaries follow grapheme clusters; typing and bracketed paste replace the selection, while Backspace/Delete remove it. Unshifted arrows collapse a selection to the corresponding edge. Suspended drafts retain their selection with their original target; an unconfirmed instruction remains locked against content edits. Terminal support for shifted keys and selection in other fields remain open.
