@@ -446,6 +446,9 @@ impl Storage {
             Operation::MessageState { id, participant } => {
                 self.message_state(id, participant).await
             }
+            Operation::MessageReceiptsPage { id, offset } => {
+                self.message_receipts_page(id, offset).await
+            }
             Operation::PendingInboxPage {
                 participant,
                 offset,
@@ -1819,6 +1822,54 @@ impl Storage {
             _ => return Err(AppError::InvalidFrame),
         };
         Ok(json!({"id":id,"participant":participant,"state":state}))
+    }
+
+    async fn message_receipts_page(&self, id: i64, offset: usize) -> Result<Value> {
+        if id <= 0 {
+            return Err(AppError::InvalidRequest);
+        }
+        let sql_offset = i64::try_from(offset).map_err(|_| AppError::InvalidRequest)?;
+        let mut tx = self.pool.begin().await?;
+        let exists: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM messages WHERE id=?)")
+            .bind(id)
+            .fetch_one(&mut *tx)
+            .await?;
+        if !exists {
+            return Err(AppError::RequestNotFound);
+        }
+        let audience_size: i64 =
+            sqlx::query_scalar("SELECT COUNT(*) FROM message_recipients WHERE message_id=?")
+                .bind(id)
+                .fetch_one(&mut *tx)
+                .await?;
+        let mut page = PageBuilder::new(offset);
+        let mut more = false;
+        {
+            let mut rows = sqlx::query_as::<_, (String, i64)>("SELECT r.participant,COALESCE(s.state,0) FROM message_recipients r LEFT JOIN message_recipient_state s ON s.message_id=r.message_id AND s.participant=r.participant WHERE r.message_id=? ORDER BY r.participant LIMIT 101 OFFSET ?")
+                .bind(id).bind(sql_offset).fetch(&mut *tx);
+            while let Some((participant, state)) = rows.try_next().await? {
+                if page.items.len() == 100 {
+                    more = true;
+                    break;
+                }
+                let state = match state {
+                    0 => "unacknowledged",
+                    1 => "read",
+                    2 => "handled",
+                    _ => return Err(AppError::InvalidFrame),
+                };
+                if !page.push(json!({"participant":participant,"state":state}))? {
+                    more = true;
+                    break;
+                }
+            }
+        }
+        tx.commit().await?;
+        let mut result = page.finish("recipients", more);
+        let object = result.as_object_mut().expect("page result is an object");
+        object.insert("id".into(), json!(id));
+        object.insert("audience_size".into(), json!(audience_size));
+        Ok(result)
     }
 
     async fn pending_inbox_page(&self, participant: String, offset: usize) -> Result<Value> {

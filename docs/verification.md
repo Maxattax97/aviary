@@ -853,3 +853,7 @@ The linked requirements specify the test fixtures and observable pass conditions
 | T-144 | [SYS-135](requirements.md#requirements-derived-from-the-consolidated-stories) | State-transition test | Local partial completion and recovery race; operator review open |
 
 The 2026-12-03 continuation passed `cargo test --locked -- --test-threads=1` (51 unit and 33 integration tests), `cargo fmt --check`, and the action-detail, mixed-attention, decision-restart and tmux workflows with loopback access. The commit hook's `cargo clippy --fix` refused the existing untracked `aviary.sqlite.lock`; non-mutating `cargo clippy --locked --bin aviary -- -D warnings` also reported existing project-wide lint errors, including indexing and type complexity. Clippy is not a passing check for this increment.
+
+## Recipient receipt service read (2026-12-03)
+
+`tests/message_receipts.py` exercised a 105-recipient group across bounded pages, one read, one handled and one unacknowledged participant, a direct audience of one, out-of-range and missing-message reads, and retained states after a service-process restart. `tests/message_state.py`, `tests/handle_message.py`, `tests/skill_smoke.py` and `tests/zeromq_interop.py` passed locally. `cargo test --locked -- --test-threads=1` passed 56 unit and 33 integration tests. This does not verify terminal presentation, listener presence, remote operation, OS-crash recovery or representative operator acceptance.

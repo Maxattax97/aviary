@@ -580,3 +580,7 @@ The named-recipient editor has an independent grapheme-aware cursor and selectio
 ## Search and history lookup editing (2026-12-03)
 
 Search and numeric history lookup use grapheme-aware movement, Shift-selection, replacement and block cursors. Search accepts up to 256 Unicode scalars, including when replacing a selection at the limit; control characters are filtered from paste. History lookup accepts digits only and validates a positive ID before opening. Editing a search after viewing results places its cursor at the end of the existing query. The input changes do not alter search or history data. Representative terminal support remains open.
+
+## Per-recipient receipt read (2026-12-03)
+
+The additive `message_receipts_page` operation reads the retained acceptance-time recipient snapshot and its recorded state, ordered by participant in pages of at most 100 and bounded response bytes. `unacknowledged` means no read or handled state was recorded; it does not imply a listener, delivery failure or neglect. Each page and its audience count are read in one SQLite snapshot, while pages traversed at different times can show state changes. Identical message retries and existing records are unchanged. Upgrade the service before clients use this operation. Terminal presentation, listener evidence and representative operator review remain open under L-20.1/L-20.2.

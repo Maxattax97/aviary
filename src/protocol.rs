@@ -263,6 +263,12 @@ pub enum Operation {
         id: i64,
         participant: String,
     },
+    /// Inspect the retained audience and recorded handling state for a message.
+    MessageReceiptsPage {
+        id: i64,
+        #[serde(default)]
+        offset: usize,
+    },
     PendingInboxPage {
         participant: String,
         #[serde(default)]

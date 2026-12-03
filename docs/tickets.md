@@ -179,8 +179,8 @@ Each item has one primary implementation ticket in the [traceability matrix](tra
 | L-09.2 | P1 | V1-10 | V3 | Surface unresolved requests and communication failures | — | Distinguish missing responses from known delivery failures. SYS-132 / T-141 |
 | L-10.1 | P2 | V1-07 | V3 | Discover participants by capability | — | Discover matching agents and groups across runtimes. SYS-130 / T-139 |
 | L-10.2 | P2 | L-10.1, L-04 | V3 | Correlate structured autonomous delegation | — | Verify an agent can delegate and retrieve its correlated response without an orchestrator agent. SYS-131 / T-140 |
-| L-20.1 | P1 | P-11.1 | V2 | Show per-recipient acknowledgments to the operator | — | Distinguish read, handled and unacknowledged recipients. SYS-123 / T-132 |
-| L-20.2 | P2 | V1-07 | V2 | Report audience and listener evidence | SYS-040 | Verify audience size and distinguish unknown listener presence from durable acceptance. SYS-126, SYS-127 / T-135, T-136 |
+| L-20.1 | P1 | P-11.1 | V2 | Show per-recipient acknowledgments to the operator | — | Bounded service receipt read locally exercised; terminal presentation remains open. SYS-123 / T-132 |
+| L-20.2 | P2 | V1-07 | V2 | Report audience and listener evidence | SYS-040 | Retained audience size is locally inspectable; submission feedback and listener evidence remain open. SYS-126, SYS-127 / T-135, T-136 |
 | L-20.3 | P2 | V1-11 | V2 | Deliver notice-dismissal feedback | SYS-017 | Recover dismissal after sender disconnection and service restart. SYS-128 / T-137 |
 | L-21.1 | P2 | P-11.3 | V2 | Explicitly supersede a decision with a linked message | — | Verify normal follow-ups and already answered decisions retain their existing state. SYS-124 / T-133 |
 | L-21.2 | P2 | — | V2 | Define standing approvals and revocation | open approval policy | Verify scope, revocation and the report-back contract with the caller. SYS-125 / T-134 |

@@ -87,6 +87,8 @@ To find unhandled messages without a saved position, use `pending_inbox_page` wi
 
 Alternatively, `handle_message` atomically marks one recipient's message handled and optionally sends a linked reply. Supply `identity`, message `id`, `participant`, and optionally a nonempty `reply` string. A missing reply sends nothing. Keep the identity and exact payload to retry an unknown outcome; the same action returns its original `reply_id` without sending again. `history_page` with the original message as root can retrieve its linked reply. For a direct request that expects a response, `get_message_response` also returns that reply. Run `aviary skill --reference` for the complete operation contract.
 
+For a retained message, `message_receipts_page` lists its accepted recipient snapshot and recorded `read`, `handled`, or `unacknowledged` state, along with the audience size. Follow `next_offset` until null. Unacknowledged means no state was recorded; it does not prove the recipient ignored the message or that a listener is absent. Pages are independent snapshots. Run `aviary skill --reference` for the operation shape.
+
 An operator follow-up from a decision or notice arrives as a direct message. Call `get_followup` with its message `id` to retrieve the retained source `kind` and `id`; `history_page` can traverse from either the source or message. Not every message is a follow-up, so a missing link is reported as an error.
 
 The service has no authentication, authorization, or encryption. Participant and channel names route communications; they do not establish identity or access control. Use only on the configured trusted deployment. The protocol is provisional; coordinate client updates with the service and current CLI documentation.
