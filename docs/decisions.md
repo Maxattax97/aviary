@@ -519,6 +519,8 @@ The P-14.2 count uses a dedicated `decision_count` read, counting all unanswered
 
 The P-14.3 navigation uses `i` and `n` in any primary queue to switch to Inbox or Notices; pressing the shortcut for the current view returns to Decisions. `m` opens or resumes an instruction composer from any primary queue. Active composer and custom-answer text consume these characters as text.
 
+The P-14.4 notice contract accepts an optional integer priority from 0 to 5, matching the decision importance range. Missing means unspecified, not zero. The value is part of the immutable retry payload and is displayed without changing notice order. Old payloads omit the field and retain the same serialized retry identity. Upgrade the service and terminal together before sending the new field: an older terminal rejects notice payloads with unknown fields.
+
 | Decision to close | Review owner and evidence needed | Gates |
 |---|---|---|
 | Message resume position, eligible decision and answer events, retention and duplicate handling | Engineering proposes a versioned recipient/cursor contract and demonstrates the start/reconnect race and the older-client path. | P-10, SYS-087–089 |

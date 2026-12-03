@@ -108,7 +108,7 @@
 | SYS-100 | US-097 | V1 | T-109 | P-14.1 | Planned / not run |
 | SYS-101 | US-062 | V1 | T-110 | P-14.2 | Service and live terminal count, failure and reconnect locally exercised; broader acceptance open |
 | SYS-102 | US-099 | V1 | T-111 | P-14.3 | Local primary-view and text-entry PTY workflow passed; broader operator review open |
-| SYS-103 | US-101 | V1 | T-112 | P-14.4 | Planned / not run |
+| SYS-103 | US-101 | V1 | T-112 | P-14.4 | Service and live terminal priorities and dismissal locally exercised; broader acceptance open |
 | SYS-104 | US-095 | V1 | T-113 | P-15.1 | Planned / not run |
 | SYS-105 | US-095 | V1 | T-114 | P-15.1 | Planned / not run |
 | SYS-106 | US-035 | V1 | T-115 | P-15.2 | Planned / not run |

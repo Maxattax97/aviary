@@ -4365,16 +4365,26 @@ fn display_queue(screen: &mut Screen, view: &mut View) -> Result<()> {
         let rows = view
             .notices
             .iter()
-            .map(|item| format!("#{} {}", item.id, safe(&item.notice.work)))
+            .map(|item| {
+                format!(
+                    "#{} [priority {}] {}",
+                    item.id,
+                    item.notice
+                        .priority
+                        .map_or_else(|| "unspecified".into(), |value| value.to_string()),
+                    safe(&item.notice.work)
+                )
+            })
             .collect::<Vec<_>>();
         let item = view.notices.get(view.notice_current);
         let detail = item
             .map(|item| {
                 format!(
-                    "From: {}\nWork: {}\nResult: {}\nActivity: {}\n\nd dismiss notice #{}",
+                    "From: {}\nWork: {}\nResult: {}\nPriority: {}\nActivity: {}\n\nd dismiss notice #{}",
                     safe(&item.notice.agent),
                     safe(&item.notice.work),
                     safe(&item.notice.result),
+                    item.notice.priority.map_or_else(|| "unspecified".into(), |value| value.to_string()),
                     safe(item.notice.activity.as_deref().unwrap_or("(none supplied)")),
                     item.id
                 )

@@ -377,6 +377,8 @@ pub struct CompletionNotice {
     pub work: String,
     pub result: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub priority: Option<u8>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub activity: Option<String>,
 }
 

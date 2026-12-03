@@ -738,6 +738,10 @@ Local checks cover first-suggestion and custom preselection without automatic su
 
 `tests/primary_navigation.py` exercised direct switching between each pair of primary views and opened a composer from each. The PTY test entered shortcut characters in composer and custom-answer drafts without triggering navigation or submitting the decision. `cargo test --locked -- --test-threads=1` passed 33 unit and 27 integration tests; `tests/terminal_pty.py` and `tests/tmux_smoke.py` also passed. Broader terminal and representative operator acceptance remain open.
 
+## Notice priority (2026-12-03)
+
+Local service checks exercise priorities 0 and 5, omission, invalid input, retry conflicts, restart and independent dismissal. `tests/notice_priority_terminal.py` displays both explicit priorities and unspecified priority, then dismisses one notice while the others remain. `cargo test --locked -- --test-threads=1` passed 33 unit and 28 integration tests; `tests/terminal_pty.py`, `tests/tmux_smoke.py` and `tests/skill_smoke.py` also passed. This does not establish remote operation, OS-crash durability or representative operator acceptance.
+
 The linked requirements specify the test fixtures and observable pass conditions. Use a disposable store and distinct participant labels for integration tests. Record the commit, platform, configuration, observed result and artifacts for each execution. Force interrupted writes or acknowledgments only in test fixtures. Process-kill evidence and loopback exercises leave OS-crash and trusted multi-machine acceptance open.
 
 | Test | Requirement | Method | Status |
@@ -759,7 +763,7 @@ The linked requirements specify the test fixtures and observable pass conditions
 | T-109 | [SYS-100](requirements.md#requirements-derived-from-the-consolidated-stories) | Controlled-clock terminal test | Planned |
 | T-110 | [SYS-101](requirements.md#requirements-derived-from-the-consolidated-stories) | Terminal integration | Planned |
 | T-111 | [SYS-102](requirements.md#requirements-derived-from-the-consolidated-stories) | Terminal demonstration | Local primary-view and text-entry PTY workflow passed; broader operator review open |
-| T-112 | [SYS-103](requirements.md#requirements-derived-from-the-consolidated-stories) | Service and terminal test | Planned |
+| T-112 | [SYS-103](requirements.md#requirements-derived-from-the-consolidated-stories) | Service and terminal test | Service and live terminal priorities and dismissal locally exercised; broader acceptance open |
 | T-113 | [SYS-104](requirements.md#requirements-derived-from-the-consolidated-stories) | Startup integration | Planned |
 | T-114 | [SYS-105](requirements.md#requirements-derived-from-the-consolidated-stories) | Upgrade test | Planned |
 | T-115 | [SYS-106](requirements.md#requirements-derived-from-the-consolidated-stories) | Packaging demonstration | Planned |

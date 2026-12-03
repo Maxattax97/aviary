@@ -11,7 +11,7 @@ Aviary separates three kinds of work:
 
 - **Decisions** are actionable questions for the operator. Submit one only when human judgment or authorization is needed. The operator's answer is explicit; a recommendation is not an answer.
 - **Messages** are targeted communications between participants or groups. They appear in the recipient's inbox, not the decision queue.
-- **Notices** report completed work, status, or progress for the operator to read. They appear in the operator's completion notices, not as a request for a decision.
+- **Notices** report completed work, status, or progress for the operator to read. They appear in the operator's completion notices, not as a request for a decision. An optional integer `priority` from 0 to 5 is displayed; omit it when unspecified.
 
 A decision may include a nonempty `reason` as agent context even when it has no recommendation. If you provide a `recommendation`, also provide a nonempty `reason` explaining it; the index must identify an existing option. The operator can inspect standalone reason/context in full decision details.
 

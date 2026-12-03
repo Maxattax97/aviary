@@ -2340,3 +2340,59 @@ fn decision_count_includes_deferred_and_excludes_answered() -> TestResult<()> {
     std::fs::remove_dir_all(directory)?;
     Ok(())
 }
+
+#[test]
+fn notice_priorities_survive_retry_restart_and_independent_dismissal() -> TestResult<()> {
+    let listener = TcpListener::bind("127.0.0.1:0")?;
+    let address = listener.local_addr()?.to_string();
+    drop(listener);
+    let directory =
+        std::env::temp_dir().join(format!("aviary-notice-priority-{}", std::process::id()));
+    std::fs::create_dir_all(&directory)?;
+    let path = directory.join("test.sqlite");
+    let database = path.to_str().ok_or("database path is not UTF-8")?;
+    let server = start_server(database, &address)?;
+    let low =
+        json!({"identity":"notice-low","agent":"a","work":"low","result":"done","priority":0});
+    let high =
+        json!({"identity":"notice-high","agent":"a","work":"high","result":"done","priority":5});
+    let missing = json!({"identity":"notice-missing","agent":"a","work":"missing","result":"done"});
+    let low_id = call(&address, json!({"op":"submit_notice","notice":low}))?["id"]
+        .as_i64()
+        .ok_or("missing id")?;
+    let high_id = call(&address, json!({"op":"submit_notice","notice":high}))?["id"]
+        .as_i64()
+        .ok_or("missing id")?;
+    let missing_id = call(&address, json!({"op":"submit_notice","notice":missing}))?["id"]
+        .as_i64()
+        .ok_or("missing id")?;
+    assert!(call(&address, json!({"op":"submit_notice","notice":{"identity":"bad","agent":"a","work":"bad","result":"done","priority":6}}))?.get("error").is_some());
+    drop(server);
+    let server = start_server(database, &address)?;
+    assert_eq!(
+        call(&address, json!({"op":"submit_notice","notice":missing}))?["id"],
+        missing_id
+    );
+    assert!(call(&address, json!({"op":"submit_notice","notice":{"identity":"notice-missing","agent":"a","work":"missing","result":"done","priority":0}}))?.get("error").is_some());
+    let page = call(&address, json!({"op":"notices_page"}))?;
+    assert_eq!(page["notices"][0]["notice"]["priority"], 0);
+    assert_eq!(page["notices"][1]["notice"]["priority"], 5);
+    assert!(page["notices"][2]["notice"].get("priority").is_none());
+    assert_eq!(
+        call(&address, json!({"op":"dismiss_notice","id":high_id}))?["id"],
+        high_id
+    );
+    let page = call(&address, json!({"op":"notices_page"}))?;
+    assert_eq!(
+        page["notices"]
+            .as_array()
+            .ok_or("missing notices")?
+            .iter()
+            .map(|notice| notice["id"].as_i64())
+            .collect::<Vec<_>>(),
+        vec![Some(low_id), Some(missing_id)]
+    );
+    drop(server);
+    std::fs::remove_dir_all(directory)?;
+    Ok(())
+}

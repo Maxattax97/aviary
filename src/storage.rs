@@ -672,6 +672,7 @@ impl Storage {
             || notice.agent.is_empty()
             || notice.work.is_empty()
             || notice.result.is_empty()
+            || notice.priority.is_some_and(|priority| priority > 5)
         {
             return Err(AppError::InvalidRequest);
         }
