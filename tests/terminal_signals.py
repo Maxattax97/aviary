@@ -24,7 +24,14 @@ def main() -> None:
         )["id"]
         for signum in (signal.SIGINT, signal.SIGTERM):
             with Terminal(service) as terminal:
+                captured = bytearray()
+                feed = terminal._feed_screen
+                def capture(chunk):
+                    captured.extend(chunk)
+                    feed(chunk)
+                terminal._feed_screen = capture
                 terminal.expect("Signal draft")
+                assert b"\x1b[2 q" in captured, "steady block cursor was not requested"
                 terminal.send("j\rdraft")
                 terminal.expect("Custom answer: draft")
                 terminal.process.send_signal(signum)
@@ -37,6 +44,7 @@ def main() -> None:
                     except OSError:
                         break
                 assert b"\x1b[?2004l" in output, "bracketed paste was not disabled"
+                assert b"\x1b[0 q" in output, "cursor shape was not restored"
             assert service.call({"op": "get", "id": request_id})["answer"] is None
     print(
         "Terminal restored after SIGINT and SIGTERM; unsent drafts were not submitted"

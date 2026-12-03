@@ -49,10 +49,51 @@ def main():
                         row = lines.index("A鳥")
                         if row + 1 < len(lines) and "^" in lines[row + 1]:
                             assert lines[row + 1].index("^") == 3, lines
+                            cursor = tmux("display-message", "-p", "-t", "aviary:", "#{cursor_x},#{cursor_y},#{cursor_flag},#{cursor_style}").stdout.strip()
+                            assert cursor.startswith(f"3,{row},1,"), cursor
                             break
                     time.sleep(0.05)
                 else:
                     raise AssertionError(f"caret fixture not rendered: {screen()}")
+                tmux("send-keys", "-t", "aviary:", "Left")
+                deadline = time.monotonic() + 8
+                while time.monotonic() < deadline:
+                    cursor = tmux("display-message", "-p", "-t", "aviary:", "#{cursor_x},#{cursor_y},#{cursor_flag}").stdout.strip()
+                    if cursor == f"1,{row},1":
+                        break
+                    time.sleep(0.05)
+                else:
+                    raise AssertionError(f"cursor did not move onto wide grapheme: {cursor}")
+                tmux("send-keys", "-t", "aviary:", "Escape")
+                service.call({"op": "submit", "request": {"identity": "cursor-custom", "agent": "a", "question": "Cursor decision", "options": []}})
+                deadline = time.monotonic() + 8
+                while "Cursor decision" not in screen():
+                    if time.monotonic() > deadline:
+                        raise AssertionError("decision did not arrive")
+                    time.sleep(0.05)
+                tmux("send-keys", "-t", "aviary:", "Enter")
+                tmux("send-keys", "-t", "aviary:", "-l", "A鳥")
+                deadline = time.monotonic() + 8
+                while time.monotonic() < deadline:
+                    lines = screen().splitlines()
+                    row = next((i for i, line in enumerate(lines) if "Custom answer: A鳥_" in line), None)
+                    if row is not None:
+                        column = lines[row].index("_") + 1  # The wide character occupies two cells.
+                        cursor = tmux("display-message", "-p", "-t", "aviary:", "#{cursor_x},#{cursor_y},#{cursor_flag}").stdout.strip()
+                        assert cursor == f"{column},{row},1", (cursor, lines)
+                        break
+                    time.sleep(0.05)
+                else:
+                    raise AssertionError(f"custom cursor not rendered: {screen()}")
+                tmux("send-keys", "-t", "aviary:", "Escape")
+                deadline = time.monotonic() + 8
+                while time.monotonic() < deadline:
+                    cursor_visible = tmux("display-message", "-p", "-t", "aviary:", "#{cursor_flag}").stdout.strip()
+                    if cursor_visible == "0":
+                        break
+                    time.sleep(0.05)
+                else:
+                    raise AssertionError("cursor remained visible after leaving editor")
             finally:
                 tmux("kill-server", check=False)
     print("Instruction editing preserves Unicode graphemes and caret alignment")

@@ -560,3 +560,7 @@ The main detail renderer styles selected answers by their recorded range, not by
 ## Instruction draft Unicode editing (2026-12-03)
 
 The instruction, shared-work and follow-up editor tracks its insertion point in grapheme clusters, matching the custom-answer editor. Left/right, Backspace and Delete operate on whole clusters; insertion and bracketed paste retain their exact text. The caret uses terminal-cell width rather than scalar count for its horizontal position. This does not establish block-cursor support or full Unicode behavior on every terminal.
+
+## Primary editor cursor (2026-12-03)
+
+The terminal requests a steady block cursor and shows it at the instruction/shared-work/follow-up insertion point and the visible custom-answer insertion point. The existing caret and underscore remain as fallback cues. The cursor hides outside those editors and while a submission is in progress; ordinary exit and handled signals request the terminal's default cursor shape. If composer header lines wrap or the insertion point is outside the visible pane, the fallback cue remains instead of guessing a cursor position. Terminal support for the cursor-shape escape and the other editable fields remains to be verified.

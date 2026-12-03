@@ -7,7 +7,7 @@ use std::{
 
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
 use crossterm::{
-    cursor::Show,
+    cursor::{SetCursorStyle, Show},
     event::{
         DisableBracketedPaste, DisableMouseCapture, EnableBracketedPaste, EnableMouseCapture,
         Event, EventStream, KeyCode, KeyEvent, KeyEventKind, KeyModifiers, MouseButton, MouseEvent,
@@ -1088,6 +1088,7 @@ impl Drop for TerminalGuard {
             DisableBracketedPaste,
             DisableMouseCapture,
             terminal::LeaveAlternateScreen,
+            SetCursorStyle::DefaultUserShape,
             Show
         );
         let _ = terminal::disable_raw_mode();
@@ -3607,7 +3608,8 @@ pub async fn terminal(address: &str, stale_after: u64) -> Result<()> {
         io::stdout(),
         terminal::EnterAlternateScreen,
         EnableMouseCapture,
-        EnableBracketedPaste
+        EnableBracketedPaste,
+        SetCursorStyle::SteadyBlock
     )?;
     let mut view = View::new();
     view.stale_after = stale_after;
@@ -4107,7 +4109,7 @@ fn line_boundary(units: impl Iterator<Item = bool>, cursor: usize, end: bool) ->
     }
 }
 
-fn preview_at_cursor(text: &str, cursor: usize) -> String {
+fn preview_at_cursor(text: &str, cursor: usize) -> (String, usize) {
     let clean = safe_draft(text);
     let graphemes: Vec<&str> = clean.graphemes(true).collect();
     let (width, _) = terminal::size().unwrap_or((80, 24));
@@ -4123,12 +4125,13 @@ fn preview_at_cursor(text: &str, cursor: usize) -> String {
         shown.push('…');
     }
     shown.push_str(&graphemes[start..cursor].concat());
+    let cursor_offset = shown.chars().count();
     shown.push('_');
     shown.push_str(&graphemes[cursor..end].concat());
     if end < graphemes.len() {
         shown.push('…');
     }
-    shown
+    (shown, cursor_offset)
 }
 
 fn safe_draft(text: &str) -> String {
@@ -4411,6 +4414,7 @@ Ctrl-G opens help anywhere; Ctrl-C quits";
                     "Ctrl-T chooses recipient; group is default".to_owned(),
                 )
             };
+            let body_row = output.lines().count() + 3;
             println!("{title}\r\n{destination}\r\n{target}\r\n{}{}{}\r\n{}^\r\nEnter sends; Ctrl-N newline; ←/→ moves; Esc discards.",
                 if start > 0 { "…" } else { "" }, safe_draft(&visible),
                 if start + capacity < body.graphemes(true).count() { "…" } else { "" },
@@ -4424,7 +4428,12 @@ Ctrl-G opens help anywhere; Ctrl-C quits";
                     safe(error)
                 );
             }
-            return render(screen, view, &output);
+            let cursor = if !view.busy && composer.error.is_none() {
+                Some((body_row, cursor_column))
+            } else {
+                None
+            };
+            return render_with_cursor(screen, view, &output, cursor);
         }
         let labels = ["Instruction text"];
         if composer.stage < composer.review_stage() {
@@ -5022,6 +5031,7 @@ fn display_queue_at<B: Backend>(
     now: Option<i64>,
 ) -> Result<()> {
     let mut selected_option_range = None;
+    let mut custom_cursor_offset = None;
     let (title, list_title, detail_title, rows, selected, more, loaded, detail) = if view.inbox_view
     {
         let rows = view
@@ -5166,14 +5176,15 @@ fn display_queue_at<B: Backend>(
                 };
                 let custom_start = text.chars().count();
                 text.push_str(&format!(
-                    "{mark} {}. Custom answer{}",
-                    view.choices().len() + 1,
-                    if view.editing {
-                        format!(": {}", preview_at_cursor(&view.custom, view.custom_cursor))
-                    } else {
-                        String::new()
-                    }
+                    "{mark} {}. Custom answer",
+                    view.choices().len() + 1
                 ));
+                if view.editing {
+                    text.push_str(": ");
+                    let (preview, offset) = preview_at_cursor(&view.custom, view.custom_cursor);
+                    custom_cursor_offset = Some(text.chars().count() + offset);
+                    text.push_str(&preview);
+                }
                 if view.selected == Some(view.choices().len()) {
                     selected_option_range = Some((custom_start, text.chars().count()));
                 }
@@ -5410,6 +5421,25 @@ fn display_queue_at<B: Backend>(
                 })
                 .collect::<Vec<_>>();
             frame.render_widget(Paragraph::new(content).block(detail_block), panes[1]);
+            if view.editing && !view.busy && !view.list_focus {
+                if let Some(offset) = custom_cursor_offset {
+                    if let Some(line_index) = lines.iter().rposition(|(_, start)| *start <= offset)
+                    {
+                        if line_index >= scroll && line_index < scroll + inner_height {
+                            let (line, start) = &lines[line_index];
+                            let prefix: String =
+                                line.chars().take(offset.saturating_sub(*start)).collect();
+                            let column = UnicodeWidthStr::width(prefix.as_str());
+                            if column < inner_width {
+                                frame.set_cursor_position((
+                                    panes[1].x + 1 + column as u16,
+                                    panes[1].y + 1 + (line_index - scroll) as u16,
+                                ));
+                            }
+                        }
+                    }
+                }
+            }
             let hint = if view.editing {
                 "Enter submits · Ctrl-O suspends · Esc cancels".to_owned()
             } else if view.inbox_view || view.notice_view {
@@ -5445,6 +5475,15 @@ fn display_queue_at<B: Backend>(
 }
 
 fn render(screen: &mut Screen, view: &mut View, output: &str) -> Result<()> {
+    render_with_cursor(screen, view, output, None)
+}
+
+fn render_with_cursor(
+    screen: &mut Screen,
+    view: &mut View,
+    output: &str,
+    cursor: Option<(usize, usize)>,
+) -> Result<()> {
     let lines: Vec<Line<'_>> = output
         .lines()
         .map(|line| {
@@ -5461,7 +5500,19 @@ fn render(screen: &mut Screen, view: &mut View, output: &str) -> Result<()> {
             frame.render_widget(
                 Paragraph::new(lines).wrap(Wrap { trim: false }),
                 frame.area(),
-            )
+            );
+            if let Some((row, column)) = cursor {
+                let area = frame.area();
+                let preceding_fit = output.lines().take(row).all(|line| {
+                    UnicodeWidthStr::width(line.trim_end_matches('\r')) <= usize::from(area.width)
+                });
+                if preceding_fit
+                    && row < usize::from(area.height)
+                    && column < usize::from(area.width)
+                {
+                    frame.set_cursor_position((area.x + column as u16, area.y + row as u16));
+                }
+            }
         },
     )?);
     Ok(())

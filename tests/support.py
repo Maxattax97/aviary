@@ -154,10 +154,10 @@ class Terminal:
         self.pending += self.decoder.decode(chunk)
         while self.pending:
             if self.pending.startswith("\x1b["):
-                match = re.match(r"\x1b\[([0-9;?]*)([A-Za-z])", self.pending)
+                match = re.match(r"\x1b\[([0-9;?]*)([ -/]*)([@-~])", self.pending)
                 if not match:
                     break
-                args, command = match.groups()
+                args, _intermediate, command = match.groups()
                 self.pending = self.pending[match.end():]
                 if command in ("H", "f"):
                     parts = args.split(";")
