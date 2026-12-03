@@ -250,7 +250,7 @@ The V1 targets are a concise overview of decisions, messages and completions; se
 
 Long content should wrap and scroll by visible lines, retaining a useful reading position across resize. Temporary navigation and polling failures should retain the selected item and exact unsent draft; how to handle concurrent removal, closing the interface or restart needs design. Identify the target and effect of consequential actions before confirmation. An explicit confirmation remains required for sending instructions and answering decisions; action-specific interaction is to be designed without inventing extra confirmation steps for every navigation or deferral. The current implementation provides only partial evidence for these targets.
 
-A durable seen/unread model and integration with a preferred external editor are V2 explorations. Their semantics, privacy, temporary files, editor failure and draft recovery require design; the existing local arrival indicator is not a durable unread count. Existing V2 filtering and overview/detail stories remain distinct from V1 search and selected-item preview.
+A durable seen/unread model is V2. Preferred external-editor integration is V3. Their semantics, privacy, temporary files, editor failure and draft recovery require design; the existing local arrival indicator is not a durable unread count. Existing V2 filtering and overview/detail stories remain distinct from V1 search and selected-item preview.
 
 ## Keyboard help increment (2026-11-10)
 
@@ -458,3 +458,30 @@ The note that `all` should be created and joined automatically, with its behavio
 Support both group fan-out and single-claim shared work as separate constructs. The existing channel/message model, including `all`, remains unchanged. Shared work uses its own durable records and protocol operations; it does not require a connected agent at submission. One claimant owns an item at a time. Claims survive service restart and are fenced by a persistent generation. Owners explicitly release; an operator may explicitly recover a stranded claim. There is no automatic expiry, heartbeat reclamation or reassignment. Resolution requires the current owner and generation, an action identity and a result; resolved records remain retrievable while disappearing from the active list. Failed work remains active until released or resolved. Agents use the CLI call interface for discovery and claim lifecycle. The terminal offers `w` to explicitly compose shared work; existing `m` remains the group fan-out composer.
 
 The implementation uses an additive schema migration and distinct protocol operations. It never rewrites existing channel or message data. Retries reuse the same action identity and payload; conflicting identity reuse is rejected. Local process restart and stale-generation behavior are covered by `shared_work_claim_recovery_and_group_coexistence`; this does not prove OS-crash/power-loss durability, remote behavior, authenticated ownership or exactly-once external effects. Active list uses 100-record offset pages that are independent snapshots.
+
+## Story review and release priorities (2026-12-02)
+
+The operator approved the story scope in the [catalog](user-stories.md). Release assignments guide future requirements and acceptance work. The named-recipient composer and blocking participant message wait are the first V1 slice. The composer keeps `all` as its default, with a visible named-recipient choice when the operator opts in. Shared-work claims remain distinct from message delivery. The deployment chooses single or multiple claimants, and recovery must work under that policy. Decision 16 records the current single-claim implementation.
+
+The selected queue behavior is one pending list, with a deferral moving the item to the end of its current priority group and notifying the requester. Highest effective priority comes first. Within a priority group, FIFO is the default and explicit swaps or deferrals can change it. Browse continuously over bounded background reads, retaining context on refresh and surfacing read failures where they occur. See the [workflow decisions](user-stories.md#workflow-decisions) for details.
+
+Prioritize in-flight visibility in V1. Explore a work-first extension of the existing overview to surface blocked work, stale updates and missing status. Defer dictation, operator-facing message receipts, linked decision supersession, standing approvals, listener feedback and notice-dismissal feedback to V2. Retire US-112 and US-114. Keep command or dialog details optional in US-111.
+
+Aviary integrations use a harness-neutral contract and portable guidance. US-089 and US-090 are historical reports retired from the product story catalog. The related Firstmate references and T-092 record the earlier investigation scope. The underlying Aviary protocol behavior in US-088 remains in V1.
+
+## Open baseline decisions
+
+| Decision to close | Review owner and evidence needed | Gates |
+|---|---|---|
+| Message resume position, eligible decision and answer events, retention and duplicate handling | Engineering proposes a versioned recipient/cursor contract and demonstrates the start/reconnect race and the older-client path. | P-10, SYS-087–089 |
+| Multi-claim completion, recovery authority and policy changes with active claims | Engineering proposes the state transitions and compatibility behavior. The operator reviews scenarios for partial completion and recovery. | P-12, SYS-093–096, SYS-135 |
+| Meaningful updates and stale-work threshold | Operator and engineering review the work overview prototype with realistic blocked, quiet and missing-status cases. | P-13, SYS-097–099 |
+| Default data paths and legacy state selection | Engineering reviews supported platform conventions and proves data preservation in upgrade fixtures. | P-15, SYS-104–106 |
+| Update latency, capacity, payload and retention bounds | Engineering records representative workload and baseline measurements. The operator agrees acceptance bounds and the test profile. | SYS-039, SYS-081, V1 acceptance |
+| Supported POSIX and terminal matrix and representative workflow success criteria | Operator and engineering agree environments and exercise the validation scenarios. Record actual trusted second-machine and crash-recovery evidence separately. | V1-19, V1-22, V1-23, V1 release |
+
+The stakeholder approved the consolidated requirements and architecture direction. Resolve the open parameters and design details before their dependent work, then collect verification and operator validation evidence for V1 release. Review deviations explicitly against the affected requirement IDs. Preserve original local evidence with its setup and limitations.
+
+## External-editor release decision
+
+Opening substantial drafts in a configured external editor such as Vim is V3 (US-071, SYS-121, L-18). Built-in draft editing, the Aviary TUI and its existing terminal support retain their assigned releases.

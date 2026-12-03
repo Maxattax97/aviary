@@ -1,6 +1,6 @@
 # Verification and validation plan
 
-**Status:** Initial plan; tests are proposed, not executed. [Requirements](requirements.md) contain requirement-specific acceptance criteria. [Traceability](traceability.md) maps every SYS ID to a planned test and every story to its disposition.
+**Status:** This document contains both planned checks and dated evidence. The consolidated-story checks are planned. [Requirements](requirements.md) contain requirement-specific acceptance criteria. [Traceability](traceability.md) maps every SYS ID to a planned test and every story to its disposition.
 
 Verification determines whether the specified behavior is met; validation determines whether the workflow meets operator needs. Execute each requirement’s acceptance criterion under documented environment, setup, inputs and expected results; record version, result, evidence and deviations. `T-###` maps one-to-one to `SYS-###`; a test may use multiple cases and a shared fixture. Inspection checks documentation and the observable contract, demonstration exercises the actual workflow, and tests assert behavior. No test is passed merely because it is planned.
 
@@ -383,7 +383,7 @@ These checks trace to proposed SYS-075–084 and the integration observation in 
 - **T-090:** Render content beginning with `>`, ANSI escape-like sequences and ordinary punctuation. Verify content cannot change styles or leak styling into later rows; reproduce the reported case with its original terminal and input when available.
 - **T-091:** Submit a decision with context/reason and no recommendation; verify protocol acceptance and useful display. Repeat with a recommendation and rationale. Verify CLI, terminal and portable skill agree on the contract and compatibility behavior. Targeted verification on 2026-11-19: `cargo test --locked --test slice decision_suggestions_and_optional_recommendation` and `cargo test --locked decision_detail_shows_reason_without_recommendation` passed. `cargo test --locked -- --test-threads=1` passed with 28 unit and 26 integration tests, and `python3 tests/skill_smoke.py` passed for the documented decision, message, retrieval and error-status examples. The integration case verifies standalone reason acceptance/retention and rejects empty reasons, missing recommendation rationale and invalid recommendation indexes; the client unit test verifies standalone reason display in decision details.
 - **T-092 (Firstmate integration; not an Aviary product test):** In a controlled Firstmate setup, create a session that does not hold the session lock and verify end-of-turn supervision does not instruct it to drain, acknowledge or repair another owner's wake queue. Record the actual hook path and logs before attributing a cause; the handoff's listed code paths are hypotheses. Separately verify that staging validation rejects malformed decision input before writing a durable outbox item, with a clear error. Coordinate results with Firstmate; this repository cannot satisfy that integration check alone.
-- **T-093:** From a clean data directory, follow the proposed automatic `all` setup and portable-skill instructions. Verify the operator and intended participant membership, channel behavior, and instruction retrieval. Repeat with an existing incompatible `all` channel and confirm setup neither mutates nor replaces it silently.
+- **T-093 (group provisioning):** Follow the documented setup from a clean data directory and verify that the operator and enrolled participants can use the default `all` group. Repeat with existing membership and verify no channel is silently replaced or mutated.
 
 ## P-04/P-05 pre-implementation baseline (2026-11-10)
 
@@ -677,3 +677,60 @@ On Linux, `cargo test --locked` passed (24 unit tests and 25 integration tests).
 **P-03 shared-work slice:** `cargo test --locked -- --test-threads=1` passed (unit and integration suites; serialized because parallel unit tests intermittently contend on SQLite locks). `tests/slice.rs::shared_work_claim_recovery_and_group_coexistence` submits without an agent, retries identity, checks global identity collision, claims and retries, restarts with a claim, releases and reclaims with generation fencing, rejects a stale resolution, resolves and retrieves retained result, explicitly recovers a second claim, and verifies existing group fan-out remains readable. `python3 tests/skill_smoke.py` passed. This establishes local service restart behavior only; it does not establish OS crash/power-loss durability, remote operation, authentication, automatic worker cancellation or exactly-once external effects. The terminal exposes shared-work submission separately with `w`; `m` remains group fan-out.
 
 **Shared-work terminal path:** `python3 tests/shared_work_terminal.py` verifies `w` opens a visibly distinct single-claim destination, no item is accepted before Enter, and the submitted work is retrievable with exact body through `get_work`. Agent discovery/claim/release/recovery/resolve remain CLI operations.
+
+## Verification index for the consolidated story requirements
+
+All cases in this index are planned. The linked requirements specify the test fixtures and observable pass conditions. Use a disposable store and distinct participant labels for integration tests. Record the commit, platform, configuration, observed result and artifacts for each execution. Force interrupted writes or acknowledgments only in test fixtures. Process-kill evidence and loopback exercises leave OS-crash and trusted multi-machine acceptance open.
+
+| Test | Requirement | Method | Status |
+|---|---|---|---|
+| T-095 | [SYS-086](requirements.md#requirements-derived-from-the-consolidated-stories) | Terminal integration | Planned |
+| T-096 | [SYS-087](requirements.md#requirements-derived-from-the-consolidated-stories) | CLI integration | Planned |
+| T-097 | [SYS-088](requirements.md#requirements-derived-from-the-consolidated-stories) | Restart and race test | Planned |
+| T-098 | [SYS-089](requirements.md#requirements-derived-from-the-consolidated-stories) | Documentation demonstration | Planned |
+| T-099 | [SYS-090](requirements.md#requirements-derived-from-the-consolidated-stories) | Service integration | Planned |
+| T-100 | [SYS-091](requirements.md#requirements-derived-from-the-consolidated-stories) | End-to-end test | Planned |
+| T-101 | [SYS-092](requirements.md#requirements-derived-from-the-consolidated-stories) | Terminal integration | Planned |
+| T-102 | [SYS-093](requirements.md#requirements-derived-from-the-consolidated-stories) | Concurrency test | Planned |
+| T-103 | [SYS-094](requirements.md#requirements-derived-from-the-consolidated-stories) | Recovery test | Planned |
+| T-104 | [SYS-095](requirements.md#requirements-derived-from-the-consolidated-stories) | Failure injection | Planned |
+| T-105 | [SYS-096](requirements.md#requirements-derived-from-the-consolidated-stories) | Concurrency and recovery test | Planned |
+| T-106 | [SYS-097](requirements.md#requirements-derived-from-the-consolidated-stories) | Service and terminal test | Planned |
+| T-107 | [SYS-098](requirements.md#requirements-derived-from-the-consolidated-stories) | Terminal demonstration | Planned |
+| T-108 | [SYS-099](requirements.md#requirements-derived-from-the-consolidated-stories) | Controlled-clock test | Planned |
+| T-109 | [SYS-100](requirements.md#requirements-derived-from-the-consolidated-stories) | Controlled-clock terminal test | Planned |
+| T-110 | [SYS-101](requirements.md#requirements-derived-from-the-consolidated-stories) | Terminal integration | Planned |
+| T-111 | [SYS-102](requirements.md#requirements-derived-from-the-consolidated-stories) | Terminal demonstration | Planned |
+| T-112 | [SYS-103](requirements.md#requirements-derived-from-the-consolidated-stories) | Service and terminal test | Planned |
+| T-113 | [SYS-104](requirements.md#requirements-derived-from-the-consolidated-stories) | Startup integration | Planned |
+| T-114 | [SYS-105](requirements.md#requirements-derived-from-the-consolidated-stories) | Upgrade test | Planned |
+| T-115 | [SYS-106](requirements.md#requirements-derived-from-the-consolidated-stories) | Packaging demonstration | Planned |
+| T-116 | [SYS-107](requirements.md#requirements-derived-from-the-consolidated-stories) | Terminal and protocol test | Planned |
+| T-117 | [SYS-108](requirements.md#requirements-derived-from-the-consolidated-stories) | Scenario test | Planned |
+| T-118 | [SYS-109](requirements.md#requirements-derived-from-the-consolidated-stories) | Controlled-clock test | Planned |
+| T-119 | [SYS-110](requirements.md#requirements-derived-from-the-consolidated-stories) | Scenario test | Planned |
+| T-120 | [SYS-111](requirements.md#requirements-derived-from-the-consolidated-stories) | Scenario test | Planned |
+| T-121 | [SYS-112](requirements.md#requirements-derived-from-the-consolidated-stories) | Scenario test | Planned |
+| T-122 | [SYS-113](requirements.md#requirements-derived-from-the-consolidated-stories) | Protocol demonstration | Planned |
+| T-123 | [SYS-114](requirements.md#requirements-derived-from-the-consolidated-stories) | Terminal demonstration | Planned |
+| T-124 | [SYS-115](requirements.md#requirements-derived-from-the-consolidated-stories) | Terminal demonstration | Planned |
+| T-125 | [SYS-116](requirements.md#requirements-derived-from-the-consolidated-stories) | Terminal demonstration | Planned |
+| T-126 | [SYS-117](requirements.md#requirements-derived-from-the-consolidated-stories) | Integration demonstration | Planned |
+| T-127 | [SYS-118](requirements.md#requirements-derived-from-the-consolidated-stories) | History test | Planned |
+| T-128 | [SYS-119](requirements.md#requirements-derived-from-the-consolidated-stories) | Terminal integration | Planned |
+| T-129 | [SYS-120](requirements.md#requirements-derived-from-the-consolidated-stories) | Terminal integration | Planned |
+| T-130 | [SYS-121](requirements.md#requirements-derived-from-the-consolidated-stories) | External-editor integration test | Planned for V3 |
+| T-131 | [SYS-122](requirements.md#requirements-derived-from-the-consolidated-stories) | Integration demonstration | Planned |
+| T-132 | [SYS-123](requirements.md#requirements-derived-from-the-consolidated-stories) | Terminal integration | Planned |
+| T-133 | [SYS-124](requirements.md#requirements-derived-from-the-consolidated-stories) | Conflict test | Planned |
+| T-134 | [SYS-125](requirements.md#requirements-derived-from-the-consolidated-stories) | Policy test | Planned |
+| T-135 | [SYS-126](requirements.md#requirements-derived-from-the-consolidated-stories) | Service integration | Planned |
+| T-136 | [SYS-127](requirements.md#requirements-derived-from-the-consolidated-stories) | Service integration | Planned |
+| T-137 | [SYS-128](requirements.md#requirements-derived-from-the-consolidated-stories) | Restart test | Planned |
+| T-138 | [SYS-129](requirements.md#requirements-derived-from-the-consolidated-stories) | Scenario demonstration | Planned |
+| T-139 | [SYS-130](requirements.md#requirements-derived-from-the-consolidated-stories) | Protocol test | Planned |
+| T-140 | [SYS-131](requirements.md#requirements-derived-from-the-consolidated-stories) | Protocol demonstration | Planned |
+| T-141 | [SYS-132](requirements.md#requirements-derived-from-the-consolidated-stories) | Scenario demonstration | Planned |
+| T-142 | [SYS-133](requirements.md#requirements-derived-from-the-consolidated-stories) | Failure injection | Planned |
+| T-143 | [SYS-134](requirements.md#requirements-derived-from-the-consolidated-stories) | Interoperability demonstration | Planned |
+| T-144 | [SYS-135](requirements.md#requirements-derived-from-the-consolidated-stories) | State-transition test | Planned |

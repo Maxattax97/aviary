@@ -1,6 +1,6 @@
 # System architecture
 
-**Status:** Draft architectural description for review, 2026-11-09. The stakeholder approved the initial requirements and central-service direction; this document does not approve the unresolved details or assert that V1 is implemented. The [requirements](requirements.md) define obligations, [decisions](decisions.md) records choices and open questions, and [verification](verification.md) defines the planned evidence. If this description and a requirement conflict, resolve the discrepancy rather than treating this document as a change to the requirement.
+**Status:** The stakeholder approved the architecture direction and the allocations below. Interface details and operational parameters still need design and verification. The [requirements](requirements.md) define obligations, [decisions](decisions.md) records choices and open questions, and [verification](verification.md) defines the planned evidence. If this description and a requirement conflict, resolve the discrepancy rather than treating this document as a change to the requirement.
 
 ## Purpose and scope
 
@@ -103,7 +103,7 @@ The authoritative open-question list is in [decisions](decisions.md). In particu
 
 ## Shared-work proposal and queue-order architecture (2026-11-10)
 
-The shared-work lifecycle below remains proposed and unapproved. The decision queue ordering was subsequently implemented; see the later queue decision in [decisions](decisions.md) and current ticket states.
+This section records the original proposal. The current baseline extension below distinguishes implemented behavior from the next design work.
 
 The stakeholder's proposed `all` work queue cannot be modeled as the current group-message recipient snapshot: it must accept work with no listening agent and expose outstanding instructions for later take-up. Design a distinct durable active-work lifecycle, with an explicit transition for resolution, before selecting storage and wire shapes. Preserve acknowledged submission identity and safe retry across unknown responses; distinguish disappearance from the active queue from any future history or metadata deletion policy. Agent claim ownership, arbitration, failure/release, redelivery, completion and separate retention are unresolved and must be specified before implementation. A compatible transition must preserve existing channel records and direct/group message semantics, coordinate service, CLI, terminal and portable skill, and never silently reinterpret or destroy old `all` messages. As today, labels provide routing rather than authentication, and loopback remains the default.
 
@@ -117,8 +117,22 @@ The proposed mouse-wheel interaction (US-092 / SYS-085) is implemented in the te
 
 New operator feedback proposes a terminal presentation layer that preserves line breaks, wraps content to pane width, exposes labeled decision properties and a human-readable received age, and uses a visible block cursor with familiar line-editing controls. These are interface obligations to evaluate; they do not select a Markdown renderer, a universal line-length limit, a specific color/table layout, or behavior for every terminal emulator. User-supplied text must remain data and must not change terminal styles. The report that a line beginning with `>` appeared green is an unverified defect report with no established cause.
 
-The decision wire model should distinguish general context from an optional recommendation and its rationale. A proposal is to accept and display context when no recommendation exists; current protocol behavior rejects that combination. Any change must be coordinated across service, CLI, terminal, portable skill, and schema/version compatibility. The portable skill may guide useful priority assignments and answer choices, but priority mapping, Eisenhower categories, external ticket mappings, and dependency/blocking rules remain product decisions. Timestamps should describe received time and age without silently substituting priority for age.
+The decision wire model should distinguish general context from an optional recommendation and its rationale. The service and terminal accept and display context when no recommendation exists (SYS-083). Any change must be coordinated across service, CLI, terminal, portable skill, and schema/version compatibility. The portable skill may guide useful priority assignments and answer choices, but priority mapping, Eisenhower categories, external ticket mappings, and dependency/blocking rules remain product decisions. Timestamps should describe received time and age without silently substituting priority for age.
 
 The operator has also proposed representing “please run this command” as a decision with confirmation options, dismissal, or direct command execution. No command-execution component or authority boundary is selected. The architecture continues to treat agent-supplied text as data and operator confirmation as an answer; executing arbitrary agent-supplied commands would require a separate explicit security and execution design. Completion-notice dismissal remains distinct from answering a decision.
 
 Reducing commit-to-awareness time is an open latency objective. Existing change hints and durable reconciliation provide an architectural mechanism, not a measured bound. A monitoring shell is only one suggested approach and is not selected; measure a target first, then choose monitoring or event behavior that satisfies it. Firstmate's read-only wake-drain issue is outside the Aviary service boundary: handoff 19 is an observed integration symptom with diagnostic hypotheses, and handoff 20 requires coordinated Firstmate outbox validation in addition to any Aviary protocol change.
+
+## Architecture allocation for the consolidated stories
+
+These allocations describe target responsibilities. Wire operation names, data layout and compatibility details remain design decisions. The [CLI reference](cli.md) describes the implemented interface.
+
+| Area | Component responsibilities and interface boundary | Requirements |
+|---|---|---|
+| Named delivery and resume | The TUI selects and shows the destination. The service records the accepted recipient set with the message. The CLI waits on applicable arrivals and reconciles from durable recipient state on start and reconnect. Use existing change hints to trigger reads. A process-local notification revision cannot serve as a durable resume position. | SYS-086–089 |
+| Recipient state and follow-ups | The service owns per-recipient handled state and original-item links. The TUI shows the effective recipient and reports an unavailable route. Delivery, reading and handling remain distinct states. | SYS-090–092 |
+| Shared-work policy | The service owns item state, durable claims and recovery transitions. Fence mutations using the applicable claim, including after explicit recovery. The single-claim implementation is the compatibility case. Keep ordinary `all` messages and their recipient snapshots independent of work claims. | SYS-061–063, SYS-093–096, SYS-135 |
+| In-flight awareness | Agents and orchestrators submit status reports through a portable interface. The service retains the relevant work and report references. The TUI presents ownership, state, age and freshness without inferring state from connectivity. | SYS-097–103 |
+| Installation and skill | Local startup resolves the default store and logs independently of the caller's directory. Preserve explicit database paths and provide a safe transition for existing stores. Package matching skill content with the CLI. | SYS-104–106 |
+
+For each slice, update the service contract, CLI reference and portable skill alongside any wire or storage change. Record version compatibility, errors, data migration, restart behavior and limits before freezing the interface. Loopback stays the default, and V1 participant labels remain routing labels.
