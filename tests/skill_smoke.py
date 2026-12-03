@@ -22,8 +22,8 @@ def main() -> None:
 
 def run_examples(directory: str, skill: str) -> None:
     blocks = re.findall(r"```sh\n(.*?)\n```", skill, re.DOTALL)
-    if len(blocks) != 3:
-        raise AssertionError(f"Expected three executable examples, found {len(blocks)}")
+    if len(blocks) != 4:
+        raise AssertionError(f"Expected four executable examples, found {len(blocks)}")
 
     with Service() as service:
         service.call(
