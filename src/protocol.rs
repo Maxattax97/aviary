@@ -19,6 +19,8 @@ pub struct DecisionRequest {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub context: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub action_detail: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub activity: Option<String>,
     pub options: Vec<String>,
     #[serde(default, skip_serializing_if = "is_zero")]
@@ -37,6 +39,7 @@ impl DecisionRequest {
             || self.options.iter().any(String::is_empty)
             || self.importance > 5
             || self.activity.as_deref() == Some("")
+            || self.action_detail.as_deref() == Some("")
             || self
                 .recommendation
                 .is_some_and(|index| index >= self.options.len())

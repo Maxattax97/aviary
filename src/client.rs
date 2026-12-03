@@ -4018,14 +4018,21 @@ fn detail_pages(request: &crate::protocol::DecisionRequest, option: Option<usize
         )
     } else {
         let reason = request.reason.as_deref().unwrap_or("(none supplied)");
-        format!(
+        let mut content = format!(
             "Agent: {}\nQuestion: {}\nExplanation: {}\nSupporting context: {}\nAgent reason/context: {}",
             safe(&request.agent),
             safe(&request.question),
             safe(explanation),
             safe(context),
             safe(reason)
-        )
+        );
+        if let Some(detail) = &request.action_detail {
+            content.push_str(&format!(
+                "\nAction details (escaped): {}",
+                detail.escape_debug()
+            ));
+        }
+        content
     };
     let chars: Vec<char> = content.chars().collect();
     chars
@@ -4945,6 +4952,12 @@ fn display_queue_at<B: Backend>(
                 if let Some(context) = &r.context {
                     text.push_str(&format!("Context: {}\n", safe(context)));
                 }
+                if let Some(detail) = &r.action_detail {
+                    text.push_str(&format!(
+                        "Action details (escaped): {}\n",
+                        detail.escape_debug()
+                    ));
+                }
                 if r.recommendation.is_some() {
                     text.push_str(&format!(
                         "Recommendation: first answer\nRecommendation reason: {}\n",
@@ -5336,6 +5349,7 @@ mod tests {
                 question: "Choose".into(),
                 explanation: None,
                 context: None,
+                action_detail: None,
                 activity: None,
                 options: (0..count).map(|i| format!("option {i}")).collect(),
                 importance: 0,
@@ -5660,6 +5674,7 @@ mod tests {
         let mut first = request(None, 0);
         first.received_at = Some(100);
         first.request.question = "First decision".into();
+        first.request.action_detail = Some("echo hi\nnext".into());
         let mut second = request(None, 0);
         second.id = 43;
         second.received_at = Some(90);
@@ -5681,6 +5696,7 @@ mod tests {
         assert!(before.contains("[5s] First decision"));
         assert!(before.contains("Received: Unix 100"));
         assert!(before.contains("Age: 5s"));
+        assert!(before.contains("Action details (escaped): echo hi\\nnext"));
         display_queue_at(&mut screen, &mut view, Some(112))?;
         let after = rendered(&screen);
         assert!(after.contains("[12s] First decision"));
@@ -5690,6 +5706,15 @@ mod tests {
             view.requests.iter().map(|item| item.id).collect::<Vec<_>>(),
             vec![42, 43]
         );
+        assert!(
+            detail_pages(&view.requests.first().expect("first fixture").request, None)
+                .concat()
+                .contains("Action details (escaped): echo hi\\nnext")
+        );
+        view.current = 1;
+        display_queue_at(&mut screen, &mut view, Some(112))?;
+        assert!(!rendered(&screen).contains("Action details"));
+
         view.notice_view = true;
         view.notice_loaded = true;
         view.decision_count = Some(2);

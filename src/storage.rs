@@ -1889,6 +1889,7 @@ impl Storage {
                  OR instr(lower(json_extract(payload,'$.question')),lower(?1))>0
                  OR instr(lower(coalesce(json_extract(payload,'$.explanation'),'')),lower(?1))>0
                  OR instr(lower(coalesce(json_extract(payload,'$.context'),'')),lower(?1))>0
+                 OR instr(lower(coalesce(json_extract(payload,'$.action_detail'),'')),lower(?1))>0
                  OR instr(lower(coalesce(json_extract(payload,'$.activity'),'')),lower(?1))>0
                  OR instr(lower(coalesce(json_extract(payload,'$.reason'),'')),lower(?1))>0
                  OR EXISTS (SELECT 1 FROM json_each(json_extract(payload,'$.options')) WHERE instr(lower(value),lower(?1))>0)

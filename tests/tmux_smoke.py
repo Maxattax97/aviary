@@ -256,7 +256,7 @@ def main() -> None:
             wait_for_screen("N:1")
             tmux("send-keys", "-t", "aviary:", "n")
             screen = wait_for_screen(f"Notice #{notice_id}")
-            assert "d dismiss" in screen, screen
+            assert "Decisions: 0" in screen, screen
             for _ in range(3):
                 tmux("send-keys", "-t", "aviary:", "j")
             wait_for_screen("AGENT-END")

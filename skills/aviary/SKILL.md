@@ -12,7 +12,7 @@ Aviary separates three kinds of work:
 - **Decisions** are actionable questions for the operator. Submit one only when human judgment or authorization is needed. The operator's answer is explicit; a recommendation is not an answer.
 - **Messages** are targeted communications between participants or groups. They appear in the recipient's inbox, not the decision queue.
 - **Notices** report completed work, status, or progress for the operator to read. They appear in the operator's completion notices, not as a request for a decision. An optional integer `priority` from 0 to 5 is displayed; omit it when unspecified.
-
+- A decision may include a nonempty `action_detail` string with the exact command or dialog the operator needs to inspect. Aviary records the answer; the caller remains responsible for any action.
 - For unresolved shared work, `report_shared_work` can record an explicit owner list, `in_progress` or `blocked` state, meaningful update, and optional linked decision. Use a fresh stable identity for each report and retry an uncertain result with the same content. `shared_work_reports_page` lists latest reports; unreported fields are unknown.
 - Work outside a project or shared queue may be reported with `report_independent_work`: provide a stable `work_key`, description, meaningful update and a fresh report identity. Owners, `in_progress`/`blocked`/`completed` status and linked decision are optional. `independent_work_page` returns latest non-completed reports; absent owners or status are unknown.
 

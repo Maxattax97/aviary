@@ -84,7 +84,7 @@
 | SYS-076 | US-077 | V1 proposed | T-084 (test) | P-09.1 | Proposed; Markdown subset and terminal limits open |
 | SYS-077 | US-077 | V1 proposed | T-085 (test) | P-09.2 | Proposed; compact properties and time format open |
 | SYS-078 | US-013, US-014 | V1 | T-086 | P-09.3 | Local terminal and guidance examples exercised; representative review open |
-| SYS-079 | US-086 | V1 proposed | T-087 (test) | P-09.4 | Proposed; command-request handling unresolved |
+| SYS-079 | US-086 | V1 proposed | T-087 (test) | P-09.4 | Service separation and mixed-attention terminal checks passed locally; representative review open |
 | SYS-080 | US-013, US-085 | V1 proposed | T-088 (inspection/test) | P-09.3 | Local terminal and guidance examples exercised; representative review open |
 | SYS-081 | US-030 | V1 proposed | T-089 (test) | P-09.5 | Proposed; latency bound not selected |
 | SYS-082 | US-077 | V1 proposed | T-090 (test) | P-09.2 | Proposed; reported defect not reproduced |
@@ -109,10 +109,10 @@
 | SYS-101 | US-062 | V1 | T-110 | P-14.2 | Service and live terminal count, failure and reconnect locally exercised; broader acceptance open |
 | SYS-102 | US-099 | V1 | T-111 | P-14.3 | Local primary-view and text-entry PTY workflow passed; broader operator review open |
 | SYS-103 | US-101 | V1 | T-112 | P-14.4 | Service and live terminal priorities and dismissal locally exercised; broader acceptance open |
-| SYS-104 | US-095 | V1 | T-113 | P-15.1 | Planned / not run |
-| SYS-105 | US-095 | V1 | T-114 | P-15.1 | Planned / not run |
-| SYS-106 | US-035 | V1 | T-115 | P-15.2 | Planned / not run |
-| SYS-107 | US-111 | V1 | T-116 | P-14.5 | Planned / not run |
+| SYS-104 | US-095 | V1 | T-113 | P-15.1 | Path resolution, guard and local startup integration exercised; broader acceptance open |
+| SYS-105 | US-095 | V1 | T-114 | P-15.1 | Offline backup and conflict locally tested; live upgrade and broader acceptance open |
+| SYS-106 | US-035 | V1 | T-115 | P-15.2 | Isolated binary and installed examples exercised locally; broader platform acceptance open |
+| SYS-107 | US-111 | V1 | T-116 | P-14.5 | Protocol, renderer and terminal inspection locally exercised; broader acceptance open |
 | SYS-108 | US-007 | V2 | T-117 | L-01.1 | Planned / not run |
 | SYS-109 | US-008 | V2 | T-118 | L-01.2 | Planned / not run |
 | SYS-110 | US-009 | V2 | T-119 | L-01.3 | Planned / not run |
