@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Check terminal restoration on external SIGINT and SIGTERM."""
 
+import os
+import select
 import signal
 import termios
 
@@ -28,6 +30,13 @@ def main() -> None:
                 terminal.process.send_signal(signum)
                 assert terminal.process.wait(timeout=5) == 0
                 assert termios.tcgetattr(terminal.slave) == terminal.settings
+                output = b""
+                while select.select([terminal.master], [], [], 0)[0]:
+                    try:
+                        output += os.read(terminal.master, 65536)
+                    except OSError:
+                        break
+                assert b"\x1b[?2004l" in output, "bracketed paste was not disabled"
             assert service.call({"op": "get", "id": request_id})["answer"] is None
     print(
         "Terminal restored after SIGINT and SIGTERM; unsent drafts were not submitted"

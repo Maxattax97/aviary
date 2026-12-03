@@ -142,7 +142,7 @@ Each item has one primary implementation ticket in the [traceability matrix](tra
 
 | Ticket | Priority | Depends on | Release | Deliverable | Other prerequisites | Acceptance and trace |
 |---|---|---|---|---|---|---|
-| P-09.1 | P2 | V1-29 | V1 | Finish terminal text editing and paragraph rendering | SYS-055 | PTY checks cover line editing, multiline text, paste and preservation of supplied line breaks. SYS-075, SYS-076 / T-083, T-084 |
+| P-09.1 | P2 | V1-29 | V1 | Finish terminal text editing and paragraph rendering | SYS-055 | Multiline draft input and bracketed paste locally exercised; cursor shape, other fields, selection and paragraph/resize acceptance remain open. SYS-075, SYS-076 / T-083, T-084 |
 | P-09.2 | P2 | P-09.1 | V1 | Clarify decision properties and verify literal rendering | — | Verify labeled properties in a narrow pane and reproduce or rule out the reported style leak on the recorded fixture. SYS-077, SYS-082 / T-085, T-090 |
 | P-09.3 | P1 | V1-06 | V1 | Complete default selection and portable decision guidance | SYS-008, SYS-009 | Fallback selection and recommendation labels exercised in a live terminal; representative guidance review remains open. SYS-078, SYS-080 / T-086, T-088 |
 | P-09.4 | P1 | V1-05, V1-11 | V1 | Verify notice and decision semantics | — | Mixed-attention terminal dismissal and both standalone and recommendation rationale exercised locally; representative operator and broader platform acceptance remain open. SYS-079, SYS-083 / T-087, T-091 |

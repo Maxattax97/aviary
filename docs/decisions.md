@@ -544,3 +544,7 @@ The stakeholder approved the consolidated requirements and architecture directio
 ## External-editor release decision
 
 Opening substantial drafts in a configured external editor such as Vim is V3 (US-071, SYS-121, L-18). Built-in draft editing, the Aviary TUI and its existing terminal support retain their assigned releases.
+
+## Multiline draft input (2026-12-03)
+
+The terminal requests bracketed paste and inserts paste events as text in instruction, shared-work, follow-up, reply and custom-answer drafts; paste never triggers submission, and locked unconfirmed drafts reject edits. Ctrl-N inserts a newline; in the main composer and custom answers Home/Ctrl-A and End/Ctrl-E move within the current line. Compact draft previews show newlines as `↵`; the submitted content retains them. This safety property requires a terminal that sends bracketed paste; an unbracketed stream is indistinguishable from typed keys. Block cursor, selection/replacement, remaining editable fields and broader terminal support remain open under P-09.1.

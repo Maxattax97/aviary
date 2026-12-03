@@ -9,8 +9,9 @@ use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
 use crossterm::{
     cursor::Show,
     event::{
-        DisableMouseCapture, EnableMouseCapture, Event, EventStream, KeyCode, KeyEvent,
-        KeyEventKind, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
+        DisableBracketedPaste, DisableMouseCapture, EnableBracketedPaste, EnableMouseCapture,
+        Event, EventStream, KeyCode, KeyEvent, KeyEventKind, KeyModifiers, MouseButton, MouseEvent,
+        MouseEventKind,
     },
     execute, terminal,
 };
@@ -1084,6 +1085,7 @@ impl Drop for TerminalGuard {
         self.input.abort();
         let _ = execute!(
             io::stdout(),
+            DisableBracketedPaste,
             DisableMouseCapture,
             terminal::LeaveAlternateScreen,
             Show
@@ -2193,6 +2195,70 @@ impl View {
         );
         indices
     }
+    // Paste is data, never a series of keypresses that could submit a draft.
+    fn paste(&mut self, text: &str) -> Action {
+        if self.help || self.busy {
+            return Action::None;
+        }
+        if let Some(composer) = &mut self.composer {
+            if composer.error.is_some() || composer.confirm_discard {
+                return Action::None;
+            }
+            if let Some(target) = &mut composer.target_draft {
+                target.extend(text.chars().filter(|c| !c.is_control()));
+                return Action::Redraw;
+            }
+            if composer.reply_to.is_none() {
+                let body = &mut composer.fields[3];
+                let at = body
+                    .char_indices()
+                    .nth(composer.cursor)
+                    .map(|(i, _)| i)
+                    .unwrap_or(body.len());
+                body.insert_str(at, text);
+                composer.cursor += text.chars().count();
+                return Action::Redraw;
+            }
+            if composer.stage < composer.review_stage() {
+                let index = composer.editing_field();
+                if let Some(field) = composer.fields.get_mut(index) {
+                    field.push_str(text);
+                    return Action::Redraw;
+                }
+            }
+            return Action::None;
+        }
+        if let Some(lookup) = &mut self.history_lookup {
+            if lookup.kind.is_some() {
+                lookup.id.extend(text.chars().filter(char::is_ascii_digit));
+                lookup.invalid = false;
+                return Action::Redraw;
+            }
+            return Action::None;
+        }
+        if let Some(search) = &mut self.search {
+            if search.editing && !search.loading {
+                let remaining = 256usize.saturating_sub(search.query.chars().count());
+                search
+                    .query
+                    .extend(text.chars().filter(|c| !c.is_control()).take(remaining));
+                return Action::Redraw;
+            }
+            return Action::None;
+        }
+        if self.editing {
+            let at = self
+                .custom
+                .grapheme_indices(true)
+                .nth(self.custom_cursor)
+                .map(|(i, _)| i)
+                .unwrap_or(self.custom.len());
+            self.custom.insert_str(at, text);
+            self.custom_cursor = self.custom[..at + text.len()].graphemes(true).count();
+            return Action::Redraw;
+        }
+        Action::None
+    }
     fn key(&mut self, key: KeyEvent) -> Action {
         if key.kind != KeyEventKind::Press {
             return Action::None;
@@ -2230,6 +2296,15 @@ impl View {
             self.help = true;
             self.help_page = 0;
             return Action::Redraw;
+        }
+        if key.code == KeyCode::Char('n')
+            && key.modifiers.contains(KeyModifiers::CONTROL)
+            && (self.editing
+                || self.composer.as_ref().is_some_and(|c| {
+                    c.target_draft.is_none() && (c.reply_to.is_none() || c.stage == 1)
+                }))
+        {
+            return self.paste("\n");
         }
         if let Some(composer) = &mut self.composer {
             if composer.reply_to.is_none() {
@@ -2301,8 +2376,26 @@ impl View {
                         composer.cursor =
                             (composer.cursor + 1).min(composer.fields[3].chars().count())
                     }
-                    KeyCode::Home => composer.cursor = 0,
-                    KeyCode::End => composer.cursor = composer.fields[3].chars().count(),
+                    KeyCode::Home | KeyCode::Char('a')
+                        if key.code == KeyCode::Home
+                            || key.modifiers.contains(KeyModifiers::CONTROL) =>
+                    {
+                        composer.cursor = line_boundary(
+                            composer.fields[3].chars().map(|c| c == '\n'),
+                            composer.cursor,
+                            false,
+                        );
+                    }
+                    KeyCode::End | KeyCode::Char('e')
+                        if key.code == KeyCode::End
+                            || key.modifiers.contains(KeyModifiers::CONTROL) =>
+                    {
+                        composer.cursor = line_boundary(
+                            composer.fields[3].chars().map(|c| c == '\n'),
+                            composer.cursor,
+                            true,
+                        );
+                    }
                     KeyCode::Backspace if composer.error.is_none() && composer.cursor > 0 => {
                         let start = composer.fields[3]
                             .char_indices()
@@ -3188,8 +3281,26 @@ impl View {
                     self.custom_cursor =
                         (self.custom_cursor + 1).min(self.custom.graphemes(true).count())
                 }
-                KeyCode::Home => self.custom_cursor = 0,
-                KeyCode::End => self.custom_cursor = self.custom.graphemes(true).count(),
+                KeyCode::Home | KeyCode::Char('a')
+                    if key.code == KeyCode::Home
+                        || key.modifiers.contains(KeyModifiers::CONTROL) =>
+                {
+                    self.custom_cursor = line_boundary(
+                        self.custom.graphemes(true).map(|g| g == "\n"),
+                        self.custom_cursor,
+                        false,
+                    );
+                }
+                KeyCode::End | KeyCode::Char('e')
+                    if key.code == KeyCode::End
+                        || key.modifiers.contains(KeyModifiers::CONTROL) =>
+                {
+                    self.custom_cursor = line_boundary(
+                        self.custom.graphemes(true).map(|g| g == "\n"),
+                        self.custom_cursor,
+                        true,
+                    );
+                }
                 KeyCode::Delete => {
                     let count = self.custom.graphemes(true).count();
                     if self.custom_cursor < count {
@@ -3479,7 +3590,8 @@ pub async fn terminal(address: &str, stale_after: u64) -> Result<()> {
     execute!(
         io::stdout(),
         terminal::EnterAlternateScreen,
-        EnableMouseCapture
+        EnableMouseCapture,
+        EnableBracketedPaste
     )?;
     let mut view = View::new();
     view.stale_after = stale_after;
@@ -3766,6 +3878,10 @@ pub async fn terminal(address: &str, stale_after: u64) -> Result<()> {
                         let (width, height) = terminal::size().unwrap_or((0, 0));
                         view.mouse(mouse, width, height)
                     }
+                    Event::Paste(text) => {
+                        if terminal::size().is_ok_and(|(w, h)| w < 40 || h < 12) { continue; }
+                        view.paste(&text)
+                    }
                     Event::Resize(width, height) => { view.mouse_start = None; view.mouse_selection = None; view.resize_pages(page_size_for(width, height)); display(&mut screen, &mut view)?; continue; },
                     _ => continue,
                 };
@@ -3957,8 +4073,26 @@ fn preview_tail(text: &str) -> String {
     format!("…{tail}")
 }
 
+fn line_boundary(units: impl Iterator<Item = bool>, cursor: usize, end: bool) -> usize {
+    let breaks: Vec<bool> = units.collect();
+    let cursor = cursor.min(breaks.len());
+    if end {
+        breaks
+            .iter()
+            .skip(cursor)
+            .position(|is_break| *is_break)
+            .map_or(breaks.len(), |offset| cursor + offset)
+    } else {
+        breaks
+            .iter()
+            .take(cursor)
+            .rposition(|is_break| *is_break)
+            .map_or(0, |index| index + 1)
+    }
+}
+
 fn preview_at_cursor(text: &str, cursor: usize) -> String {
-    let clean = safe(text);
+    let clean = safe_draft(text);
     let graphemes: Vec<&str> = clean.graphemes(true).collect();
     let (width, _) = terminal::size().unwrap_or((80, 24));
     let width = if width == 0 { 80 } else { width };
@@ -3979,6 +4113,20 @@ fn preview_at_cursor(text: &str, cursor: usize) -> String {
         shown.push('…');
     }
     shown
+}
+
+fn safe_draft(text: &str) -> String {
+    text.chars()
+        .map(|c| {
+            if c == '\n' {
+                '↵'
+            } else if c.is_control() {
+                ' '
+            } else {
+                c
+            }
+        })
+        .collect()
 }
 
 // Do not let remote content inject terminal control sequences.
@@ -4133,7 +4281,7 @@ Inbox: Tab focus; arrows move; r reply; H history
 Notices: Tab focus; arrows move; d dismiss; f follow-up
 History: H selected; g lookup; 1-3 section
 ↑↓ scroll; PgUp/PgDn; R refresh; q returns
-Instruction: Enter sends; arrows move
+Instruction: Enter sends; Ctrl-N newline; arrows move
 Reply: Enter continues/confirms; Esc cancels
 Custom: Enter submits; Ctrl-O suspends/resumes; Esc cancels
 ? opens help outside text entry
@@ -4234,8 +4382,8 @@ Ctrl-G opens help anywhere; Ctrl-C quits";
                     "Ctrl-T chooses recipient; group is default".to_owned(),
                 )
             };
-            println!("{title}\r\n{destination}\r\n{target}\r\n{}{}{}\r\n{}^\r\nEnter sends; ←/→ moves; Esc discards.",
-                if start > 0 { "…" } else { "" }, safe(&visible),
+            println!("{title}\r\n{destination}\r\n{target}\r\n{}{}{}\r\n{}^\r\nEnter sends; Ctrl-N newline; ←/→ moves; Esc discards.",
+                if start > 0 { "…" } else { "" }, safe_draft(&visible),
                 if start + capacity < body.chars().count() { "…" } else { "" },
                 " ".repeat(composer.cursor.saturating_sub(start) + usize::from(start > 0)));
             if view.busy {
@@ -4784,7 +4932,7 @@ Ctrl-G opens help anywhere; Ctrl-C quits";
             println!("\r\nSet importance 0-5; Esc cancels.");
         } else if view.editing {
             println!(
-                "\r\nCustom answer: {}_\r\nCtrl-R reviews; Enter submits; Esc cancels.",
+                "\r\nCustom answer: {}_\r\nCtrl-R reviews; Ctrl-N newline; Enter submits; Esc cancels.",
                 preview_tail(&view.custom)
             );
         } else {
@@ -5747,6 +5895,27 @@ mod tests {
     }
     fn key(c: KeyCode) -> KeyEvent {
         KeyEvent::new(c, KeyModifiers::NONE)
+    }
+
+    #[test]
+    fn paste_remains_data_and_locked_drafts_cannot_change() {
+        let mut view = View::new();
+        assert!(matches!(view.paste("m\n"), Action::None));
+        view.composer = Some(Composer::instruction().expect("test identity"));
+        assert!(matches!(view.paste("one\ntwo"), Action::Redraw));
+        let composer = view.composer.as_mut().expect("draft");
+        assert_eq!(composer.fields[3], "one\ntwo");
+        composer.error = Some("unconfirmed".into());
+        assert!(matches!(view.paste("changed"), Action::None));
+        assert_eq!(view.composer.as_ref().expect("draft").fields[3], "one\ntwo");
+        assert_eq!(
+            line_boundary("one\ntwo".chars().map(|c| c == '\n'), 6, false),
+            4
+        );
+        assert_eq!(
+            line_boundary("one\ntwo".chars().map(|c| c == '\n'), 5, true),
+            7
+        );
     }
 
     #[test]
