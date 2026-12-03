@@ -77,7 +77,7 @@ impl Storage {
     }
 
     async fn migrate(pool: &SqlitePool) -> Result<()> {
-        const CURRENT_SCHEMA_VERSION: i64 = 6;
+        const CURRENT_SCHEMA_VERSION: i64 = 7;
         let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
         let version: i64 = sqlx::query_scalar("PRAGMA user_version")
             .fetch_one(&mut *tx)
@@ -164,6 +164,13 @@ impl Storage {
             sqlx::query("CREATE TABLE message_recipient_state (message_id INTEGER NOT NULL, participant TEXT NOT NULL, state INTEGER NOT NULL CHECK(state IN (1,2)), PRIMARY KEY(message_id, participant), FOREIGN KEY(message_id, participant) REFERENCES message_recipients(message_id, participant))")
                 .execute(&mut *tx).await?;
             sqlx::query("PRAGMA user_version = 6")
+                .execute(&mut *tx)
+                .await?;
+        }
+        if version < 7 {
+            sqlx::query("CREATE TABLE message_handlings (id INTEGER PRIMARY KEY, identity TEXT NOT NULL UNIQUE, message_id INTEGER NOT NULL, participant TEXT NOT NULL, reply_id INTEGER UNIQUE REFERENCES messages(id), UNIQUE(message_id,participant), FOREIGN KEY(message_id,participant) REFERENCES message_recipients(message_id,participant))")
+                .execute(&mut *tx).await?;
+            sqlx::query("PRAGMA user_version = 7")
                 .execute(&mut *tx)
                 .await?;
         }
@@ -283,6 +290,12 @@ impl Storage {
                 participant,
                 state,
             } => self.set_message_state(id, participant, state).await,
+            Operation::HandleMessage {
+                identity,
+                id,
+                participant,
+                reply,
+            } => self.handle_message(identity, id, participant, reply).await,
             Operation::MessageState { id, participant } => {
                 self.message_state(id, participant).await
             }
@@ -1080,8 +1093,8 @@ impl Storage {
             let answer = answer.map(|value| serde_json::from_str::<Value>(&value)).transpose()?;
             Ok(json!({"id":id, "request":serde_json::from_str::<Value>(&payload)?, "answer":answer}))
         }).collect::<Result<Vec<_>>>()?;
-        let messages: Vec<(i64, String, Option<i64>)> = sqlx::query_as("SELECT m.id, m.payload, r.request_id FROM messages m LEFT JOIN message_responses r ON r.response_id = m.id WHERE (m.id = ? AND ? = 'message') OR (r.request_id = ? AND ? = 'message') OR (m.id = (SELECT request_id FROM message_responses WHERE response_id = ?) AND ? = 'message') OR (? IS NOT NULL AND json_extract(m.payload, '$.activity') = ?) ORDER BY m.id")
-            .bind(id).bind(root_kind).bind(id).bind(root_kind).bind(id).bind(root_kind).bind(activity).bind(activity).fetch_all(&mut *tx).await?;
+        let messages: Vec<(i64, String, Option<i64>)> = sqlx::query_as("SELECT m.id, m.payload, COALESCE(r.request_id,h.message_id) FROM messages m LEFT JOIN message_responses r ON r.response_id = m.id LEFT JOIN message_handlings h ON h.reply_id=m.id WHERE (m.id = ? AND ? = 'message') OR (COALESCE(r.request_id,h.message_id) = ? AND ? = 'message') OR (m.id = COALESCE((SELECT request_id FROM message_responses WHERE response_id = ?),(SELECT message_id FROM message_handlings WHERE reply_id = ?)) AND ? = 'message') OR (? IS NOT NULL AND json_extract(m.payload, '$.activity') = ?) ORDER BY m.id")
+            .bind(id).bind(root_kind).bind(id).bind(root_kind).bind(id).bind(id).bind(root_kind).bind(activity).bind(activity).fetch_all(&mut *tx).await?;
         let messages = messages.into_iter().map(|(id, payload, reply_to)| -> Result<Value> {
             Ok(json!({"id":id, "message":serde_json::from_str::<Value>(&payload)?, "reply_to":reply_to}))
         }).collect::<Result<Vec<_>>>()?;
@@ -1148,8 +1161,8 @@ impl Storage {
                     }
                 }
                 HistorySection::Messages => {
-                    let mut rows = sqlx::query_as::<_, (i64, String, Option<i64>)>("SELECT m.id, m.payload, r.request_id FROM messages m LEFT JOIN message_responses r ON r.response_id = m.id WHERE (m.id = ? AND ? = 'message') OR (r.request_id = ? AND ? = 'message') OR (m.id = (SELECT request_id FROM message_responses WHERE response_id = ?) AND ? = 'message') OR (? IS NOT NULL AND json_extract(m.payload, '$.activity') = ?) ORDER BY CASE WHEN ? AND ? = 'message' AND m.id = ? THEN 0 ELSE 1 END, m.id LIMIT -1 OFFSET ?")
-                        .bind(id).bind(root_kind).bind(id).bind(root_kind).bind(id).bind(root_kind).bind(activity).bind(activity).bind(root_first).bind(root_kind).bind(id).bind(sql_offset).fetch(&mut *tx);
+                    let mut rows = sqlx::query_as::<_, (i64, String, Option<i64>)>("SELECT m.id, m.payload, COALESCE(r.request_id,h.message_id) FROM messages m LEFT JOIN message_responses r ON r.response_id = m.id LEFT JOIN message_handlings h ON h.reply_id=m.id WHERE (m.id = ? AND ? = 'message') OR (COALESCE(r.request_id,h.message_id) = ? AND ? = 'message') OR (m.id = COALESCE((SELECT request_id FROM message_responses WHERE response_id = ?),(SELECT message_id FROM message_handlings WHERE reply_id = ?)) AND ? = 'message') OR (? IS NOT NULL AND json_extract(m.payload, '$.activity') = ?) ORDER BY CASE WHEN ? AND ? = 'message' AND m.id = ? THEN 0 ELSE 1 END, m.id LIMIT -1 OFFSET ?")
+                        .bind(id).bind(root_kind).bind(id).bind(root_kind).bind(id).bind(id).bind(root_kind).bind(activity).bind(activity).bind(root_first).bind(root_kind).bind(id).bind(sql_offset).fetch(&mut *tx);
                     loop {
                         match rows.try_next().await? {
                             Some((id, payload, reply_to)) => {
@@ -1187,6 +1200,112 @@ impl Storage {
         object.insert("section".into(), json!(field));
         object.insert("id".into(), json!(id));
         Ok(result)
+    }
+
+    async fn handle_message(
+        &self,
+        identity: String,
+        id: i64,
+        participant: String,
+        reply: Option<String>,
+    ) -> Result<Value> {
+        if identity.trim().is_empty()
+            || identity.len() > 256
+            || id <= 0
+            || participant.is_empty()
+            || reply.as_ref().is_some_and(|text| text.trim().is_empty())
+        {
+            return Err(AppError::InvalidRequest);
+        }
+        let payload = serde_json::to_string(
+            &json!({"identity":identity,"id":id,"participant":participant,"reply":reply}),
+        )?;
+        let mut tx = self.pool.begin().await?;
+        let inserted = sqlx::query("INSERT INTO submission_keys(identity,kind,payload) VALUES (?, 'message_handling', ?) ON CONFLICT(identity) DO NOTHING")
+            .bind(&identity).bind(&payload).execute(&mut *tx).await?.rows_affected() == 1;
+        if !inserted {
+            let handling_id =
+                Self::retry_id(&mut tx, &identity, "message_handling", &payload).await?;
+            let reply_id: Option<i64> =
+                sqlx::query_scalar("SELECT reply_id FROM message_handlings WHERE id=?")
+                    .bind(handling_id)
+                    .fetch_one(&mut *tx)
+                    .await?;
+            tx.commit().await?;
+            return Ok(
+                json!({"id":id,"participant":participant,"state":"handled","reply_id":reply_id}),
+            );
+        }
+        let original: Option<String> = sqlx::query_scalar("SELECT m.payload FROM messages m JOIN message_recipients r ON r.message_id=m.id WHERE m.id=? AND r.participant=?")
+            .bind(id).bind(&participant).fetch_optional(&mut *tx).await?;
+        let original: Message = serde_json::from_str(&original.ok_or(AppError::RequestNotFound)?)?;
+        let already: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM message_handlings WHERE message_id=? AND participant=?)",
+        )
+        .bind(id)
+        .bind(&participant)
+        .fetch_one(&mut *tx)
+        .await?;
+        if already {
+            return Err(AppError::AlreadyAnswered);
+        }
+        let reply_id = if let Some(body) = reply {
+            if original.expects_reply {
+                let responded: bool = sqlx::query_scalar(
+                    "SELECT EXISTS(SELECT 1 FROM message_responses WHERE request_id=?)",
+                )
+                .bind(id)
+                .fetch_one(&mut *tx)
+                .await?;
+                if responded {
+                    return Err(AppError::AlreadyAnswered);
+                }
+            }
+            let message = Message {
+                identity: identity.clone(),
+                channel: original.channel,
+                sender: participant.clone(),
+                target: Target::Participant {
+                    name: original.sender.clone(),
+                },
+                body,
+                expects_reply: false,
+                context: original.context,
+                activity: original.activity,
+            };
+            let reply_id = sqlx::query("INSERT INTO messages(identity,payload) VALUES (?,?)")
+                .bind(&identity)
+                .bind(serde_json::to_string(&message)?)
+                .execute(&mut *tx)
+                .await?
+                .last_insert_rowid();
+            sqlx::query("INSERT INTO message_recipients(message_id,participant) VALUES (?,?)")
+                .bind(reply_id)
+                .bind(&original.sender)
+                .execute(&mut *tx)
+                .await?;
+            if original.expects_reply {
+                sqlx::query("INSERT INTO message_responses(request_id,response_id) VALUES (?,?)")
+                    .bind(id)
+                    .bind(reply_id)
+                    .execute(&mut *tx)
+                    .await?;
+            }
+            Some(reply_id)
+        } else {
+            None
+        };
+        let handling_id = sqlx::query("INSERT INTO message_handlings(identity,message_id,participant,reply_id) VALUES (?,?,?,?)")
+            .bind(&identity).bind(id).bind(&participant).bind(reply_id).execute(&mut *tx).await?.last_insert_rowid();
+        sqlx::query("INSERT INTO message_recipient_state(message_id,participant,state) VALUES (?,?,2) ON CONFLICT(message_id,participant) DO UPDATE SET state=2")
+            .bind(id).bind(&participant).execute(&mut *tx).await?;
+        sqlx::query("UPDATE submission_keys SET record_id=? WHERE identity=?")
+            .bind(handling_id)
+            .bind(&identity)
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        Ok(json!({"id":id,"participant":participant,"state":"handled","reply_id":reply_id}))
     }
 
     async fn set_message_state(
@@ -1798,7 +1917,7 @@ mod tests {
         )
         .fetch_one(&second.pool)
         .await?;
-        assert_eq!(version, 6);
+        assert_eq!(version, 7);
         assert_eq!(keys, 1);
         assert_eq!(positions, 1);
         first.pool.close().await;

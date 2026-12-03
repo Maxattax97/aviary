@@ -199,6 +199,13 @@ pub enum Operation {
         participant: String,
         state: String,
     },
+    HandleMessage {
+        identity: String,
+        id: i64,
+        participant: String,
+        #[serde(default)]
+        reply: Option<String>,
+    },
     MessageState {
         id: i64,
         participant: String,

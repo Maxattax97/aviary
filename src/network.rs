@@ -330,6 +330,7 @@ pub async fn serve(database_path: &str, address: &str, ready: bool) -> Result<()
                 | Operation::CreateChannel { .. }
                 | Operation::SendMessage { .. }
                 | Operation::SetMessageState { .. }
+                | Operation::HandleMessage { .. }
                 | Operation::SubmitWork { .. }
                 | Operation::ClaimWork { .. }
                 | Operation::ReleaseWork { .. }

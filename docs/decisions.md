@@ -471,9 +471,13 @@ Aviary integrations use a harness-neutral contract and portable guidance. US-089
 
 ## Open baseline decisions
 
+### Atomic message handling (2026-12-02)
+
+`handle_message` records one handling action per original-message recipient and, optionally, a reply to the original sender in the same transaction as the handled state and global retry key. An identical retry returns its original receipt; changed identity reuse or a second handling action for the same recipient is rejected. Group recipients can each reply independently. A direct request expecting a response also records the existing response link, preserving `get_message_response` and rejecting a second response. A group or non-request reply is linked through its handling record and appears in message-root history. Existing standalone state and reply operations remain available and do not implicitly perform each other's effects. The service cannot roll back external side effects performed by the agent, and participant labels do not authenticate.
+
 ### Recipient message state (2026-12-02)
 
-An addressed recipient begins with implicit `unread` state. `set_message_state` monotonically advances that recipient to `read` or `handled`; direct unread-to-handled is permitted, repeats are idempotent, and an old read retry cannot undo handled. Each update commits before acknowledgement and cannot modify another recipient's state. `message_state` retrieves the effective state, and `pending_inbox_page` provides non-destructive unhandled discovery for a replacement session. Offset pages are separate snapshots and must be restarted when they change. Legacy inbox operations and retained messages are unchanged, and upgraded existing recipient records begin unread. Labels are routing data, not authentication. The optional linked-reply and handled transition are not yet atomic and remain P-11.2.
+An addressed recipient begins with implicit `unread` state. `set_message_state` monotonically advances that recipient to `read` or `handled`; direct unread-to-handled is permitted, repeats are idempotent, and an old read retry cannot undo handled. Each update commits before acknowledgement and cannot modify another recipient's state. `message_state` retrieves the effective state, and `pending_inbox_page` provides non-destructive unhandled discovery for a replacement session. Offset pages are separate snapshots and must be restarted when they change. Legacy inbox operations and retained messages are unchanged, and upgraded existing recipient records begin unread. Labels are routing data, not authentication. Atomic handling with an optional reply is specified separately above.
 
 ### Project freshness prototype (2026-12-02)
 

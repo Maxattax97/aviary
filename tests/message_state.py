@@ -42,6 +42,7 @@ def main():
         message = service.call({"op": "send_message", "message": {"identity": "legacy-state", "channel": "team", "sender": "sender", "target": {"kind": "participant", "name": "a"}, "body": "old"}})["id"]
         stop(service)
         with sqlite3.connect(Path(service.directory.name) / "state.sqlite") as db:
+            db.execute("DROP TABLE message_handlings")
             db.execute("DROP TABLE message_recipient_state")
             db.execute("PRAGMA user_version = 5")
         restart(service)

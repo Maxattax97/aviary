@@ -708,6 +708,10 @@ On Linux, `cargo test --locked` passed (24 unit tests and 25 integration tests).
 
 `tests/message_state.py` passed with a local service: a group message began unread independently for two recipients; one advanced through read and handled across service restarts without changing the other. Repeated transitions, an old read retry after handled, a concurrent read/handled race, a non-recipient rejection, pending discovery and a version-5 upgrade retaining an old unread message were exercised. `tests/agent_status.py`, `tests/wait_inbox.py`, `tests/terminal_pty.py` and `tests/skill_smoke.py` passed. The first `cargo test --locked` run failed in the concurrent legacy opener test with SQLite `database is locked`; `cargo test --locked -- --test-threads=1` then passed 29 unit and 26 integration tests. This is local process-restart evidence, not remote, OS-crash or representative agent validation. Atomic handling with an optional reply remains P-11.2.
 
+## Atomic message handling (2026-12-02)
+
+`cargo test --locked -- --test-threads=1` passed 29 unit and 26 integration tests. `tests/handle_message.py` passed against an isolated local service. It exercised handling without a reply; independent group-recipient replies; a direct reply retrievable through the existing response operation; message-root and reverse history; an unreceived committed acknowledgment followed by an identical retry; conflicting and competing handling actions; and service restart. A forced SQLite trigger failure after reply creation left neither the reply nor handled state committed, and the same action succeeded after removing the trigger. A version-6 fixture retained existing read state through the schema-7 upgrade. `tests/message_state.py`, `tests/agent_status.py`, `tests/history_terminal.py`, `tests/terminal_pty.py` and `tests/skill_smoke.py` passed. This is local process and fault-injection evidence, not remote, OS-crash or representative agent acceptance.
+
 ## Verification index for the consolidated story requirements
 
 The linked requirements specify the test fixtures and observable pass conditions. Use a disposable store and distinct participant labels for integration tests. Record the commit, platform, configuration, observed result and artifacts for each execution. Force interrupted writes or acknowledgments only in test fixtures. Process-kill evidence and loopback exercises leave OS-crash and trusted multi-machine acceptance open.
@@ -719,7 +723,7 @@ The linked requirements specify the test fixtures and observable pass conditions
 | T-097 | [SYS-088](requirements.md#requirements-derived-from-the-consolidated-stories) | Restart and race test | Local process restart and controlled boundary; remote and broader failures open |
 | T-098 | [SYS-089](requirements.md#requirements-derived-from-the-consolidated-stories) | Documentation demonstration | Portable example exercised locally; broader acceptance open |
 | T-099 | [SYS-090](requirements.md#requirements-derived-from-the-consolidated-stories) | Service integration | Local independent state, retry, concurrency and restart; broader acceptance open |
-| T-100 | [SYS-091](requirements.md#requirements-derived-from-the-consolidated-stories) | End-to-end test | Planned |
+| T-100 | [SYS-091](requirements.md#requirements-derived-from-the-consolidated-stories) | End-to-end test | Local handling, reply, rollback and retry; broader acceptance open |
 | T-101 | [SYS-092](requirements.md#requirements-derived-from-the-consolidated-stories) | Terminal integration | Planned |
 | T-102 | [SYS-093](requirements.md#requirements-derived-from-the-consolidated-stories) | Concurrency test | Planned |
 | T-103 | [SYS-094](requirements.md#requirements-derived-from-the-consolidated-stories) | Recovery test | Planned |
