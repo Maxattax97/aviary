@@ -2211,12 +2211,12 @@ impl View {
             if composer.reply_to.is_none() {
                 let body = &mut composer.fields[3];
                 let at = body
-                    .char_indices()
+                    .grapheme_indices(true)
                     .nth(composer.cursor)
                     .map(|(i, _)| i)
                     .unwrap_or(body.len());
                 body.insert_str(at, text);
-                composer.cursor += text.chars().count();
+                composer.cursor = body[..at + text.len()].graphemes(true).count();
                 return Action::Redraw;
             }
             if composer.stage < composer.review_stage() {
@@ -2374,14 +2374,14 @@ impl View {
                     KeyCode::Left => composer.cursor = composer.cursor.saturating_sub(1),
                     KeyCode::Right => {
                         composer.cursor =
-                            (composer.cursor + 1).min(composer.fields[3].chars().count())
+                            (composer.cursor + 1).min(composer.fields[3].graphemes(true).count())
                     }
                     KeyCode::Home | KeyCode::Char('a')
                         if key.code == KeyCode::Home
                             || key.modifiers.contains(KeyModifiers::CONTROL) =>
                     {
                         composer.cursor = line_boundary(
-                            composer.fields[3].chars().map(|c| c == '\n'),
+                            composer.fields[3].graphemes(true).map(|g| g == "\n"),
                             composer.cursor,
                             false,
                         );
@@ -2391,24 +2391,38 @@ impl View {
                             || key.modifiers.contains(KeyModifiers::CONTROL) =>
                     {
                         composer.cursor = line_boundary(
-                            composer.fields[3].chars().map(|c| c == '\n'),
+                            composer.fields[3].graphemes(true).map(|g| g == "\n"),
                             composer.cursor,
                             true,
                         );
                     }
                     KeyCode::Backspace if composer.error.is_none() && composer.cursor > 0 => {
                         let start = composer.fields[3]
-                            .char_indices()
+                            .grapheme_indices(true)
                             .nth(composer.cursor - 1)
                             .map(|(i, _)| i)
                             .unwrap_or(0);
                         let end = composer.fields[3]
-                            .char_indices()
+                            .grapheme_indices(true)
                             .nth(composer.cursor)
                             .map(|(i, _)| i)
                             .unwrap_or(composer.fields[3].len());
                         composer.fields[3].replace_range(start..end, "");
                         composer.cursor -= 1;
+                    }
+                    KeyCode::Delete if composer.error.is_none() => {
+                        let body = &mut composer.fields[3];
+                        if composer.cursor < body.graphemes(true).count() {
+                            let start = body
+                                .grapheme_indices(true)
+                                .nth(composer.cursor)
+                                .map_or(body.len(), |(i, _)| i);
+                            let end = body
+                                .grapheme_indices(true)
+                                .nth(composer.cursor + 1)
+                                .map_or(body.len(), |(i, _)| i);
+                            body.replace_range(start..end, "");
+                        }
                     }
                     KeyCode::Char(c)
                         if composer.error.is_none()
@@ -2418,12 +2432,14 @@ impl View {
                                 .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) =>
                     {
                         let at = composer.fields[3]
-                            .char_indices()
+                            .grapheme_indices(true)
                             .nth(composer.cursor)
                             .map(|(i, _)| i)
                             .unwrap_or(composer.fields[3].len());
                         composer.fields[3].insert(at, c);
-                        composer.cursor += 1;
+                        composer.cursor = composer.fields[3][..at + c.len_utf8()]
+                            .graphemes(true)
+                            .count();
                     }
                     _ => {}
                 }
@@ -4357,7 +4373,14 @@ Ctrl-G opens help anywhere; Ctrl-C quits";
             let (width, _) = terminal::size().unwrap_or((80, 24));
             let capacity = usize::from(width.saturating_sub(4)).max(1) / 2;
             let start = composer.cursor.saturating_sub(capacity.saturating_sub(1));
-            let visible: String = body.chars().skip(start).take(capacity).collect();
+            let visible: String = body.graphemes(true).skip(start).take(capacity).collect();
+            let before_cursor: String = body
+                .graphemes(true)
+                .skip(start)
+                .take(composer.cursor.saturating_sub(start))
+                .collect();
+            let cursor_column = UnicodeWidthStr::width(safe_draft(&before_cursor).as_str())
+                + usize::from(start > 0);
             let (title, destination, target) = if composer.shared_work {
                 (
                     "Compose shared work",
@@ -4390,8 +4413,8 @@ Ctrl-G opens help anywhere; Ctrl-C quits";
             };
             println!("{title}\r\n{destination}\r\n{target}\r\n{}{}{}\r\n{}^\r\nEnter sends; Ctrl-N newline; ←/→ moves; Esc discards.",
                 if start > 0 { "…" } else { "" }, safe_draft(&visible),
-                if start + capacity < body.chars().count() { "…" } else { "" },
-                " ".repeat(composer.cursor.saturating_sub(start) + usize::from(start > 0)));
+                if start + capacity < body.graphemes(true).count() { "…" } else { "" },
+                " ".repeat(cursor_column));
             if view.busy {
                 println!("Sending — outcome unconfirmed.");
             }
@@ -6047,6 +6070,27 @@ mod tests {
                 .as_ref()
                 .map(|composer| composer.fields[1].as_str()),
             Some("all")
+        );
+    }
+
+    #[test]
+    fn instruction_editor_moves_and_deletes_graphemes() {
+        let mut view = View::new();
+        view.composer = Some(Composer::instruction().expect("test identity"));
+        view.paste("Ae\u{301}👩‍💻鳥Z");
+        view.key(key(KeyCode::Left));
+        view.key(key(KeyCode::Left));
+        view.key(key(KeyCode::Backspace));
+        assert_eq!(
+            view.composer.as_ref().expect("composer").fields[3],
+            "Ae\u{301}鳥Z"
+        );
+        view.key(key(KeyCode::Left));
+        view.key(key(KeyCode::Delete));
+        assert_eq!(view.composer.as_ref().expect("composer").fields[3], "A鳥Z");
+        view.paste("e\u{301}");
+        assert!(
+            matches!(view.key(key(KeyCode::Enter)), Action::SendInstruction(message) if message.body == "Ae\u{301}鳥Z")
         );
     }
 

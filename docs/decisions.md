@@ -556,3 +556,7 @@ Decision question, explanation, context, recommendation rationale and suggested-
 ## Literal content styling (2026-12-03)
 
 The main detail renderer styles selected answers by their recorded range, not by a leading `>` in displayed text. Generic mixed-content pages use plain text instead of inferring styles from words or prefixes, because their lines can come from untrusted request content. Structural labels and non-color selection markers remain visible. This fixes a locally reproduced style misclassification; it does not establish the cause of the separately reported original terminal issue.
+
+## Instruction draft Unicode editing (2026-12-03)
+
+The instruction, shared-work and follow-up editor tracks its insertion point in grapheme clusters, matching the custom-answer editor. Left/right, Backspace and Delete operate on whole clusters; insertion and bracketed paste retain their exact text. The caret uses terminal-cell width rather than scalar count for its horizontal position. This does not establish block-cursor support or full Unicode behavior on every terminal.
