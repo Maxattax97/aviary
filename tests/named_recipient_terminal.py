@@ -8,7 +8,12 @@ from support import BINARY, Service, Terminal
 
 def main():
     with Service() as service:
-        service.call({"op": "create_channel", "channel": {"name": "all", "members": ["operator", "a", "b"]}})
+        setup = {"op": "create_channel", "channel": {"name": "all", "members": ["operator", "a", "b"]}}
+        created = service.call(setup)
+        assert service.call(setup) == created
+        conflict = service.run({"op": "create_channel", "channel": {"name": "all", "members": ["operator", "a", "c"]}})
+        assert conflict.returncode != 0
+        assert service.call(setup) == created
         with Terminal(service) as terminal:
             terminal.expect("No decisions")
             terminal.send("m")
@@ -64,6 +69,7 @@ def main():
         b = service.call({"op": "inbox", "participant": "b"})["messages"]
         assert [item["message"]["body"] for item in a] == ["group message", "direct message"]
         assert [item["message"]["body"] for item in b] == ["group message"]
+        assert service.call({"op": "inbox", "participant": "c"})["messages"] == []
         assert a[1]["message"]["target"] == {"kind": "participant", "name": "a"}
     print("Default group, selected recipient and invalid recipient routing passed")
 

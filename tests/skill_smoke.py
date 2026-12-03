@@ -22,8 +22,8 @@ def main() -> None:
 
 def run_examples(directory: str, skill: str) -> None:
     blocks = re.findall(r"```sh\n(.*?)\n```", skill, re.DOTALL)
-    if len(blocks) != 4:
-        raise AssertionError(f"Expected four executable examples, found {len(blocks)}")
+    if len(blocks) != 5:
+        raise AssertionError(f"Expected five executable examples, found {len(blocks)}")
 
     with Service() as service:
         service.call(
@@ -65,7 +65,11 @@ def run_examples(directory: str, skill: str) -> None:
         notice = run_example(1, "skill-notice")
         assert len(notice) == 1 and isinstance(notice[0]["id"], int)
 
-        message = run_example(2, "skill-message")
+        setup = run_example(2, "unused")
+        assert setup[0]["channel"]["members"] == ["agent-a", "agent-b", "operator"]
+        assert run_example(2, "unused") == setup
+
+        message = run_example(3, "skill-message")
         assert message[0]["id"] == message[1]["messages"][0]["id"]
         assert message[1]["messages"][0]["message"]["body"] == "Please review"
         failure = service.run({"op": "get", "id": 999999})

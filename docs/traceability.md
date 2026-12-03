@@ -89,7 +89,7 @@
 | SYS-081 | US-030 | V1 proposed | T-089 (test) | P-09.5 | Proposed; latency bound not selected |
 | SYS-082 | US-077 | V1 proposed | T-090 (test) | P-09.2 | Proposed; reported defect not reproduced |
 | SYS-083 | US-088 | V1 | T-091 | P-09.4 | Local protocol and TUI evidence. Full acceptance open |
-| SYS-084 | US-056, US-091 | V1 | T-093 | P-09.6 | Setup and membership design open |
+| SYS-084 | US-056, US-091 | V1 | T-093 | P-09.6 | Explicit provisioning, retry, conflict and default fan-out locally exercised; operator review open |
 | SYS-085 | US-092; SYS-019, SYS-020, SYS-022, SYS-064, SYS-065, SYS-067 | V1 proposed | T-094 (demonstration/test) | V1-32 | Proposed baseline; direct PTY and tmux 3.8 synthetic SGR evidence; physical terminal support and operator validation open |
 | SYS-086 | US-102 | V1 | T-095 | P-10.3 | Local terminal integration; broader acceptance open |
 | SYS-087 | US-103 | V1 | T-096 | P-10.1 | Local CLI and controlled idle-read evidence; broader acceptance open |

@@ -47,6 +47,14 @@ aviary call "$AVIARY_ADDR" "$notice"
 
 ## Send and retrieve a message
 
+The operator's default composer uses the `all` channel for group fan-out. On a new deployment, explicitly provision it with `operator` and the intended participant labels, for example:
+
+```sh
+aviary call "$AVIARY_ADDR" '{"op":"create_channel","channel":{"name":"all","members":["operator","agent-a","agent-b"]}}'
+```
+
+Use the actual deployment labels. Channel membership is immutable: repeating the same membership is safe, but a different membership under `all` fails and does not replace it. Aviary does not automatically create the channel or enroll participants. Group messages address all other members at acceptance; shared work is a separate queue. Labels route messages and do not authenticate participants.
+
 The channel must already include the sender and recipient. Set `AVIARY_KEY` to a fresh identity for this message, and set `AVIARY_CHANNEL` and `AVIARY_RECIPIENT`. Inbox reads do not remove messages.
 
 ```sh
