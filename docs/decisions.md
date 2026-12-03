@@ -521,6 +521,8 @@ The P-14.3 navigation uses `i` and `n` in any primary queue to switch to Inbox o
 
 The P-14.4 notice contract accepts an optional integer priority from 0 to 5, matching the decision importance range. Missing means unspecified, not zero. The value is part of the immutable retry payload and is displayed without changing notice order. Old payloads omit the field and retain the same serialized retry identity. Upgrade the service and terminal together before sending the new field: an older terminal rejects notice payloads with unknown fields.
 
+Schema 10 stores service wall-clock Unix seconds when a decision or notice is first committed; retries retain that time. Earlier records have unknown receipt times rather than invented migration times. The terminal displays Unix seconds and elapsed seconds, treating missing, future or unavailable clock values as unknown, and redraws while the queue is visible without changing ordering. Clock synchronization and representative review remain open. Upgrade the service before the client; older services cannot reopen schema 10.
+
 | Decision to close | Review owner and evidence needed | Gates |
 |---|---|---|
 | Message resume position, eligible decision and answer events, retention and duplicate handling | Engineering proposes a versioned recipient/cursor contract and demonstrates the start/reconnect race and the older-client path. | P-10, SYS-087–089 |

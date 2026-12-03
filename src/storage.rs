@@ -68,17 +68,35 @@ impl Storage {
             .journal_mode(SqliteJournalMode::Wal)
             .synchronous(SqliteSynchronous::Full)
             .busy_timeout(Duration::from_secs(5));
-        let pool = SqlitePoolOptions::new()
-            .max_connections(5)
-            .connect_with(options)
-            .await?;
+        // SQLite can reject the initial journal-mode pragma immediately when
+        // another opener is changing it, before busy_timeout can take effect.
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+        let pool = loop {
+            match SqlitePoolOptions::new()
+                .max_connections(5)
+                .connect_with(options.clone())
+                .await
+            {
+                Ok(pool) => break pool,
+                Err(error)
+                    if error
+                        .as_database_error()
+                        .and_then(|e| e.code())
+                        .is_some_and(|code| code == "5" || code == "6")
+                        && tokio::time::Instant::now() < deadline =>
+                {
+                    tokio::time::sleep(Duration::from_millis(25)).await;
+                }
+                Err(error) => return Err(error.into()),
+            }
+        };
         Self::migrate(&pool).await?;
         let storage = Self { pool };
         Ok(storage)
     }
 
     async fn migrate(pool: &SqlitePool) -> Result<()> {
-        const CURRENT_SCHEMA_VERSION: i64 = 9;
+        const CURRENT_SCHEMA_VERSION: i64 = 10;
         let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
         let version: i64 = sqlx::query_scalar("PRAGMA user_version")
             .fetch_one(&mut *tx)
@@ -196,6 +214,18 @@ impl Storage {
             sqlx::query("CREATE TABLE work_claims (work_id INTEGER NOT NULL REFERENCES shared_work(id), generation INTEGER NOT NULL, participant TEXT NOT NULL, state TEXT NOT NULL CHECK(state IN ('active','completed','released','recovered')), result TEXT, PRIMARY KEY(work_id,generation))").execute(&mut *tx).await?;
             sqlx::query("CREATE UNIQUE INDEX work_claims_live_participant ON work_claims(work_id,participant) WHERE state IN ('active','completed')").execute(&mut *tx).await?;
             sqlx::query("PRAGMA user_version = 9")
+                .execute(&mut *tx)
+                .await?;
+        }
+        if version < 10 {
+            // Existing records have no reliable receipt time; do not invent one.
+            sqlx::query("ALTER TABLE requests ADD COLUMN received_at INTEGER")
+                .execute(&mut *tx)
+                .await?;
+            sqlx::query("ALTER TABLE completion_notices ADD COLUMN received_at INTEGER")
+                .execute(&mut *tx)
+                .await?;
+            sqlx::query("PRAGMA user_version = 10")
                 .execute(&mut *tx)
                 .await?;
         }
@@ -629,11 +659,13 @@ impl Storage {
         let inserted = sqlx::query("INSERT INTO submission_keys (identity, kind, payload) VALUES (?, 'decision', ?) ON CONFLICT(identity) DO NOTHING")
             .bind(&request.identity).bind(&payload).execute(&mut *tx).await?.rows_affected() == 1;
         let id = if inserted {
-            let result = sqlx::query("INSERT INTO requests (identity, payload) VALUES (?, ?)")
-                .bind(&request.identity)
-                .bind(&payload)
-                .execute(&mut *tx)
-                .await?;
+            let result = sqlx::query(
+                "INSERT INTO requests (identity, payload, received_at) VALUES (?, ?, unixepoch())",
+            )
+            .bind(&request.identity)
+            .bind(&payload)
+            .execute(&mut *tx)
+            .await?;
             let id = result.last_insert_rowid();
             Self::enqueue_decision(&mut tx, id).await?;
             sqlx::query("UPDATE submission_keys SET record_id = ? WHERE identity = ?")
@@ -682,7 +714,7 @@ impl Storage {
             .bind(&notice.identity).bind(&payload).execute(&mut *tx).await?.rows_affected() == 1;
         let id = if inserted {
             let id =
-                sqlx::query("INSERT INTO completion_notices (identity, payload) VALUES (?, ?)")
+                sqlx::query("INSERT INTO completion_notices (identity, payload, received_at) VALUES (?, ?, unixepoch())")
                     .bind(&notice.identity)
                     .bind(&payload)
                     .execute(&mut *tx)
@@ -702,9 +734,9 @@ impl Storage {
     }
 
     async fn list_notices(&self, include_dismissed: bool) -> Result<Value> {
-        let rows: Vec<(i64, String, bool)> = sqlx::query_as("SELECT id, payload, dismissed FROM completion_notices WHERE ? OR dismissed = 0 ORDER BY id")
+        let rows: Vec<(i64, String, bool, Option<i64>)> = sqlx::query_as("SELECT id, payload, dismissed, received_at FROM completion_notices WHERE ? OR dismissed = 0 ORDER BY id")
             .bind(include_dismissed).fetch_all(&self.pool).await?;
-        let notices = rows.into_iter().map(|(id, payload, dismissed)| -> Result<Value> { Ok(json!({"id":id, "notice":serde_json::from_str::<CompletionNotice>(&payload)?, "dismissed":dismissed})) }).collect::<Result<Vec<_>>>()?;
+        let notices = rows.into_iter().map(|(id, payload, dismissed, received_at)| -> Result<Value> { Ok(json!({"id":id, "notice":serde_json::from_str::<CompletionNotice>(&payload)?, "dismissed":dismissed, "received_at":received_at})) }).collect::<Result<Vec<_>>>()?;
         Ok(json!({"notices":notices}))
     }
 
@@ -1699,10 +1731,10 @@ impl Storage {
         let Ok(sql_offset) = i64::try_from(offset) else {
             return Ok(page.finish("notices", false));
         };
-        let mut rows = sqlx::query_as::<_, (i64, String, bool)>("SELECT id, payload, dismissed FROM completion_notices WHERE ? OR dismissed = 0 ORDER BY id LIMIT -1 OFFSET ?")
+        let mut rows = sqlx::query_as::<_, (i64, String, bool, Option<i64>)>("SELECT id, payload, dismissed, received_at FROM completion_notices WHERE ? OR dismissed = 0 ORDER BY id LIMIT -1 OFFSET ?")
             .bind(include_dismissed).bind(sql_offset).fetch(&self.pool);
-        while let Some((id, payload, dismissed)) = rows.try_next().await? {
-            let item = json!({"id":id, "notice":serde_json::from_str::<CompletionNotice>(&payload)?, "dismissed":dismissed});
+        while let Some((id, payload, dismissed, received_at)) = rows.try_next().await? {
+            let item = json!({"id":id, "notice":serde_json::from_str::<CompletionNotice>(&payload)?, "dismissed":dismissed, "received_at":received_at});
             if !page.push(item)? {
                 return Ok(page.finish("notices", true));
             }
@@ -1727,10 +1759,17 @@ impl Storage {
         };
         let mut more = false;
         if let Ok(sql_offset) = i64::try_from(offset) {
-            let mut rows = sqlx::query_as::<_, (i64, String, Option<i64>, bool, Option<String>, Option<i64>)>("SELECT r.id, r.payload, a.importance, COALESCE(a.deferred, 0), dp.project_id, p.priority FROM requests r LEFT JOIN request_attention a ON a.request_id = r.id LEFT JOIN decision_projects dp ON dp.request_id=r.id LEFT JOIN projects p ON p.id=dp.project_id WHERE r.answer IS NULL AND COALESCE(a.deferred, 0) = ? ORDER BY COALESCE(a.importance, p.priority, json_extract(r.payload, '$.importance'), 0) DESC, r.id LIMIT -1 OFFSET ?")
+            let mut rows = sqlx::query_as::<_, (i64, String, Option<i64>, bool, Option<String>, Option<i64>, Option<i64>)>("SELECT r.id, r.payload, a.importance, COALESCE(a.deferred, 0), dp.project_id, p.priority, r.received_at FROM requests r LEFT JOIN request_attention a ON a.request_id = r.id LEFT JOIN decision_projects dp ON dp.request_id=r.id LEFT JOIN projects p ON p.id=dp.project_id WHERE r.answer IS NULL AND COALESCE(a.deferred, 0) = ? ORDER BY COALESCE(a.importance, p.priority, json_extract(r.payload, '$.importance'), 0) DESC, r.id LIMIT -1 OFFSET ?")
             .bind(deferred).bind(sql_offset).fetch(&mut *tx);
-            while let Some((id, payload, override_value, deferred, project_id, project_priority)) =
-                rows.try_next().await?
+            while let Some((
+                id,
+                payload,
+                override_value,
+                deferred,
+                project_id,
+                project_priority,
+                received_at,
+            )) = rows.try_next().await?
             {
                 let request: DecisionRequest = serde_json::from_str(&payload)?;
                 let importance = override_value
@@ -1739,6 +1778,7 @@ impl Storage {
                     .unwrap_or(request.importance);
                 let item = serde_json::to_value(PendingRequest {
                     id,
+                    received_at,
                     request,
                     importance,
                     deferred,
@@ -1777,12 +1817,21 @@ impl Storage {
     }
 
     async fn list(&self, deferred: bool) -> Result<Value> {
-        let rows: Vec<(i64, String, Option<i64>, bool, Option<String>, Option<i64>)> = sqlx::query_as("SELECT r.id, r.payload, a.importance, COALESCE(a.deferred, 0), dp.project_id, p.priority FROM requests r LEFT JOIN request_attention a ON a.request_id = r.id LEFT JOIN decision_projects dp ON dp.request_id=r.id LEFT JOIN projects p ON p.id=dp.project_id WHERE r.answer IS NULL AND COALESCE(a.deferred, 0) = ?")
+        let rows: Vec<(i64, String, Option<i64>, bool, Option<String>, Option<i64>, Option<i64>)> = sqlx::query_as("SELECT r.id, r.payload, a.importance, COALESCE(a.deferred, 0), dp.project_id, p.priority, r.received_at FROM requests r LEFT JOIN request_attention a ON a.request_id = r.id LEFT JOIN decision_projects dp ON dp.request_id=r.id LEFT JOIN projects p ON p.id=dp.project_id WHERE r.answer IS NULL AND COALESCE(a.deferred, 0) = ?")
             .bind(deferred).fetch_all(&self.pool).await?;
         let mut requests = rows
             .into_iter()
             .map(
-                |(id, payload, override_value, deferred, project_id, project_priority)| -> Result<PendingRequest> {
+                |(
+                    id,
+                    payload,
+                    override_value,
+                    deferred,
+                    project_id,
+                    project_priority,
+                    received_at,
+                )|
+                 -> Result<PendingRequest> {
                     let request: DecisionRequest = serde_json::from_str(&payload)?;
                     let importance = override_value
                         .map(|value| value as u8)
@@ -1790,6 +1839,7 @@ impl Storage {
                         .unwrap_or(request.importance);
                     Ok(PendingRequest {
                         id,
+                        received_at,
                         request,
                         importance,
                         deferred,
@@ -2018,6 +2068,151 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn receipt_times_survive_retries_and_restart(
+    ) -> std::result::Result<(), Box<dyn std::error::Error>> {
+        let directory =
+            std::env::temp_dir().join(format!("aviary-receipt-times-{}", std::process::id()));
+        std::fs::create_dir_all(&directory)?;
+        let path = directory.join("state.sqlite");
+        let database = path.to_str().ok_or("database path is not UTF-8")?;
+        let storage = Storage::open(database).await?;
+        let decision: DecisionRequest = serde_json::from_value(
+            json!({"identity":"receipt-decision","agent":"a","question":"Proceed?","options":[]}),
+        )?;
+        let notice: CompletionNotice = serde_json::from_value(
+            json!({"identity":"receipt-notice","agent":"a","work":"work","result":"done"}),
+        )?;
+        let decision_id = storage.submit(decision.clone()).await?["id"]
+            .as_i64()
+            .ok_or("missing id")?;
+        let notice_id = storage.submit_notice(notice.clone()).await?["id"]
+            .as_i64()
+            .ok_or("missing id")?;
+        let decision_time: Option<i64> =
+            sqlx::query_scalar("SELECT received_at FROM requests WHERE id=?")
+                .bind(decision_id)
+                .fetch_one(&storage.pool)
+                .await?;
+        let notice_time: Option<i64> =
+            sqlx::query_scalar("SELECT received_at FROM completion_notices WHERE id=?")
+                .bind(notice_id)
+                .fetch_one(&storage.pool)
+                .await?;
+        assert!(decision_time.is_some() && notice_time.is_some());
+        sqlx::query("UPDATE requests SET received_at=100 WHERE id=?")
+            .bind(decision_id)
+            .execute(&storage.pool)
+            .await?;
+        sqlx::query("UPDATE completion_notices SET received_at=101 WHERE id=?")
+            .bind(notice_id)
+            .execute(&storage.pool)
+            .await?;
+        assert_eq!(storage.submit(decision).await?["id"], decision_id);
+        assert_eq!(storage.submit_notice(notice).await?["id"], notice_id);
+        storage.pool.close().await;
+        let storage = Storage::open(database).await?;
+        assert_eq!(
+            storage.list_page(false, 0, false).await?["requests"][0]["received_at"],
+            100
+        );
+        assert_eq!(
+            storage.decision_queue(0).await?["requests"][0]["received_at"],
+            100
+        );
+        assert_eq!(
+            storage.notices_page(false, 0).await?["notices"][0]["received_at"],
+            101
+        );
+        storage.pool.close().await;
+        std::fs::remove_dir_all(directory)?;
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn receipt_migration_rolls_back_if_second_column_fails(
+    ) -> std::result::Result<(), Box<dyn std::error::Error>> {
+        let directory =
+            std::env::temp_dir().join(format!("aviary-v10-rollback-{}", std::process::id()));
+        std::fs::create_dir_all(&directory)?;
+        let path = directory.join("state.sqlite");
+        let database = path.to_str().ok_or("database path is not UTF-8")?;
+        let storage = Storage::open(database).await?;
+        let decision = serde_json::from_value(
+            json!({"identity":"rollback-d","agent":"a","question":"Retain?","options":[]}),
+        )?;
+        storage.submit(decision).await?;
+        // Leave the notice column in place so the second ALTER fails.
+        sqlx::query("ALTER TABLE requests DROP COLUMN received_at")
+            .execute(&storage.pool)
+            .await?;
+        sqlx::query("PRAGMA user_version = 9")
+            .execute(&storage.pool)
+            .await?;
+        storage.pool.close().await;
+        assert!(Storage::open(database).await.is_err());
+        let inspect = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect_with(SqliteConnectOptions::new().filename(database))
+            .await?;
+        let version: i64 = sqlx::query_scalar("PRAGMA user_version")
+            .fetch_one(&inspect)
+            .await?;
+        let column: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM pragma_table_info('requests') WHERE name='received_at'",
+        )
+        .fetch_one(&inspect)
+        .await?;
+        let retained: i64 =
+            sqlx::query_scalar("SELECT count(*) FROM requests WHERE identity='rollback-d'")
+                .fetch_one(&inspect)
+                .await?;
+        assert_eq!((version, column, retained), (9, 0, 1));
+        inspect.close().await;
+        std::fs::remove_dir_all(directory)?;
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn version_nine_upgrade_preserves_decisions_and_notices(
+    ) -> std::result::Result<(), Box<dyn std::error::Error>> {
+        let directory =
+            std::env::temp_dir().join(format!("aviary-v9-upgrade-{}", std::process::id()));
+        std::fs::create_dir_all(&directory)?;
+        let path = directory.join("state.sqlite");
+        let database = path.to_str().ok_or("database path is not UTF-8")?;
+        let storage = Storage::open(database).await?;
+        let decision = serde_json::from_value(
+            json!({"identity":"v9-d","agent":"a","question":"Old?","options":[]}),
+        )?;
+        let notice = serde_json::from_value(
+            json!({"identity":"v9-n","agent":"a","work":"Old work","result":"done"}),
+        )?;
+        storage.submit(decision).await?;
+        storage.submit_notice(notice).await?;
+        // Construct the immediately preceding schema, including its real data.
+        sqlx::query("ALTER TABLE requests DROP COLUMN received_at")
+            .execute(&storage.pool)
+            .await?;
+        sqlx::query("ALTER TABLE completion_notices DROP COLUMN received_at")
+            .execute(&storage.pool)
+            .await?;
+        sqlx::query("PRAGMA user_version = 9")
+            .execute(&storage.pool)
+            .await?;
+        storage.pool.close().await;
+        let upgraded = Storage::open(database).await?;
+        let decisions = upgraded.list_page(false, 0, false).await?;
+        let notices = upgraded.notices_page(false, 0).await?;
+        assert_eq!(decisions["requests"][0]["request"]["identity"], "v9-d");
+        assert!(decisions["requests"][0]["received_at"].is_null());
+        assert_eq!(notices["notices"][0]["notice"]["identity"], "v9-n");
+        assert!(notices["notices"][0]["received_at"].is_null());
+        upgraded.pool.close().await;
+        std::fs::remove_dir_all(directory)?;
+        Ok(())
+    }
+
+    #[tokio::test]
     async fn opens_existing_prototype_database(
     ) -> std::result::Result<(), Box<dyn std::error::Error>> {
         let directory = std::env::temp_dir().join(format!("aviary-legacy-{}", std::process::id()));
@@ -2098,7 +2293,7 @@ mod tests {
         )
         .fetch_one(&second.pool)
         .await?;
-        assert_eq!(version, 9);
+        assert_eq!(version, 10);
         assert_eq!(keys, 1);
         assert_eq!(positions, 1);
         first.pool.close().await;

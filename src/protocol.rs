@@ -301,6 +301,8 @@ pub struct SharedWork {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct PendingRequest {
     pub id: i64,
+    #[serde(default)]
+    pub received_at: Option<i64>,
     pub request: DecisionRequest,
     pub importance: u8,
     pub deferred: bool,
@@ -397,6 +399,8 @@ pub struct InboxPage {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct NoticeItem {
     pub id: i64,
+    #[serde(default)]
+    pub received_at: Option<i64>,
     pub notice: CompletionNotice,
     pub dismissed: bool,
 }

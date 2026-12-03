@@ -742,6 +742,10 @@ Local checks cover first-suggestion and custom preselection without automatic su
 
 Local service checks exercise priorities 0 and 5, omission, invalid input, retry conflicts, restart and independent dismissal. `tests/notice_priority_terminal.py` displays both explicit priorities and unspecified priority, then dismisses one notice while the others remain. `cargo test --locked -- --test-threads=1` passed 33 unit and 28 integration tests; `tests/terminal_pty.py`, `tests/tmux_smoke.py` and `tests/skill_smoke.py` also passed. This does not establish remote operation, OS-crash durability or representative operator acceptance.
 
+## Receipt timestamps and ages (2026-12-03)
+
+`cargo test --locked -- --test-threads=1` passed 36 unit and 28 integration tests. Additional targeted tests verified the active decision queue returns the retained timestamp and controlled clock labels. `tests/receipt_age_terminal.py` showed advancing ages without changing stored records or decision order. The affected agent-status, follow-up, handling, message-state and shared-claim upgrade workflows passed, as did `tests/terminal_pty.py` and `tests/tmux_smoke.py`. Schema-9 upgrade retains old records with unknown times; a forced second-column failure rolls the migration back. This does not establish synchronized clocks, OS-crash durability, remote operation or representative operator acceptance.
+
 The linked requirements specify the test fixtures and observable pass conditions. Use a disposable store and distinct participant labels for integration tests. Record the commit, platform, configuration, observed result and artifacts for each execution. Force interrupted writes or acknowledgments only in test fixtures. Process-kill evidence and loopback exercises leave OS-crash and trusted multi-machine acceptance open.
 
 | Test | Requirement | Method | Status |
@@ -760,7 +764,7 @@ The linked requirements specify the test fixtures and observable pass conditions
 | T-106 | [SYS-097](requirements.md#requirements-derived-from-the-consolidated-stories) | Service and terminal test | Local reports, unknown state, retry and restart; broader validation open |
 | T-107 | [SYS-098](requirements.md#requirements-derived-from-the-consolidated-stories) | Terminal demonstration | Local project-backed PTY prototype; broader work and operator acceptance open |
 | T-108 | [SYS-099](requirements.md#requirements-derived-from-the-consolidated-stories) | Controlled-clock test | Fixed-clock unit and local timed PTY for project work; operator review open |
-| T-109 | [SYS-100](requirements.md#requirements-derived-from-the-consolidated-stories) | Controlled-clock terminal test | Planned |
+| T-109 | [SYS-100](requirements.md#requirements-derived-from-the-consolidated-stories) | Controlled-clock terminal test | Local migration, retry, live advancing ages and queue ordering exercised; broader acceptance open |
 | T-110 | [SYS-101](requirements.md#requirements-derived-from-the-consolidated-stories) | Terminal integration | Planned |
 | T-111 | [SYS-102](requirements.md#requirements-derived-from-the-consolidated-stories) | Terminal demonstration | Local primary-view and text-entry PTY workflow passed; broader operator review open |
 | T-112 | [SYS-103](requirements.md#requirements-derived-from-the-consolidated-stories) | Service and terminal test | Service and live terminal priorities and dismissal locally exercised; broader acceptance open |

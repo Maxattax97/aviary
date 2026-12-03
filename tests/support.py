@@ -23,6 +23,12 @@ ROOT = Path(__file__).resolve().parent.parent
 BINARY = ROOT / "target" / "debug" / "aviary"
 
 
+def remove_post_v9_schema(db: Any) -> None:
+    """Prepare a schema-10 disposable database for a pre-schema-10 fixture."""
+    db.execute("ALTER TABLE requests DROP COLUMN received_at")
+    db.execute("ALTER TABLE completion_notices DROP COLUMN received_at")
+
+
 class Service:
     """Run an isolated local service and clean it up even when a check fails."""
 

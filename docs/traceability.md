@@ -105,7 +105,7 @@
 | SYS-097 | US-113 | V1 | T-106 | P-13.1 | Local status report and terminal evidence; broader validation open |
 | SYS-098 | US-118 | V1 | T-107 | P-13.2 | Project-backed local prototype; non-project work and broader operator acceptance open |
 | SYS-099 | US-118 | V1 | T-108 | P-13.3 | Project-backed controlled-clock and local PTY prototype; broader work and operator acceptance open |
-| SYS-100 | US-097 | V1 | T-109 | P-14.1 | Planned / not run |
+| SYS-100 | US-097 | V1 | T-109 | P-14.1 | Local migration, retry, live advancing ages and queue ordering exercised; broader acceptance open |
 | SYS-101 | US-062 | V1 | T-110 | P-14.2 | Service and live terminal count, failure and reconnect locally exercised; broader acceptance open |
 | SYS-102 | US-099 | V1 | T-111 | P-14.3 | Local primary-view and text-entry PTY workflow passed; broader operator review open |
 | SYS-103 | US-101 | V1 | T-112 | P-14.4 | Service and live terminal priorities and dismissal locally exercised; broader acceptance open |

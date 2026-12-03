@@ -4,7 +4,7 @@ import sqlite3
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from support import Service
+from support import Service, remove_post_v9_schema
 from terminal_reconnect import restart, stop
 
 
@@ -42,6 +42,7 @@ def main():
         message = service.call({"op": "send_message", "message": {"identity": "legacy-state", "channel": "team", "sender": "sender", "target": {"kind": "participant", "name": "a"}, "body": "old"}})["id"]
         stop(service)
         with sqlite3.connect(Path(service.directory.name) / "state.sqlite") as db:
+            remove_post_v9_schema(db)
             db.execute("DROP TABLE work_claims")
             db.execute("DROP TABLE work_item_policy")
             db.execute("DROP TABLE work_settings")

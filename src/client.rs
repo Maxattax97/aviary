@@ -16,7 +16,7 @@ use crossterm::{
 };
 use futures_util::StreamExt;
 use ratatui::{
-    backend::CrosstermBackend,
+    backend::{Backend, CrosstermBackend},
     buffer::Buffer,
     layout::{Constraint, Direction, Layout, Position, Rect},
     style::{Color, Modifier, Style},
@@ -402,6 +402,16 @@ fn current_unix_time() -> Option<i64> {
         .duration_since(std::time::UNIX_EPOCH)
         .ok()
         .and_then(|time| i64::try_from(time.as_secs()).ok())
+}
+
+fn receipt_labels(received_at: Option<i64>, now: Option<i64>) -> (String, String) {
+    let received = received_at.map_or_else(|| "unknown".into(), |time| format!("Unix {time}"));
+    let age = received_at
+        .zip(now)
+        .and_then(|(received, now)| now.checked_sub(received))
+        .filter(|age| *age >= 0)
+        .map_or_else(|| "unknown".into(), |age| format!("{age}s"));
+    (received, age)
 }
 
 fn project_detail_lines(project: &ProjectRecord, width: usize) -> Vec<String> {
@@ -965,8 +975,8 @@ where
     draw_with_selection_area(screen, selection, area, draw)
 }
 
-fn draw_with_selection_area<F>(
-    screen: &mut Screen,
+fn draw_with_selection_area<B: Backend, F>(
+    screen: &mut Terminal<B>,
     selection: Option<MouseSelection>,
     area: Rect,
     draw: F,
@@ -3006,7 +3016,7 @@ pub async fn terminal(address: &str, stale_after: u64) -> Result<()> {
     loop {
         let status_deadline = view.status_expires;
         tokio::select! {
-            _ = freshness_tick.tick(), if view.overview.as_ref().is_some_and(|overview| overview.project_mode) && !view.help => {
+            _ = freshness_tick.tick(), if !view.help && (view.overview.as_ref().is_some_and(|overview| overview.project_mode) || (view.overview.is_none() && view.history.is_none() && view.composer.is_none())) => {
                 display(&mut screen, &mut view)?;
             }
             _ = async { if let Some(deadline) = status_deadline { time::sleep_until(deadline.into()).await } else { std::future::pending().await } }, if status_deadline.is_some() => {
@@ -4323,6 +4333,14 @@ fn is_selected_option_line(start: usize, selected_range: Option<(usize, usize)>)
 // Queue contents remain bounded to the current backend page. Page transitions
 // still fetch asynchronously; the list never claims an exact total if more exist.
 fn display_queue(screen: &mut Screen, view: &mut View) -> Result<()> {
+    display_queue_at(screen, view, current_unix_time())
+}
+
+fn display_queue_at<B: Backend>(
+    screen: &mut Terminal<B>,
+    view: &mut View,
+    now: Option<i64>,
+) -> Result<()> {
     let mut selected_option_range = None;
     let (title, list_title, detail_title, rows, selected, more, loaded, detail) = if view.inbox_view
     {
@@ -4379,12 +4397,13 @@ fn display_queue(screen: &mut Screen, view: &mut View) -> Result<()> {
         let item = view.notices.get(view.notice_current);
         let detail = item
             .map(|item| {
+                let (received, age) = receipt_labels(item.received_at, now);
+                let priority = item.notice.priority.map_or_else(|| "unspecified".into(), |value| value.to_string());
                 format!(
-                    "From: {}\nWork: {}\nResult: {}\nPriority: {}\nActivity: {}\n\nd dismiss notice #{}",
+                    "From: {}\nWork: {}\nResult: {}\nPriority: {priority}\nActivity: {}\nReceived: {received}\nAge: {age}\n\nd dismiss notice #{}",
                     safe(&item.notice.agent),
                     safe(&item.notice.work),
                     safe(&item.notice.result),
-                    item.notice.priority.map_or_else(|| "unspecified".into(), |value| value.to_string()),
                     safe(item.notice.activity.as_deref().unwrap_or("(none supplied)")),
                     item.id
                 )
@@ -4405,14 +4424,21 @@ fn display_queue(screen: &mut Screen, view: &mut View) -> Result<()> {
         let rows = view
             .requests
             .iter()
-            .map(|item| safe(&item.request.question))
+            .map(|item| {
+                format!(
+                    "[{}] {}",
+                    receipt_labels(item.received_at, now).1,
+                    safe(&item.request.question)
+                )
+            })
             .collect::<Vec<_>>();
         let item = view.current();
         let detail = item
             .map(|item| {
                 let r = &item.request;
+                let (received, age) = receipt_labels(item.received_at, now);
                 let mut text = format!(
-                    "From: {}\nQuestion: {}\nImportance: {}\n",
+                    "From: {}\nQuestion: {}\nImportance: {}\nReceived: {received}\nAge: {age}\n",
                     safe(&r.agent),
                     safe(&r.question),
                     item.importance
@@ -4804,6 +4830,7 @@ mod tests {
     fn request(recommendation: Option<usize>, count: usize) -> PendingRequest {
         PendingRequest {
             id: 42,
+            received_at: None,
             importance: 0,
             deferred: false,
             project_id: None,
@@ -4867,6 +4894,18 @@ mod tests {
         }
         assert_eq!(view.custom, "inm");
         assert!(!view.inbox_view && !view.notice_view && view.composer.is_none());
+    }
+
+    #[test]
+    fn receipt_labels_advance_and_keep_unknown_times_explicit() {
+        assert_eq!(
+            receipt_labels(Some(100), Some(105)),
+            ("Unix 100".into(), "5s".into())
+        );
+        assert_eq!(receipt_labels(Some(100), Some(112)).1, "12s");
+        assert_eq!(receipt_labels(None, Some(112)).1, "unknown");
+        assert_eq!(receipt_labels(Some(113), Some(112)).1, "unknown");
+        assert_eq!(receipt_labels(Some(100), None).1, "unknown");
     }
 
     #[test]

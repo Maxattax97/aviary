@@ -3,7 +3,7 @@
 import sqlite3
 from pathlib import Path
 
-from support import Service, Terminal
+from support import Service, Terminal, remove_post_v9_schema
 from terminal_reconnect import restart, stop
 from zeromq_interop import Dealer
 
@@ -87,6 +87,7 @@ def main():
         source = service.call({"op": "submit", "request": {"identity": "old-decision", "agent": "a", "question": "Existing", "options": []}})["id"]
         stop(service)
         with sqlite3.connect(Path(service.directory.name) / "state.sqlite") as db:
+            remove_post_v9_schema(db)
             db.execute("DROP TABLE work_claims")
             db.execute("DROP TABLE work_item_policy")
             db.execute("DROP TABLE work_settings")
