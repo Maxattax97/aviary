@@ -337,6 +337,8 @@ async fn fetch_history(
 struct HistoryLookup {
     kind: Option<HistoryKind>,
     id: String,
+    cursor: usize,
+    selection_anchor: Option<usize>,
     invalid: bool,
 }
 
@@ -931,6 +933,8 @@ async fn fetch_overview(
 #[derive(Default)]
 struct SearchView {
     query: String,
+    cursor: usize,
+    selection_anchor: Option<usize>,
     editing: bool,
     loading: bool,
     after: Option<SearchCursor>,
@@ -2250,7 +2254,15 @@ impl View {
         }
         if let Some(lookup) = &mut self.history_lookup {
             if lookup.kind.is_some() {
-                lookup.id.extend(text.chars().filter(char::is_ascii_digit));
+                let digits: String = text.chars().filter(char::is_ascii_digit).collect();
+                if !digits.is_empty() {
+                    insert_draft(
+                        &mut lookup.id,
+                        &mut lookup.cursor,
+                        &mut lookup.selection_anchor,
+                        &digits,
+                    );
+                }
                 lookup.invalid = false;
                 return Action::Redraw;
             }
@@ -2258,10 +2270,7 @@ impl View {
         }
         if let Some(search) = &mut self.search {
             if search.editing && !search.loading {
-                let remaining = 256usize.saturating_sub(search.query.chars().count());
-                search
-                    .query
-                    .extend(text.chars().filter(|c| !c.is_control()).take(remaining));
+                insert_search(search, text);
                 return Action::Redraw;
             }
             return Action::None;
@@ -2470,14 +2479,6 @@ impl View {
                 KeyCode::Char('n') if lookup.kind.is_none() => {
                     lookup.kind = Some(HistoryKind::Notice)
                 }
-                KeyCode::Char(c @ '0'..='9') if lookup.kind.is_some() => {
-                    lookup.id.push(c);
-                    lookup.invalid = false;
-                }
-                KeyCode::Backspace if lookup.kind.is_some() => {
-                    lookup.id.pop();
-                    lookup.invalid = false;
-                }
                 KeyCode::Enter => {
                     if let (Some(kind), Ok(id)) = (lookup.kind, lookup.id.parse::<i64>()) {
                         if id > 0 {
@@ -2485,6 +2486,34 @@ impl View {
                         }
                     }
                     lookup.invalid = true;
+                }
+                KeyCode::Char('0'..='9')
+                | KeyCode::Left
+                | KeyCode::Right
+                | KeyCode::Home
+                | KeyCode::End
+                | KeyCode::Backspace
+                | KeyCode::Delete
+                    if lookup.kind.is_some() =>
+                {
+                    edit_draft_key(
+                        &mut lookup.id,
+                        &mut lookup.cursor,
+                        &mut lookup.selection_anchor,
+                        key,
+                    );
+                    lookup.invalid = false;
+                }
+                KeyCode::Char('a' | 'e')
+                    if lookup.kind.is_some() && key.modifiers.contains(KeyModifiers::CONTROL) =>
+                {
+                    edit_draft_key(
+                        &mut lookup.id,
+                        &mut lookup.cursor,
+                        &mut lookup.selection_anchor,
+                        key,
+                    );
+                    lookup.invalid = false;
                 }
                 _ => return Action::None,
             }
@@ -2804,24 +2833,27 @@ impl View {
                         search.error = None;
                         return Action::LoadSearch(search.query.clone(), None);
                     }
-                    KeyCode::Backspace => {
-                        search.query.pop();
-                    }
                     KeyCode::Char(c)
                         if !c.is_control()
                             && !key
                                 .modifiers
-                                .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT)
-                            && search.query.chars().count() < 256 =>
+                                .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) =>
                     {
-                        search.query.push(c)
+                        insert_search(search, &c.to_string());
                     }
-                    _ => return Action::None,
+                    _ => edit_draft_key(
+                        &mut search.query,
+                        &mut search.cursor,
+                        &mut search.selection_anchor,
+                        key,
+                    ),
                 }
             } else {
                 match key.code {
                     KeyCode::Char('e') => {
                         search.editing = true;
+                        search.cursor = search.query.graphemes(true).count();
+                        search.selection_anchor = None;
                     }
                     KeyCode::Char('R') if search.error.is_some() => {
                         search.loading = true;
@@ -4137,6 +4169,26 @@ fn move_horizontal(
     move_selection(cursor, anchor, next, shift);
 }
 
+fn insert_search(search: &mut SearchView, text: &str) {
+    let filtered: String = text.chars().filter(|c| !c.is_control()).collect();
+    if filtered.is_empty() {
+        return;
+    }
+    let mut query = search.query.clone();
+    let mut cursor = search.cursor;
+    let mut anchor = search.selection_anchor;
+    delete_selection(&mut query, &mut cursor, &mut anchor);
+    let room = 256usize.saturating_sub(query.chars().count());
+    let accepted: String = filtered.chars().take(room).collect();
+    if accepted.is_empty() {
+        return;
+    }
+    insert_draft(&mut query, &mut cursor, &mut anchor, &accepted);
+    search.query = query;
+    search.cursor = cursor;
+    search.selection_anchor = anchor;
+}
+
 fn insert_draft(text: &mut String, cursor: &mut usize, anchor: &mut Option<usize>, inserted: &str) {
     delete_selection(text, cursor, anchor);
     let at = text
@@ -4664,6 +4716,8 @@ Ctrl-G opens help anywhere; Ctrl-C quits";
         return render(screen, view, &output);
     }
     if let Some(lookup) = &view.history_lookup {
+        let mut cursor = None;
+        let mut selection = None;
         match lookup.kind {
             None => println!("History lookup: d decision, m message or n notice; Esc cancels."),
             Some(kind) => {
@@ -4672,17 +4726,28 @@ Ctrl-G opens help anywhere; Ctrl-C quits";
                     HistoryKind::Message => "message",
                     HistoryKind::Notice => "notice",
                 };
-                println!(
-                    "History lookup: {} ID: {}_\r\nEnter opens; Esc cancels.",
-                    label,
-                    preview_tail(&lookup.id)
+                let prefix = format!("History lookup: {label} ID: ");
+                let width = terminal::size().map_or(80, |(w, _)| w);
+                let (visible, column, selected) = draft_preview(
+                    &lookup.id,
+                    lookup.cursor,
+                    lookup.selection_anchor,
+                    width.saturating_sub(prefix.len() as u16),
                 );
+                let row = output.lines().count();
+                let column = prefix.len() + column;
+                println!(
+                    "{prefix}{visible}\r\n{}^\r\nEnter opens; Esc cancels.",
+                    " ".repeat(column)
+                );
+                cursor = Some((row, column));
+                selection = selected.map(|(lo, hi)| (row, prefix.len() + lo, prefix.len() + hi));
             }
         }
         if lookup.invalid {
             println!("Enter a positive numeric ID.");
         }
-        return render(screen, view, &output);
+        return render_with_cursor(screen, view, &output, cursor, selection);
     }
     if let Some(history) = &view.history {
         let (_, section) = history_section(history.section);
@@ -4908,12 +4973,38 @@ Ctrl-G opens help anywhere; Ctrl-C quits";
                         Constraint::Length(2),
                     ])
                     .split(area);
-                let title = format!(
-                    "Search records: {}{}",
-                    safe(&search.query),
-                    if search.editing { "_" } else { "" }
-                );
+                let prefix = "Search records: ";
+                let (visible, column, highlighted) = if search.editing {
+                    draft_preview(
+                        &search.query,
+                        search.cursor,
+                        search.selection_anchor,
+                        area.width.saturating_sub(prefix.len() as u16),
+                    )
+                } else {
+                    (safe(&search.query), 0, None)
+                };
+                let title = format!("{prefix}{visible}");
                 frame.render_widget(Paragraph::new(title).wrap(Wrap { trim: false }), regions[0]);
+                if search.editing && !search.loading {
+                    if let Some((lo, hi)) = highlighted {
+                        if prefix.len() + hi <= usize::from(area.width) && lo < hi {
+                            frame.buffer_mut().set_style(
+                                Rect::new(
+                                    area.x + (prefix.len() + lo) as u16,
+                                    area.y,
+                                    (hi - lo) as u16,
+                                    1,
+                                ),
+                                Style::default().add_modifier(Modifier::REVERSED),
+                            );
+                        }
+                    }
+                    if prefix.len() + column < usize::from(area.width) {
+                        frame
+                            .set_cursor_position((area.x + (prefix.len() + column) as u16, area.y));
+                    }
+                }
                 if search.editing {
                     frame.render_widget(
                         Paragraph::new("Enter searches decisions, messages and notices."),
@@ -6425,6 +6516,40 @@ mod tests {
             matches!(view.key(key(KeyCode::Enter)), Action::Submit(Operation::AnswerCustom { id: 42, value }) if value == "Ae\u{301}X")
         );
         Ok(())
+    }
+
+    #[test]
+    fn search_limit_allows_selection_replacement() {
+        let mut search = SearchView {
+            editing: true,
+            ..SearchView::default()
+        };
+        insert_search(&mut search, &"a".repeat(256));
+        assert_eq!(search.query.chars().count(), 256);
+        insert_search(&mut search, "b");
+        assert_eq!(search.query, "a".repeat(256));
+        move_horizontal(
+            &mut search.cursor,
+            &mut search.selection_anchor,
+            256,
+            false,
+            true,
+        );
+        insert_search(&mut search, "bc");
+        assert_eq!(search.query.chars().count(), 256);
+        assert!(search.query.ends_with('b'));
+        move_horizontal(
+            &mut search.cursor,
+            &mut search.selection_anchor,
+            256,
+            false,
+            true,
+        );
+        insert_search(&mut search, "\n");
+        assert_eq!(
+            selection_range(search.cursor, search.selection_anchor),
+            Some((255, 256))
+        );
     }
 
     #[test]

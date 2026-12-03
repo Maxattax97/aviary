@@ -576,3 +576,7 @@ Reply identity and text fields use the same grapheme-aware navigation, selection
 ## Recipient editor controls (2026-12-03)
 
 The named-recipient editor has an independent grapheme-aware cursor and selection. Typing and control-filtered paste replace the selection; Enter chooses the nonempty name, Ctrl-D chooses the group, and Escape discards recipient edits. Opening and cancelling the editor preserve the instruction body and its own cursor/selection. A recipient remains a routing label, and the service validates it against immutable `all` membership. Search and history lookup editing remain open.
+
+## Search and history lookup editing (2026-12-03)
+
+Search and numeric history lookup use grapheme-aware movement, Shift-selection, replacement and block cursors. Search accepts up to 256 Unicode scalars, including when replacing a selection at the limit; control characters are filtered from paste. History lookup accepts digits only and validates a positive ID before opening. Editing a search after viewing results places its cursor at the end of the existing query. The input changes do not alter search or history data. Representative terminal support remains open.
