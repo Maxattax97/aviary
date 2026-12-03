@@ -69,6 +69,13 @@ enum Command {
     Watch { address: String },
     /// Wait for a message response.
     WaitMessage { address: String, id: i64 },
+    /// Wait for the next retained message addressed to a participant.
+    WaitInbox {
+        address: String,
+        participant: String,
+        #[arg(long, default_value_t = 0)]
+        after: i64,
+    },
 }
 
 impl Command {
@@ -108,6 +115,11 @@ impl Command {
             Self::WaitMessage { address, id } => {
                 client::wait_for_message_response(&address, id).await
             }
+            Self::WaitInbox {
+                address,
+                participant,
+                after,
+            } => client::wait_for_inbox(&address, &participant, after).await,
         }
     }
 }

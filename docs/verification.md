@@ -678,6 +678,10 @@ On Linux, `cargo test --locked` passed (24 unit tests and 25 integration tests).
 
 **Shared-work terminal path:** `python3 tests/shared_work_terminal.py` verifies `w` opens a visibly distinct single-claim destination, no item is accepted before Enter, and the submitted work is retrievable with exact body through `get_work`. Agent discovery/claim/release/recovery/resolve remain CLI operations.
 
+## Participant inbox wait (2026-12-02)
+
+`cargo test --locked` passed 28 unit and 26 integration tests; `cargo build --locked --bins` passed. `python3 tests/wait_inbox.py` passed on local loopback: an unrelated direct message left a participant wait pending, a direct message completed it, and retained group and direct messages were replayed in order after a service process restart. Reusing a position replayed the same item. The first run could not create a socket inside the sandbox; the successful run used the approved local loopback execution. This does not yet demonstrate a live group wake, idle request counts, the read/subscription race, disconnection during a wait, remote behavior or OS-crash recovery.
+
 ## Verification index for the consolidated story requirements
 
 All cases in this index are planned. The linked requirements specify the test fixtures and observable pass conditions. Use a disposable store and distinct participant labels for integration tests. Record the commit, platform, configuration, observed result and artifacts for each execution. Force interrupted writes or acknowledgments only in test fixtures. Process-kill evidence and loopback exercises leave OS-crash and trusted multi-machine acceptance open.

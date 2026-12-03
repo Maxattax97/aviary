@@ -471,6 +471,10 @@ Aviary integrations use a harness-neutral contract and portable guidance. US-089
 
 ## Open baseline decisions
 
+### Participant message position (initial implementation)
+
+The `inbox_next` operation uses an exclusive nonnegative message ID and a participant label to select one retained recipient snapshot in ascending ID order. The position belongs to that participant and service database, and clients persist it only after processing. Reusing a position deliberately replays the same message. The blocking CLI reconciles durable state on initial read and after subscription connection or hints; hints carry no delivery guarantee. A disconnection ends the wait so a caller can restart from its saved position. The operation is additive: older clients retain their existing inbox operations, and the service must be upgraded before this client. This position covers messages only; decision and answer recovery and complete startup guidance remain open under P-10.4. Retention currently has no message deletion operation; changing retention requires a separate cursor-expiry contract.
+
 | Decision to close | Review owner and evidence needed | Gates |
 |---|---|---|
 | Message resume position, eligible decision and answer events, retention and duplicate handling | Engineering proposes a versioned recipient/cursor contract and demonstrates the start/reconnect race and the older-client path. | P-10, SYS-087–089 |

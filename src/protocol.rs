@@ -179,6 +179,11 @@ pub enum Operation {
     Inbox {
         participant: String,
     },
+    /// Return the first retained message for a participant after an exclusive ID.
+    InboxNext {
+        participant: String,
+        after: i64,
+    },
     InboxPage {
         participant: String,
         #[serde(default)]

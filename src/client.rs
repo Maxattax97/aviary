@@ -150,6 +150,40 @@ pub async fn wait_for_answer(address: &str, id: i64, after: i64) -> Result<()> {
     }
 }
 
+pub async fn wait_for_inbox(address: &str, participant: &str, after: i64) -> Result<()> {
+    let (_watch, mut changes) = network::watch_changes(address);
+    loop {
+        let response = network::call(
+            address,
+            &Operation::InboxNext {
+                participant: participant.to_owned(),
+                after,
+            },
+        )
+        .await?;
+        let value = response
+            .get("message")
+            .ok_or(crate::error::AppError::InvalidFrame)?;
+        if !value.is_null() {
+            let item: InboxItem = serde_json::from_value(value.clone())?;
+            if item.id <= after {
+                return Err(crate::error::AppError::InvalidFrame);
+            }
+            println!("{value}");
+            return Ok(());
+        }
+        changes
+            .changed()
+            .await
+            .map_err(|_| crate::error::AppError::Task("change subscription closed".into()))?;
+        if !changes.borrow_and_update().connected {
+            return Err(crate::error::AppError::Task(
+                "live updates disconnected".into(),
+            ));
+        }
+    }
+}
+
 pub async fn wait_for_message_response(address: &str, id: i64) -> Result<()> {
     let (_watch, mut changes) = network::watch_changes(address);
     loop {

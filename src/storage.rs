@@ -235,6 +235,9 @@ impl Storage {
                     .await
             }
             Operation::Inbox { participant } => self.inbox(participant).await,
+            Operation::InboxNext { participant, after } => {
+                self.inbox_next(participant, after).await
+            }
             Operation::InboxPage {
                 participant,
                 offset,
@@ -995,6 +998,20 @@ impl Storage {
         object.insert("section".into(), json!(field));
         object.insert("id".into(), json!(id));
         Ok(result)
+    }
+
+    async fn inbox_next(&self, participant: String, after: i64) -> Result<Value> {
+        if participant.is_empty() || after < 0 {
+            return Err(AppError::InvalidRequest);
+        }
+        let row: Option<(i64, String)> = sqlx::query_as("SELECT m.id, m.payload FROM messages m JOIN message_recipients r ON r.message_id = m.id WHERE r.participant = ? AND m.id > ? ORDER BY m.id LIMIT 1")
+            .bind(participant).bind(after).fetch_optional(&self.pool).await?;
+        let message = row
+            .map(|(id, payload)| -> Result<Value> {
+                Ok(json!({"id": id, "message": serde_json::from_str::<Message>(&payload)?}))
+            })
+            .transpose()?;
+        Ok(json!({"message": message}))
     }
 
     async fn inbox_page(&self, participant: String, offset: usize) -> Result<Value> {
