@@ -278,6 +278,7 @@ async fn fetch_operator_inbox(address: &str, offset: usize) -> Result<InboxPage>
 struct HistoryResult {
     items: Vec<serde_json::Value>,
     next_offset: Option<usize>,
+    audience_size: Option<u64>,
 }
 
 fn history_section(index: usize) -> (HistorySection, &'static str) {
@@ -296,6 +297,55 @@ async fn fetch_history(
     offset: usize,
     root_first: bool,
 ) -> Result<HistoryResult> {
+    if section == 3 && kind == HistoryKind::Message {
+        let response = network::call_with_timeout(
+            address,
+            &Operation::MessageReceiptsPage { id, offset },
+            READ_TIMEOUT_MS,
+        )
+        .await?;
+        if response.get("id").and_then(serde_json::Value::as_i64) != Some(id) {
+            return Err(crate::error::AppError::InvalidFrame);
+        }
+        let audience_size = response
+            .get("audience_size")
+            .and_then(serde_json::Value::as_u64)
+            .ok_or(crate::error::AppError::InvalidFrame)?;
+        let items = response
+            .get("recipients")
+            .and_then(serde_json::Value::as_array)
+            .cloned()
+            .ok_or(crate::error::AppError::InvalidFrame)?;
+        let next_offset: Option<usize> = serde_json::from_value(
+            response
+                .get("next_offset")
+                .cloned()
+                .ok_or(crate::error::AppError::InvalidFrame)?,
+        )?;
+        if items.len() > 100
+            || next_offset.is_some_and(|next| {
+                items.is_empty()
+                    || offset.checked_add(items.len()) != Some(next)
+                    || u64::try_from(next).map_or(true, |next| next >= audience_size)
+            })
+            || items.iter().any(|item| {
+                item.get("participant")
+                    .and_then(serde_json::Value::as_str)
+                    .is_none_or(str::is_empty)
+                    || !matches!(
+                        item.get("state").and_then(serde_json::Value::as_str),
+                        Some("read" | "handled" | "unacknowledged")
+                    )
+            })
+        {
+            return Err(crate::error::AppError::InvalidFrame);
+        }
+        return Ok(HistoryResult {
+            items,
+            next_offset,
+            audience_size: Some(audience_size),
+        });
+    }
     let (section, field) = history_section(section);
     let mut response = network::call_with_timeout(
         address,
@@ -330,7 +380,11 @@ async fn fetch_history(
     if next_offset.is_some_and(|next| next <= offset) {
         return Err(crate::error::AppError::InvalidFrame);
     }
-    Ok(HistoryResult { items, next_offset })
+    Ok(HistoryResult {
+        items,
+        next_offset,
+        audience_size: None,
+    })
 }
 
 #[derive(Default)]
@@ -997,6 +1051,7 @@ struct HistoryView {
     offset: usize,
     previous: Vec<usize>,
     items: Vec<serde_json::Value>,
+    audience_size: Option<u64>,
     next_offset: Option<usize>,
     scroll: Cell<usize>,
     anchor: Cell<(usize, usize, usize)>,
@@ -1015,6 +1070,7 @@ impl HistoryView {
             offset: 0,
             previous: Vec::new(),
             items: Vec::new(),
+            audience_size: None,
             next_offset: None,
             scroll: Cell::new(0),
             anchor: Cell::new((0, 0, 0)),
@@ -1027,6 +1083,7 @@ impl HistoryView {
     fn reload(&mut self) {
         self.offset = 0;
         self.items.clear();
+        self.audience_size = None;
         self.next_offset = None;
         self.scroll.set(0);
         self.anchor.set((0, 0, 0));
@@ -2531,6 +2588,12 @@ impl View {
                     history.reload();
                     return Action::LoadHistory;
                 }
+                KeyCode::Char('4') if history.kind == HistoryKind::Message => {
+                    history.section = 3;
+                    history.previous.clear();
+                    history.reload();
+                    return Action::LoadHistory;
+                }
                 KeyCode::Char('R') => {
                     history.loading = true;
                     history.needs_load = true;
@@ -3848,6 +3911,7 @@ pub async fn terminal(address: &str, stale_after: u64) -> Result<()> {
                             Ok(page) => {
                                 history.items = page.items;
                                 history.next_offset = page.next_offset;
+                                history.audience_size = page.audience_size;
                                 history.error = None;
                             }
                             Err(error) => { history.error = Some(error.to_string()); }
@@ -4540,7 +4604,7 @@ v overview; p projects; s shared work; i independent work; a agent status
 / search retained records
 Inbox: Tab focus; arrows move; r reply; H history
 Notices: Tab focus; arrows move; d dismiss; f follow-up
-History: H selected; g lookup; 1-3 section
+History: H selected; g lookup; 1-3 section; 4 recipients for messages
 ↑↓ scroll; PgUp/PgDn; R refresh; q returns
 Instruction: Enter sends; Ctrl-N newline; Shift-arrows select
 Reply: Enter continues/confirms; Esc cancels
@@ -4750,13 +4814,40 @@ Ctrl-G opens help anywhere; Ctrl-C quits";
         return render_with_cursor(screen, view, &output, cursor, selection);
     }
     if let Some(history) = &view.history {
-        let (_, section) = history_section(history.section);
+        let section = if history.section == 3 {
+            "recipients"
+        } else {
+            history_section(history.section).1
+        };
         let content = history
             .items
             .iter()
-            .map(|item| safe(&item.to_string()))
+            .map(|item| {
+                if history.section == 3 {
+                    format!(
+                        "{} · {}",
+                        safe(
+                            item.get("participant")
+                                .and_then(serde_json::Value::as_str)
+                                .unwrap_or("")
+                        ),
+                        safe(
+                            item.get("state")
+                                .and_then(serde_json::Value::as_str)
+                                .unwrap_or("")
+                        )
+                    )
+                } else {
+                    safe(&item.to_string())
+                }
+            })
             .collect::<Vec<_>>()
             .join("\n\n");
+        let content = if history.section == 3 && !history.items.is_empty() {
+            format!("Unacknowledged: no state recorded\n\n{content}")
+        } else {
+            content
+        };
         view.rendered = Some(draw_with_selection(
             screen,
             view.mouse_selection.clone(),
@@ -4779,10 +4870,12 @@ Ctrl-G opens help anywhere; Ctrl-C quits";
                 } else {
                     "end"
                 };
-                frame.render_widget(
-                    Paragraph::new(format!("History | {section} | {state}")),
-                    regions[0],
-                );
+                let heading = if let Some(count) = history.audience_size {
+                    format!("History | {section} | audience {count} | {state}")
+                } else {
+                    format!("History | {section} | {state}")
+                };
+                frame.render_widget(Paragraph::new(heading), regions[0]);
                 if history.loading {
                     frame.render_widget(Paragraph::new("Loading history..."), regions[1]);
                 } else if let Some(error) = &history.error {
@@ -4825,7 +4918,11 @@ Ctrl-G opens help anywhere; Ctrl-C quits";
                     frame.render_widget(Paragraph::new(visible), regions[1]);
                 }
                 frame.render_widget(
-                    Paragraph::new("↑↓ scroll · PgUp/PgDn · 1-3 sections · q"),
+                    Paragraph::new(if history.kind == HistoryKind::Message {
+                        "↑↓ scroll · 1-4 sections · R refresh · q"
+                    } else {
+                        "↑↓ scroll · PgUp/PgDn · 1-3 sections · q"
+                    }),
                     regions[2],
                 );
             },

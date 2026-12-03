@@ -838,7 +838,7 @@ The linked requirements specify the test fixtures and observable pass conditions
 | T-129 | [SYS-120](requirements.md#requirements-derived-from-the-consolidated-stories) | Terminal integration | Planned |
 | T-130 | [SYS-121](requirements.md#requirements-derived-from-the-consolidated-stories) | External-editor integration test | Planned for V3 |
 | T-131 | [SYS-122](requirements.md#requirements-derived-from-the-consolidated-stories) | Integration demonstration | Planned |
-| T-132 | [SYS-123](requirements.md#requirements-derived-from-the-consolidated-stories) | Terminal integration | Planned |
+| T-132 | [SYS-123](requirements.md#requirements-derived-from-the-consolidated-stories) | Terminal integration | Recipient states, refresh, paging and service restart locally exercised; broader acceptance open |
 | T-133 | [SYS-124](requirements.md#requirements-derived-from-the-consolidated-stories) | Conflict test | Planned |
 | T-134 | [SYS-125](requirements.md#requirements-derived-from-the-consolidated-stories) | Policy test | Planned |
 | T-135 | [SYS-126](requirements.md#requirements-derived-from-the-consolidated-stories) | Service integration | Planned |
@@ -857,3 +857,7 @@ The 2026-12-03 continuation passed `cargo test --locked -- --test-threads=1` (51
 ## Recipient receipt service read (2026-12-03)
 
 `tests/message_receipts.py` exercised a 105-recipient group across bounded pages, one read, one handled and one unacknowledged participant, a direct audience of one, out-of-range and missing-message reads, and retained states after a service-process restart. `tests/message_state.py`, `tests/handle_message.py`, `tests/skill_smoke.py` and `tests/zeromq_interop.py` passed locally. `cargo test --locked -- --test-threads=1` passed 56 unit and 33 integration tests. This does not verify terminal presentation, listener presence, remote operation, OS-crash recovery or representative operator acceptance.
+
+## Recipient history terminal (2026-12-03)
+
+`tests/receipt_history_terminal.py` displayed a three-recipient group with recorded read, handled and unacknowledged states, refreshed after a state change, showed an unavailable read during service interruption and recovered after restart. It traversed 105 recipients over two pages and back. An initial test expected the previous page at its first row; history intentionally returns to the end of a previous page, so the fixture now moves Home before checking its first row. `cargo test --locked -- --test-threads=1` passed 56 unit and 33 integration tests; `history_terminal.py`, `search_terminal.py`, `message_receipts.py` and `tmux_smoke.py` passed locally. This is local PTY and process-restart evidence, not representative operator, remote or OS-crash acceptance.

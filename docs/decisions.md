@@ -584,3 +584,7 @@ Search and numeric history lookup use grapheme-aware movement, Shift-selection, 
 ## Per-recipient receipt read (2026-12-03)
 
 The additive `message_receipts_page` operation reads the retained acceptance-time recipient snapshot and its recorded state, ordered by participant in pages of at most 100 and bounded response bytes. `unacknowledged` means no read or handled state was recorded; it does not imply a listener, delivery failure or neglect. Each page and its audience count are read in one SQLite snapshot, while pages traversed at different times can show state changes. Identical message retries and existing records are unchanged. Upgrade the service before clients use this operation. Terminal presentation, listener evidence and representative operator review remain open under L-20.1/L-20.2.
+
+## Recipient history view (2026-12-03)
+
+Message history offers a fourth section for the accepted audience and recorded per-recipient state. The view labels `unacknowledged` as no recorded state; it does not assert non-delivery or neglect. `[` and `]` traverse bounded pages, `R` rereads the current page, and an unavailable read is displayed explicitly. Pages are separate snapshots, so recorded states may change between them. Message history can be opened by ID or from search/inbox. The service must support `message_receipts_page`. Operator review, cross-machine and OS-crash evidence remain open.
