@@ -62,12 +62,15 @@ def run_examples(directory: str, skill: str) -> None:
         assert decision[0]["id"] == decision[1]["id"]
         assert decision[1]["answer"] is None
 
-        message = run_example(1, "skill-message")
+        notice = run_example(1, "skill-notice")
+        assert len(notice) == 1 and isinstance(notice[0]["id"], int)
+
+        message = run_example(2, "skill-message")
         assert message[0]["id"] == message[1]["messages"][0]["id"]
         assert message[1]["messages"][0]["message"]["body"] == "Please review"
         failure = service.run({"op": "get", "id": 999999})
         assert failure.returncode != 0 and "request not found" in failure.stderr
-    print("Skill examples: decision, message, retrieval and error status passed")
+    print("Skill examples: decision, notice, message, retrieval and error status passed")
 
 
 if __name__ == "__main__":
