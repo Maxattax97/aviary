@@ -3533,7 +3533,7 @@ fn composer_pages(composer: &Composer) -> Vec<String> {
     }
     if composer.shared_work {
         let content = format!(
-            "Identity: {}   Destination: shared work queue all (single claim)   Text: {}",
+            "Identity: {}   Destination: shared work queue all (service policy)   Text: {}",
             safe(identity),
             safe(body)
         );
@@ -3652,7 +3652,7 @@ Ctrl-G opens help anywhere; Ctrl-C quits";
         if composer.reply_to.is_none() {
             if composer.confirm_discard {
                 let destination = if composer.shared_work {
-                    "shared work queue all · one claim".to_owned()
+                    "shared work queue all · service policy".to_owned()
                 } else if composer.fields[2].is_empty() {
                     "all · group".to_owned()
                 } else {
@@ -3678,8 +3678,8 @@ Ctrl-G opens help anywhere; Ctrl-C quits";
             let (title, destination, target) = if composer.shared_work {
                 (
                     "Compose shared work",
-                    "Destination: shared work queue all · one claim".to_owned(),
-                    "Agents can claim it once".to_owned(),
+                    "Destination: shared work queue all · service policy".to_owned(),
+                    "Claim policy is set by the service".to_owned(),
                 )
             } else if let Some((kind, id)) = composer.followup {
                 (

@@ -1,3 +1,4 @@
+mod multi;
 mod queue;
 
 use std::time::Duration;
@@ -77,7 +78,7 @@ impl Storage {
     }
 
     async fn migrate(pool: &SqlitePool) -> Result<()> {
-        const CURRENT_SCHEMA_VERSION: i64 = 8;
+        const CURRENT_SCHEMA_VERSION: i64 = 9;
         let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
         let version: i64 = sqlx::query_scalar("PRAGMA user_version")
             .fetch_one(&mut *tx)
@@ -186,6 +187,18 @@ impl Storage {
                 .execute(&mut *tx)
                 .await?;
         }
+        if version < 9 {
+            sqlx::query("CREATE TABLE work_settings (singleton INTEGER PRIMARY KEY CHECK(singleton=1), policy TEXT NOT NULL CHECK(policy IN ('single','multiple')))").execute(&mut *tx).await?;
+            sqlx::query("INSERT INTO work_settings(singleton,policy) VALUES (1,'single')")
+                .execute(&mut *tx)
+                .await?;
+            sqlx::query("CREATE TABLE work_item_policy (work_id INTEGER PRIMARY KEY REFERENCES shared_work(id), policy TEXT NOT NULL CHECK(policy IN ('single','multiple')))").execute(&mut *tx).await?;
+            sqlx::query("CREATE TABLE work_claims (work_id INTEGER NOT NULL REFERENCES shared_work(id), generation INTEGER NOT NULL, participant TEXT NOT NULL, state TEXT NOT NULL CHECK(state IN ('active','completed','released','recovered')), result TEXT, PRIMARY KEY(work_id,generation))").execute(&mut *tx).await?;
+            sqlx::query("CREATE UNIQUE INDEX work_claims_live_participant ON work_claims(work_id,participant) WHERE state IN ('active','completed')").execute(&mut *tx).await?;
+            sqlx::query("PRAGMA user_version = 9")
+                .execute(&mut *tx)
+                .await?;
+        }
         tx.commit().await?;
         Ok(())
     }
@@ -280,6 +293,17 @@ impl Storage {
             Operation::CreateChannel { channel } => self.create_channel(channel).await,
             Operation::SendMessage { message } => self.send_message(message).await,
             Operation::SubmitWork { work } => self.submit_work(work).await,
+            Operation::SetWorkPolicy { policy } => self.set_work_policy(policy).await,
+            Operation::GetWorkPolicy => self.get_work_policy().await,
+            Operation::RecoverClaim {
+                id,
+                participant,
+                generation,
+                identity,
+            } => {
+                self.recover_claim(id, participant, generation, identity)
+                    .await
+            }
             Operation::WorkPage { offset } => self.work_page(offset).await,
             Operation::GetWork { id } => self.get_work(id).await,
             Operation::ClaimWork {
@@ -752,6 +776,8 @@ impl Storage {
             .execute(&mut *tx)
             .await?
             .last_insert_rowid();
+        sqlx::query("INSERT INTO work_item_policy(work_id,policy) SELECT ?,policy FROM work_settings WHERE singleton=1")
+            .bind(id).execute(&mut *tx).await?;
         sqlx::query("UPDATE submission_keys SET record_id=? WHERE identity=?")
             .bind(id)
             .bind(&work.identity)
@@ -762,17 +788,20 @@ impl Storage {
     }
 
     async fn work_page(&self, offset: usize) -> Result<Value> {
-        let rows: Vec<(i64,String,String,Option<String>,i64)> = sqlx::query_as("SELECT id,payload,status,claimant,generation FROM shared_work WHERE status != 'resolved' ORDER BY id LIMIT 101 OFFSET ?").bind(i64::try_from(offset).map_err(|_| AppError::InvalidRequest)?).fetch_all(&self.pool).await?;
+        let rows: Vec<(i64,String,String,Option<String>,i64,String)> = sqlx::query_as("SELECT w.id,w.payload,w.status,w.claimant,w.generation,COALESCE(p.policy,'single') FROM shared_work w LEFT JOIN work_item_policy p ON p.work_id=w.id WHERE w.status != 'resolved' ORDER BY w.id LIMIT 101 OFFSET ?").bind(i64::try_from(offset).map_err(|_| AppError::InvalidRequest)?).fetch_all(&self.pool).await?;
         let more = rows.len() > 100;
-        let items: Vec<Value> = rows.into_iter().take(100).map(|(id,payload,status,claimant,generation)| {
+        let items: Vec<Value> = rows.into_iter().take(100).map(|(id,payload,status,claimant,generation,policy)| {
             let work: crate::protocol::SharedWork = serde_json::from_str(&payload).expect("stored shared work payload is valid JSON");
             let preview: String = work.body.chars().take(160).collect();
-            json!({"id":id,"identity":work.identity,"preview":preview,"status":status,"claimant":claimant,"generation":generation})
+            json!({"id":id,"identity":work.identity,"preview":preview,"status":status,"claimant":claimant,"generation":generation,"policy":policy})
         }).collect();
         Ok(json!({"items":items,"next_offset":if more {Some(offset+100)} else {None}}))
     }
 
     async fn get_work(&self, id: i64) -> Result<Value> {
+        if self.is_multiple_work(id).await? {
+            return self.get_multi_work(id).await;
+        }
         let row: Option<(String, String, Option<String>, i64, Option<String>)> = sqlx::query_as(
             "SELECT payload,status,claimant,generation,result FROM shared_work WHERE id=?",
         )
@@ -782,11 +811,14 @@ impl Storage {
         let (payload, status, claimant, generation, result) =
             row.ok_or(AppError::InvalidRequest)?;
         Ok(
-            json!({"id":id,"work":serde_json::from_str::<Value>(&payload)?,"status":status,"claimant":claimant,"generation":generation,"result":result}),
+            json!({"id":id,"work":serde_json::from_str::<Value>(&payload)?,"policy":"single","status":status,"claimant":claimant,"generation":generation,"result":result}),
         )
     }
 
     async fn claim_work(&self, id: i64, participant: String, identity: String) -> Result<Value> {
+        if self.is_multiple_work(id).await? {
+            return self.claim_multi_work(id, participant, identity).await;
+        }
         if identity.is_empty() || participant.is_empty() {
             return Err(AppError::InvalidRequest);
         }
@@ -832,6 +864,14 @@ impl Storage {
         identity: String,
         recovery: bool,
     ) -> Result<Value> {
+        if self.is_multiple_work(id).await? {
+            if recovery {
+                return Err(AppError::InvalidRequest);
+            }
+            return self
+                .release_multi_work(id, participant, generation, identity)
+                .await;
+        }
         if identity.is_empty() || participant.is_empty() && !recovery {
             return Err(AppError::InvalidRequest);
         }
@@ -884,6 +924,11 @@ impl Storage {
         identity: String,
         result: String,
     ) -> Result<Value> {
+        if self.is_multiple_work(id).await? {
+            return self
+                .resolve_multi_work(id, participant, generation, identity, result)
+                .await;
+        }
         if identity.is_empty() || participant.is_empty() || result.is_empty() {
             return Err(AppError::InvalidRequest);
         }
@@ -2045,7 +2090,7 @@ mod tests {
         )
         .fetch_one(&second.pool)
         .await?;
-        assert_eq!(version, 8);
+        assert_eq!(version, 9);
         assert_eq!(keys, 1);
         assert_eq!(positions, 1);
         first.pool.close().await;

@@ -471,6 +471,12 @@ Aviary integrations use a harness-neutral contract and portable guidance. US-089
 
 ## Open baseline decisions
 
+### Multiple shared-work claims (2026-12-02)
+
+The deployment policy defaults to `single`; an explicit setting can select `multiple` for subsequent submissions. Each item snapshots its policy atomically, so changing the setting does not reinterpret existing items or their active claims. Legacy items remain single. The existing single-claim operations and generation fencing remain intact. Multiple-mode claims use a per-item monotonic generation and a retained claim ledger; one participant may have at most one active or completed claim on an item. An identical action retry returns its original receipt, with claim retries additionally reporting whether the claim is still active.
+
+In multiple mode the first completion closes enrollment. Each active claimant may complete with a retained result, release, or be explicitly recovered by participant and generation. Once there are no active claims and at least one completed claim, the item resolves once; a release or recovery can satisfy this final condition. If all claims leave before any completion, the item becomes available. Recovery fences only the targeted generation; it does not cancel a worker or its external effects. The legacy untargeted `recover_work` is rejected for multiple mode. This is the engineering proposal implemented for local exercise; operator review of partial completion and recovery scenarios remains open.
+
 ### Linked operator follow-ups (2026-12-02)
 
 The `f` action on a decision or completion notice opens an instruction-style draft addressed to that item's retained agent label, with its source and destination visible before confirmation. The recipient is fixed for this draft. `send_followup` checks the source and its agent, and requires the immutable `all` channel to include both the operator and that agent; it never substitutes a group target. The message, source link and identity record commit together. Identical retries return the original message ID, and the link is retrievable with `get_followup` or source/message-root history. A follow-up does not answer or supersede a decision. Labels are routing information, not authentication.

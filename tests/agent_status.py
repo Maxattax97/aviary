@@ -34,6 +34,9 @@ def main():
             terminal.quit()
         stop(service)
         with sqlite3.connect(Path(service.directory.name) / "state.sqlite") as db:
+            db.execute("DROP TABLE work_claims")
+            db.execute("DROP TABLE work_item_policy")
+            db.execute("DROP TABLE work_settings")
             db.execute("DROP TABLE message_followups")
             db.execute("DROP TABLE message_handlings")
             db.execute("DROP TABLE message_recipient_state")
@@ -52,6 +55,9 @@ def main():
         decision = service.call({"op": "submit", "request": {"identity": "migration-decision", "agent": "agent-000", "question": "Existing", "options": []}})["id"]
         stop(service)
         with sqlite3.connect(Path(service.directory.name) / "state.sqlite") as db:
+            db.execute("DROP TABLE work_claims")
+            db.execute("DROP TABLE work_item_policy")
+            db.execute("DROP TABLE work_settings")
             db.execute("DROP TABLE message_followups")
             db.execute("DROP TABLE message_handlings")
             db.execute("DROP TABLE message_recipient_state")

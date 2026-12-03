@@ -333,6 +333,8 @@ pub async fn serve(database_path: &str, address: &str, ready: bool) -> Result<()
                 | Operation::SetMessageState { .. }
                 | Operation::HandleMessage { .. }
                 | Operation::SubmitWork { .. }
+                | Operation::SetWorkPolicy { .. }
+                | Operation::RecoverClaim { .. }
                 | Operation::ClaimWork { .. }
                 | Operation::ReleaseWork { .. }
                 | Operation::RecoverWork { .. }

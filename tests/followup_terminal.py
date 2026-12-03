@@ -87,6 +87,9 @@ def main():
         source = service.call({"op": "submit", "request": {"identity": "old-decision", "agent": "a", "question": "Existing", "options": []}})["id"]
         stop(service)
         with sqlite3.connect(Path(service.directory.name) / "state.sqlite") as db:
+            db.execute("DROP TABLE work_claims")
+            db.execute("DROP TABLE work_item_policy")
+            db.execute("DROP TABLE work_settings")
             db.execute("DROP TABLE message_followups")
             db.execute("PRAGMA user_version = 7")
         restart(service)

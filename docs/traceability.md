@@ -98,10 +98,10 @@
 | SYS-090 | US-105 | V1 | T-099 | P-11.1 | Local recipient-state and restart evidence; broader acceptance open |
 | SYS-091 | US-105 | V1 | T-100 | P-11.2 | Local atomic handling, linked reply and retry evidence; broader acceptance open |
 | SYS-092 | US-107 | V1 | T-101 | P-11.3 | Local terminal and retained-link evidence; broader acceptance open |
-| SYS-093 | US-076, US-117 | V1 | T-102 | P-12.1 | Planned / not run |
-| SYS-094 | US-117 | V1 | T-103 | P-12.2 | Planned / not run |
-| SYS-095 | US-117 | V1 | T-104 | P-12.2 | Planned / not run |
-| SYS-096 | US-117 | V1 | T-105 | P-12.3 | Planned / not run |
+| SYS-093 | US-076, US-117 | V1 | T-102 | P-12.1 | Local policy and concurrency evidence; broader acceptance open |
+| SYS-094 | US-117 | V1 | T-103 | P-12.2 | Local restart and claim inspection evidence; broader acceptance open |
+| SYS-095 | US-117 | V1 | T-104 | P-12.2 | Local lost-ack retry evidence; broader acceptance open |
+| SYS-096 | US-117 | V1 | T-105 | P-12.3 | Local targeted recovery and fencing evidence; broader acceptance open |
 | SYS-097 | US-113 | V1 | T-106 | P-13.1 | Local status report and terminal evidence; broader validation open |
 | SYS-098 | US-118 | V1 | T-107 | P-13.2 | Project-backed local prototype; non-project work and broader operator acceptance open |
 | SYS-099 | US-118 | V1 | T-108 | P-13.3 | Project-backed controlled-clock and local PTY prototype; broader work and operator acceptance open |
@@ -140,7 +140,7 @@
 | SYS-132 | US-046 | V3 | T-141 | L-09.2 | Planned / not run |
 | SYS-133 | US-047 | V3 | T-142 | L-11 | Planned / not run |
 | SYS-134 | US-048 | V3 | T-143 | L-12 | Planned / not run |
-| SYS-135 | US-076, US-117 | V1 | T-144 | P-12.4 | Planned / not run |
+| SYS-135 | US-076, US-117 | V1 | T-144 | P-12.4 | Local completion/recovery race evidence; operator review open |
 
 ## Stories to requirements
 

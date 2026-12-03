@@ -10,7 +10,7 @@ def main() -> None:
             terminal.expect("Decisions")
             terminal.send("w")
             screen = terminal.expect("Compose shared work")
-            assert b"shared work queue all" in screen and b"one claim" in screen
+            assert b"shared work queue all" in screen and b"service policy" in screen
             terminal.send("Build the release artifact")
             terminal.expect("Compose shared work")
             assert service.call({"op": "work_page"})["items"] == []

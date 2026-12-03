@@ -716,6 +716,10 @@ On Linux, `cargo test --locked` passed (24 unit tests and 25 integration tests).
 
 `cargo test --locked -- --test-threads=1` passed 29 unit and 26 integration tests. `tests/followup_terminal.py` used a local service and PTY to send from a decision and a notice, checked the named destinations and source labels before confirmation, and retrieved the links in both directions after service restart. A missing recipient route was rejected without group delivery; an unreceived committed acknowledgment followed by identical retry produced one message. A version-7 fixture retained an existing decision through the schema-8 upgrade. `tests/handle_message.py`, `tests/message_state.py`, `tests/agent_status.py`, `tests/history_terminal.py`, `tests/terminal_pty.py` and `tests/skill_smoke.py` passed. These synthetic local checks do not establish OS-crash durability, remote operation, or representative operator acceptance.
 
+## Multiple shared-work claims (2026-12-02)
+
+`cargo test --locked -- --test-threads=1` passed 29 unit and 26 integration tests, including the existing single-claim workflow. `tests/multi_claim.py` passed locally: it raced single and multiple claimants, checked policy snapshots across a setting change, inspected active claims after restart, recovered one claim without changing another, rejected a stale generation, and accepted a replacement. It exercised partial completion, closed enrollment, final resolution with retained results, and competing completion and recovery. It also retried submissions and claims after committed responses were left unread and the service restarted, and upgraded a version-8 fixture with an active legacy single claim. `tests/shared_work_terminal.py`, `tests/terminal_pty.py`, `tests/agent_status.py`, `tests/followup_terminal.py` and `tests/skill_smoke.py` passed. These are local process and race tests; they do not establish OS-crash durability, remote behavior, cancellation of external work, or representative operator agreement with the completion and recovery policy.
+
 ## Verification index for the consolidated story requirements
 
 The linked requirements specify the test fixtures and observable pass conditions. Use a disposable store and distinct participant labels for integration tests. Record the commit, platform, configuration, observed result and artifacts for each execution. Force interrupted writes or acknowledgments only in test fixtures. Process-kill evidence and loopback exercises leave OS-crash and trusted multi-machine acceptance open.
@@ -729,10 +733,10 @@ The linked requirements specify the test fixtures and observable pass conditions
 | T-099 | [SYS-090](requirements.md#requirements-derived-from-the-consolidated-stories) | Service integration | Local independent state, retry, concurrency and restart; broader acceptance open |
 | T-100 | [SYS-091](requirements.md#requirements-derived-from-the-consolidated-stories) | End-to-end test | Local handling, reply, rollback and retry; broader acceptance open |
 | T-101 | [SYS-092](requirements.md#requirements-derived-from-the-consolidated-stories) | Terminal integration | Local PTY, source links, retry and restart; broader acceptance open |
-| T-102 | [SYS-093](requirements.md#requirements-derived-from-the-consolidated-stories) | Concurrency test | Planned |
-| T-103 | [SYS-094](requirements.md#requirements-derived-from-the-consolidated-stories) | Recovery test | Planned |
-| T-104 | [SYS-095](requirements.md#requirements-derived-from-the-consolidated-stories) | Failure injection | Planned |
-| T-105 | [SYS-096](requirements.md#requirements-derived-from-the-consolidated-stories) | Concurrency and recovery test | Planned |
+| T-102 | [SYS-093](requirements.md#requirements-derived-from-the-consolidated-stories) | Concurrency test | Local policy and concurrent claim checks; broader acceptance open |
+| T-103 | [SYS-094](requirements.md#requirements-derived-from-the-consolidated-stories) | Recovery test | Local restart and inspection; broader acceptance open |
+| T-104 | [SYS-095](requirements.md#requirements-derived-from-the-consolidated-stories) | Failure injection | Local unreceived acknowledgments and retry; broader acceptance open |
+| T-105 | [SYS-096](requirements.md#requirements-derived-from-the-consolidated-stories) | Concurrency and recovery test | Local targeted recovery and fencing; broader acceptance open |
 | T-106 | [SYS-097](requirements.md#requirements-derived-from-the-consolidated-stories) | Service and terminal test | Local reports, unknown state, retry and restart; broader validation open |
 | T-107 | [SYS-098](requirements.md#requirements-derived-from-the-consolidated-stories) | Terminal demonstration | Local project-backed PTY prototype; broader work and operator acceptance open |
 | T-108 | [SYS-099](requirements.md#requirements-derived-from-the-consolidated-stories) | Controlled-clock test | Fixed-clock unit and local timed PTY for project work; operator review open |
@@ -771,4 +775,4 @@ The linked requirements specify the test fixtures and observable pass conditions
 | T-141 | [SYS-132](requirements.md#requirements-derived-from-the-consolidated-stories) | Scenario demonstration | Planned |
 | T-142 | [SYS-133](requirements.md#requirements-derived-from-the-consolidated-stories) | Failure injection | Planned |
 | T-143 | [SYS-134](requirements.md#requirements-derived-from-the-consolidated-stories) | Interoperability demonstration | Planned |
-| T-144 | [SYS-135](requirements.md#requirements-derived-from-the-consolidated-stories) | State-transition test | Planned |
+| T-144 | [SYS-135](requirements.md#requirements-derived-from-the-consolidated-stories) | State-transition test | Local partial completion and recovery race; operator review open |

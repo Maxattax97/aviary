@@ -172,6 +172,10 @@ pub enum Operation {
     SubmitWork {
         work: SharedWork,
     },
+    SetWorkPolicy {
+        policy: String,
+    },
+    GetWorkPolicy,
     WorkPage {
         #[serde(default)]
         offset: usize,
@@ -192,6 +196,12 @@ pub enum Operation {
     },
     RecoverWork {
         id: i64,
+        identity: String,
+    },
+    RecoverClaim {
+        id: i64,
+        participant: String,
+        generation: i64,
         identity: String,
     },
     ResolveWork {
