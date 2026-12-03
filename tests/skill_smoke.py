@@ -12,8 +12,8 @@ from support import BINARY, ROOT, Service
 def main() -> None:
     skill = (ROOT / "skills" / "aviary" / "SKILL.md").read_text()
     blocks = re.findall(r"```sh\n(.*?)\n```", skill, re.DOTALL)
-    if len(blocks) != 2:
-        raise AssertionError(f"Expected two executable examples, found {len(blocks)}")
+    if len(blocks) != 3:
+        raise AssertionError(f"Expected three executable examples, found {len(blocks)}")
 
     with Service() as service:
         service.call(

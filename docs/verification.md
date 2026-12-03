@@ -686,16 +686,22 @@ On Linux, `cargo test --locked` passed (24 unit tests and 25 integration tests).
 
 `cargo test --locked` passed 28 unit and 26 integration tests. `python3 tests/terminal_pty.py` passed. `python3 tests/named_recipient_terminal.py` passed against a local service and PTY: a default group instruction reached both members, a selected participant received a second instruction alone, and an invalid participant was rejected without delivering to either member. The screen displayed the destination and the test observed no direct delivery before confirmation; canceling recipient editing and returning to the group were exercised. `tests/terminal_lost_ack.py` passed for both group and named recipients, dropping the committed response and checking that explicit retry sends the identical payload once. This is synthetic local input, not representative operator or cross-terminal validation.
 
+## Message wait and portable restart (2026-12-02)
+
+`tests/wait_inbox.py` passed on local loopback with a live group wake, a waiter exiting when its service stopped, ordered replay from the saved cursor after service restart, and a version-1 client's existing inbox read. `tests/wait_inbox_boundary.py` used a controlled proxy to hold the subscription acknowledgment until after an initial empty read and an accepted message, then verified that connection prompted a second read which returned the message. It also observed no additional inbox reads during 1.2 seconds of connected idle time. The proxy models that interleaving; it is not a network-partition or notification-loss stress test.
+
+`tests/skill_restart.py` executed the portable skill's recovery commands in a new shell after the agent was absent and the service restarted, recovering a retained inbox message, deferral event, decision answer and message reply; a second inbox read returned later work. `tests/skill_smoke.py` passed, and `tests/named_recipient_terminal.py` also connected a resumed participant waiter to a directed operator send. These checks use one Linux host, synthetic input and process restart; representative agent/operator, trusted remote and OS-crash evidence remain open.
+
 ## Verification index for the consolidated story requirements
 
-All cases in this index are planned. The linked requirements specify the test fixtures and observable pass conditions. Use a disposable store and distinct participant labels for integration tests. Record the commit, platform, configuration, observed result and artifacts for each execution. Force interrupted writes or acknowledgments only in test fixtures. Process-kill evidence and loopback exercises leave OS-crash and trusted multi-machine acceptance open.
+The linked requirements specify the test fixtures and observable pass conditions. Use a disposable store and distinct participant labels for integration tests. Record the commit, platform, configuration, observed result and artifacts for each execution. Force interrupted writes or acknowledgments only in test fixtures. Process-kill evidence and loopback exercises leave OS-crash and trusted multi-machine acceptance open.
 
 | Test | Requirement | Method | Status |
 |---|---|---|---|
-| T-095 | [SYS-086](requirements.md#requirements-derived-from-the-consolidated-stories) | Terminal integration | Planned |
-| T-096 | [SYS-087](requirements.md#requirements-derived-from-the-consolidated-stories) | CLI integration | Planned |
-| T-097 | [SYS-088](requirements.md#requirements-derived-from-the-consolidated-stories) | Restart and race test | Planned |
-| T-098 | [SYS-089](requirements.md#requirements-derived-from-the-consolidated-stories) | Documentation demonstration | Planned |
+| T-095 | [SYS-086](requirements.md#requirements-derived-from-the-consolidated-stories) | Terminal integration | Local PTY; broader acceptance open |
+| T-096 | [SYS-087](requirements.md#requirements-derived-from-the-consolidated-stories) | CLI integration | Local loopback and controlled idle-read observation |
+| T-097 | [SYS-088](requirements.md#requirements-derived-from-the-consolidated-stories) | Restart and race test | Local process restart and controlled boundary; remote and broader failures open |
+| T-098 | [SYS-089](requirements.md#requirements-derived-from-the-consolidated-stories) | Documentation demonstration | Portable example exercised locally; broader acceptance open |
 | T-099 | [SYS-090](requirements.md#requirements-derived-from-the-consolidated-stories) | Service integration | Planned |
 | T-100 | [SYS-091](requirements.md#requirements-derived-from-the-consolidated-stories) | End-to-end test | Planned |
 | T-101 | [SYS-092](requirements.md#requirements-derived-from-the-consolidated-stories) | Terminal integration | Planned |

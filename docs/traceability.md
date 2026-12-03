@@ -91,10 +91,10 @@
 | SYS-083 | US-088 | V1 | T-091 | P-09.4 | Local protocol and TUI evidence. Full acceptance open |
 | SYS-084 | US-056, US-091 | V1 | T-093 | P-09.6 | Setup and membership design open |
 | SYS-085 | US-092; SYS-019, SYS-020, SYS-022, SYS-064, SYS-065, SYS-067 | V1 proposed | T-094 (demonstration/test) | V1-32 | Proposed baseline; direct PTY and tmux 3.8 synthetic SGR evidence; physical terminal support and operator validation open |
-| SYS-086 | US-102 | V1 | T-095 | P-10.3 | Planned / not run |
-| SYS-087 | US-103 | V1 | T-096 | P-10.1 | Planned / not run |
-| SYS-088 | US-103, US-053 | V1 | T-097 | P-10.2 | Planned / not run |
-| SYS-089 | US-053 | V1 | T-098 | P-10.4 | Planned / not run |
+| SYS-086 | US-102 | V1 | T-095 | P-10.3 | Local terminal integration; broader acceptance open |
+| SYS-087 | US-103 | V1 | T-096 | P-10.1 | Local CLI and controlled idle-read evidence; broader acceptance open |
+| SYS-088 | US-103, US-053 | V1 | T-097 | P-10.2 | Local restart and controlled boundary evidence; remote and broader acceptance open |
+| SYS-089 | US-053 | V1 | T-098 | P-10.4 | Portable example exercised locally; broader agent acceptance open |
 | SYS-090 | US-105 | V1 | T-099 | P-11.1 | Planned / not run |
 | SYS-091 | US-105 | V1 | T-100 | P-11.2 | Planned / not run |
 | SYS-092 | US-107 | V1 | T-101 | P-11.3 | Planned / not run |

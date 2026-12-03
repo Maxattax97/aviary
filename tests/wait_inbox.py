@@ -6,6 +6,7 @@ import time
 
 from support import BINARY, Service
 from terminal_reconnect import restart, stop
+from zeromq_interop import Dealer
 
 
 def main():
@@ -37,14 +38,37 @@ def main():
 
         group = send("group", {"kind": "group"})
         last = send("last", {"kind": "participant", "name": "b"})
+        live = wait(last)
+        time.sleep(0.4)
+        live_group = send("live-group", {"kind": "group"})
+        output, error = live.communicate(timeout=5)
+        assert live.returncode == 0, error
+        assert json.loads(output)["id"] == live_group
+
+        disconnected = wait(live_group)
+        time.sleep(0.4)
         stop(service)
+        _, error = disconnected.communicate(timeout=8)
+        assert disconnected.returncode != 0, error
         restart(service)
+        offline = send("after-restart", {"kind": "participant", "name": "b"})
         for cursor, expected in [(direct, group), (group, last), (direct, group)]:
             result = wait(cursor)
             output, error = result.communicate(timeout=5)
             assert result.returncode == 0, error
             assert json.loads(output)["id"] == expected
+        result = wait(live_group)
+        output, error = result.communicate(timeout=5)
+        assert result.returncode == 0, error
+        assert json.loads(output)["id"] == offline
         assert service.call({"op": "inbox_next", "participant": "c", "after": 0})["message"]["message"]["identity"] == "other"
+        old_client = Dealer(service.address)
+        try:
+            old_client.send("legacy", {"op": "inbox", "participant": "b"}, version=1)
+            legacy = old_client.receive(version=1)["result"]["messages"]
+            assert [item["id"] for item in legacy] == [direct, group, last, live_group, offline]
+        finally:
+            old_client.close()
     print("Recipient wait, group routing, cursor replay and service restart passed")
 
 

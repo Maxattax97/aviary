@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """Exercise explicit group and named operator message routing."""
-from support import Service, Terminal
+import json
+import subprocess
+
+from support import BINARY, Service, Terminal
 
 
 def main():
@@ -12,6 +15,9 @@ def main():
             terminal.expect("Destination: all · group")
             terminal.send("group message\r")
             terminal.expect("Instruction sent")
+            first = service.call({"op": "inbox", "participant": "a"})["messages"][0]["id"]
+            waiter = subprocess.Popen([str(BINARY), "wait-inbox", service.address, "a", "--after", str(first)],
+                                      stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
 
             terminal.send("m")
             terminal.expect("Destination: all · group")
@@ -35,6 +41,9 @@ def main():
             assert len(service.call({"op": "inbox", "participant": "a"})["messages"]) == 1
             terminal.send("\r")
             terminal.expect("Instruction sent")
+            output, error = waiter.communicate(timeout=5)
+            assert waiter.returncode == 0, error
+            assert json.loads(output)["message"]["body"] == "direct message"
 
             terminal.send("m")
             terminal.expect("Destination: all · group")

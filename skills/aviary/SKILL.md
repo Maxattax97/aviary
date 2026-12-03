@@ -44,6 +44,23 @@ aviary call "$AVIARY_ADDR" "$inbox"
 
 Use `inbox_page` and `notices_page` with `offset`, following `next_offset` until null. Submit completed work with `submit_notice`; use `decision_queue` to read pending decisions. For larger operations, pass JSON on stdin with `aviary call ADDRESS - < operation.json`.
 
+## Recover after an agent restart
+
+Keep the service database identity, participant label, last **processed** inbox ID, last processed decision-event ID, and IDs of outstanding decision and reply requests in durable agent state. Preserve submission identities and exact payloads until their outcomes are known. The following single-pass example uses `AVIARY_AGENT`, `AVIARY_AFTER` (the last processed inbox ID, or 0), `AVIARY_EVENT_AFTER` (the last processed decision-event ID, or 0), `AVIARY_DECISION_ID` (an outstanding decision), and `AVIARY_REQUEST_ID` (an outstanding message expecting a reply). Repeat the decision and response lookups for each retained outstanding ID; omit a lookup when there is no such outstanding request.
+
+```sh
+inbox_next=$(python3 -c 'import json,os; print(json.dumps({"op":"inbox_next","participant":os.environ["AVIARY_AGENT"],"after":int(os.environ["AVIARY_AFTER"])}))')
+events=$(python3 -c 'import json,os; print(json.dumps({"op":"decision_events","agent":os.environ["AVIARY_AGENT"],"after":int(os.environ["AVIARY_EVENT_AFTER"])}))')
+decision=$(python3 -c 'import json,os; print(json.dumps({"op":"get","id":int(os.environ["AVIARY_DECISION_ID"])}))')
+reply=$(python3 -c 'import json,os; print(json.dumps({"op":"get_message_response","id":int(os.environ["AVIARY_REQUEST_ID"])}))')
+aviary call "$AVIARY_ADDR" "$inbox_next"
+aviary call "$AVIARY_ADDR" "$events"
+aviary call "$AVIARY_ADDR" "$decision"
+aviary call "$AVIARY_ADDR" "$reply"
+```
+
+Process an inbox item before saving its `id` as the next exclusive position, then repeat `inbox_next` until `message` is null. Process decision events in ID order, persist the last processed event ID, and follow `next_after` when present. Decision events currently report deferrals; answers are recovered by `get` for retained decision IDs, and message replies by `get_message_response` for retained request IDs. Null answers and replies are still pending. Unknown submissions must be retried with their original identity and exact payload to recover their IDs. After draining the inbox, `aviary wait-inbox "$AVIARY_ADDR" "$AVIARY_AGENT" --after "$AVIARY_AFTER"` blocks for the next message; restart it from the last processed position after a disconnect. Cursor positions belong to one participant and database and do not mark work handled. Replaying after a crash is possible, so processing must tolerate duplicates.
+
 The service has no authentication, authorization, or encryption. Participant and channel names route communications; they do not establish identity or access control. Use only on the configured trusted deployment. The protocol is provisional; coordinate client updates with the service and current CLI documentation.
 
 ## Shared work
