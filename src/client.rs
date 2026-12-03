@@ -1110,6 +1110,8 @@ struct Composer {
     selection_anchor: Option<usize>,
     confirm_discard: bool,
     target_draft: Option<String>,
+    target_cursor: usize,
+    target_selection_anchor: Option<usize>,
 }
 impl Composer {
     fn instruction() -> io::Result<Self> {
@@ -2211,7 +2213,15 @@ impl View {
                 return Action::None;
             }
             if let Some(target) = &mut composer.target_draft {
-                target.extend(text.chars().filter(|c| !c.is_control()));
+                let filtered: String = text.chars().filter(|c| !c.is_control()).collect();
+                if !filtered.is_empty() {
+                    insert_draft(
+                        target,
+                        &mut composer.target_cursor,
+                        &mut composer.target_selection_anchor,
+                        &filtered,
+                    );
+                }
                 return Action::Redraw;
             }
             if composer.reply_to.is_none() {
@@ -2345,22 +2355,16 @@ impl View {
                             composer.fields[2] = target.clone();
                             composer.target_draft = None;
                         }
-                        KeyCode::Backspace => {
-                            target.pop();
-                        }
                         KeyCode::Char('d') if key.modifiers.contains(KeyModifiers::CONTROL) => {
                             composer.fields[2].clear();
                             composer.target_draft = None;
                         }
-                        KeyCode::Char(c)
-                            if !c.is_control()
-                                && !key
-                                    .modifiers
-                                    .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) =>
-                        {
-                            target.push(c)
-                        }
-                        _ => {}
+                        _ => edit_draft_key(
+                            target,
+                            &mut composer.target_cursor,
+                            &mut composer.target_selection_anchor,
+                            key,
+                        ),
                     }
                     return Action::Redraw;
                 }
@@ -2374,6 +2378,8 @@ impl View {
                             && composer.error.is_none() =>
                     {
                         composer.target_draft = Some(composer.fields[2].clone());
+                        composer.target_cursor = composer.fields[2].graphemes(true).count();
+                        composer.target_selection_anchor = None;
                     }
                     KeyCode::Enter => {
                         if let Some(work) = composer.work() {
@@ -4547,8 +4553,22 @@ Ctrl-G opens help anywhere; Ctrl-C quits";
                 return render(screen, view, &output);
             }
             if let Some(target) = &composer.target_draft {
-                println!("Choose recipient on channel all\r\nName: {}\r\nEnter selects a nonempty name; Ctrl-D selects group; Esc cancels.", safe(target));
-                return render(screen, view, &output);
+                let (width, _) = terminal::size().unwrap_or((80, 24));
+                let (visible, column, highlighted) = draft_preview(
+                    target,
+                    composer.target_cursor,
+                    composer.target_selection_anchor,
+                    width.saturating_sub(6),
+                );
+                let row = output.lines().count() + 1;
+                println!("Choose recipient on channel all\r\nName: {visible}\r\n{}^\r\nEnter selects a nonempty name; Ctrl-D selects group; Esc cancels.", " ".repeat(column + 6));
+                return render_with_cursor(
+                    screen,
+                    view,
+                    &output,
+                    (!view.busy).then_some((row, column + 6)),
+                    highlighted.map(|(lo, hi)| (row, lo + 6, hi + 6)),
+                );
             }
             let body = &composer.fields[3];
             let (width, _) = terminal::size().unwrap_or((80, 24));

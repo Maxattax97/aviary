@@ -572,3 +572,7 @@ Shift with Left/Right or Home/End extends a visible selection in instruction, sh
 ## Reply editor controls (2026-12-03)
 
 Reply identity and text fields use the same grapheme-aware navigation, selection and block-cursor presentation as instruction drafts. Ctrl-N inserts a newline in the reply body; the review represents it with `↵` before explicit confirmation. The existing review stage retains the exact reply and identity for an unchanged retry after an unconfirmed result. Selection and cursor support in recipient, search and history lookup fields remain open.
+
+## Recipient editor controls (2026-12-03)
+
+The named-recipient editor has an independent grapheme-aware cursor and selection. Typing and control-filtered paste replace the selection; Enter chooses the nonempty name, Ctrl-D chooses the group, and Escape discards recipient edits. Opening and cancelling the editor preserve the instruction body and its own cursor/selection. A recipient remains a routing label, and the service validates it against immutable `all` membership. Search and history lookup editing remain open.
