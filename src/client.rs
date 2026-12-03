@@ -48,11 +48,24 @@ fn rejection(error: &crate::error::AppError) -> bool {
         if matches!(message.as_str(), "invalid request" | "identity conflict" | "request not found" | "request already answered" | "invalid option"))
 }
 
+fn valid_message_ack(response: &serde_json::Value) -> bool {
+    response
+        .get("id")
+        .and_then(serde_json::Value::as_i64)
+        .is_some_and(|id| id > 0)
+        && response
+            .get("audience_size")
+            .is_none_or(|value| value.as_u64().is_some_and(|count| count > 0))
+        && response
+            .get("listener_presence")
+            .is_none_or(|value| value.as_str() == Some("unknown"))
+}
+
 async fn submit_checked(address: &str, operation: &Operation) -> Result<serde_json::Value> {
     let response = network::call(address, operation).await?;
     let id = response.get("id").and_then(serde_json::Value::as_i64);
     let valid = match operation {
-        Operation::SendMessage { .. } => id.is_some_and(|id| id > 0),
+        Operation::SendMessage { .. } => valid_message_ack(&response),
         Operation::SendFollowup { .. } => id.is_some_and(|id| id > 0),
         Operation::SubmitWork { .. } => id.is_some_and(|id| id > 0),
         Operation::ReplyMessage { reply } => {
@@ -3933,10 +3946,14 @@ pub async fn terminal(address: &str, stale_after: u64) -> Result<()> {
                 let (is_instruction, is_notice, is_defer, result) = result.map_err(|error| crate::error::AppError::Task(error.to_string()))?;
                 if is_instruction {
                     match result {
-                        Ok(_response) => {
+                        Ok(response) => {
                             let label = if view.composer.as_ref().is_some_and(|composer| composer.reply_to.is_some()) { "Reply" } else if view.composer.as_ref().is_some_and(|composer| composer.shared_work) { "Shared work" } else if view.composer.as_ref().is_some_and(|composer| composer.followup.is_some()) { "Follow-up" } else { "Instruction" };
+                            let feedback = if label == "Instruction" {
+                                let audience = response.get("audience_size").and_then(serde_json::Value::as_u64).map_or_else(|| "unknown".to_owned(), |n| n.to_string());
+                                format!("Instruction sent · audience {audience} · listener presence unknown")
+                            } else { format!("{label} sent") };
                             view.composer = None;
-                            view.status = Some(format!("{label} sent"));
+                            view.status = Some(feedback);
                             view.status_expires = Some(Instant::now() + Duration::from_secs(4));
                         }
                         Err(error) => { if let Some(composer) = &mut view.composer {
@@ -5621,6 +5638,16 @@ fn display_queue_at<B: Backend>(
             action_status = Some(warning.to_string());
         }
     }
+    if terminal::size().is_ok_and(|(width, _)| width < 60) {
+        if let Some(status) = &mut action_status {
+            if status.starts_with("Instruction sent · audience ") {
+                *status = status.replace(
+                    " · listener presence unknown",
+                    "\nListener presence: unknown",
+                );
+            }
+        }
+    }
     let refresh_status = if view.connection_unavailable {
         Some("Live updates disconnected; reconnecting")
     } else if terminal::size().is_ok_and(|(w, _)| w < 60) {
@@ -5631,17 +5658,15 @@ fn display_queue_at<B: Backend>(
     let use_color = std::env::var_os("NO_COLOR").is_none()
         && std::env::var("TERM").ok().as_deref() != Some("dumb");
     let accent = if use_color { Color::Cyan } else { Color::Reset };
-    let footer_height = if refresh_status.is_some() && action_status.is_some() {
+    let footer_height: u16 = if refresh_status.is_some() && action_status.is_some() {
         3
     } else {
         2
-    } + u16::from(
-        view.draft_request_missing
-            && (view.busy
-                || view.status.is_some()
-                || view.suspended_instruction.is_some()
-                || view.suspended_answer.is_some()),
-    );
+    };
+    let footer_height = footer_height
+        + action_status.as_ref().map_or(0, |status| {
+            status.lines().count().saturating_sub(1).min(2) as u16
+        });
     let size = screen.size()?;
     let selection_area =
         queue_detail_content_area(Rect::new(0, 0, size.width, size.height), footer_height);
@@ -5954,6 +5979,20 @@ fn render_with_cursor(
 mod tests {
     use super::*;
     use crate::protocol::DecisionRequest;
+
+    #[test]
+    fn message_ack_metadata_is_optional_but_validated() {
+        use serde_json::json;
+        assert!(valid_message_ack(&json!({"id": 7})));
+        assert!(valid_message_ack(
+            &json!({"id": 7, "audience_size": 2, "listener_presence": "unknown"})
+        ));
+        assert!(!valid_message_ack(&json!({"id": 7, "audience_size": 0})));
+        assert!(!valid_message_ack(
+            &json!({"id": 7, "listener_presence": "listening"})
+        ));
+        assert!(!valid_message_ack(&json!({"id": 0})));
+    }
 
     #[test]
     fn freshness_boundary_and_unknown_clock_are_explicit() {

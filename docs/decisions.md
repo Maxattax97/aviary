@@ -588,3 +588,7 @@ The additive `message_receipts_page` operation reads the retained acceptance-tim
 ## Recipient history view (2026-12-03)
 
 Message history offers a fourth section for the accepted audience and recorded per-recipient state. The view labels `unacknowledged` as no recorded state; it does not assert non-delivery or neglect. `[` and `]` traverse bounded pages, `R` rereads the current page, and an unavailable read is displayed explicitly. Pages are separate snapshots, so recorded states may change between them. Message history can be opened by ID or from search/inbox. The service must support `message_receipts_page`. Operator review, cross-machine and OS-crash evidence remain open.
+
+## Message audience feedback (2026-12-03)
+
+`send_message` acknowledgment now includes the count of recipients in the committed snapshot and `listener_presence: "unknown"`; an identical retry obtains its count from the stored snapshot. The terminal displays the count only when a valid acknowledgment arrives and treats missing metadata from an older service as unknown. It never infers a participant listener from generic subscribers, message acceptance or recorded reads. There is no participant-specific presence source yet, so known presence and T-136 remain open. The acknowledgment fields are additive; coordinate clients with strict response schemas. Follow-up and reply acknowledgments have not gained audience feedback.

@@ -63,6 +63,9 @@ def main() -> None:
                         if not dropped.is_set():
                             dropped.set()
                             continue
+                        if os.environ.get("AVIARY_TEST_LEGACY_ACK"):
+                            response["result"].pop("audience_size", None)
+                            response["result"].pop("listener_presence", None)
                     raw = json.dumps(response).encode()
                     dealer.check(lib.zmq_send(router, route, size, 2))  # SNDMORE
                     dealer.check(lib.zmq_send(router, raw, len(raw), 0))
@@ -123,7 +126,12 @@ def main() -> None:
                 inbox = service.call({"op": "inbox", "participant": "worker"})["messages"]
                 assert len(inbox) == 1 and inbox[0]["message"]["body"] == "Commit once"
                 terminal.send("\r")
-                terminal.expect("Instruction sent")
+                audience = "unknown" if os.environ.get("AVIARY_TEST_LEGACY_ACK") else "1"
+                if os.environ.get("AVIARY_TEST_NARROW"):
+                    terminal.expect(f"Instruction sent · audience {audience}")
+                    terminal.expect("Listener presence: unknown")
+                else:
+                    terminal.expect(f"Instruction sent · audience {audience} · listener presence unknown")
                 deadline = time.monotonic() + 6
                 expired = False
                 while time.monotonic() < deadline:

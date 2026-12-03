@@ -55,6 +55,8 @@ aviary call "$AVIARY_ADDR" '{"op":"create_channel","channel":{"name":"all","memb
 
 Use the actual deployment labels. Channel membership is immutable: repeating the same membership is safe, but a different membership under `all` fails and does not replace it. Aviary does not automatically create the channel or enroll participants. Group messages address all other members at acceptance; shared work is a separate queue. Labels route messages and do not authenticate participants.
 
+The message acknowledgment includes the accepted `audience_size` and `listener_presence: "unknown"` on current services. These report the committed recipient snapshot and the absence of presence evidence, not a read receipt; older services return only the ID.
+
 The channel must already include the sender and recipient. Set `AVIARY_KEY` to a fresh identity for this message, and set `AVIARY_CHANNEL` and `AVIARY_RECIPIENT`. Inbox reads do not remove messages.
 
 ```sh

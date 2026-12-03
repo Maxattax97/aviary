@@ -1405,8 +1405,15 @@ impl Storage {
             .bind(&message.identity).bind(&payload).execute(&mut *tx).await?.rows_affected() == 1;
         if !inserted {
             let id = Self::retry_id(&mut tx, &message.identity, "message", &payload).await?;
+            let audience_size: i64 =
+                sqlx::query_scalar("SELECT COUNT(*) FROM message_recipients WHERE message_id=?")
+                    .bind(id)
+                    .fetch_one(&mut *tx)
+                    .await?;
             tx.commit().await?;
-            return Ok(json!({"id":id}));
+            return Ok(
+                json!({"id":id,"audience_size":audience_size,"listener_presence":"unknown"}),
+            );
         }
         let members: Option<String> =
             sqlx::query_scalar("SELECT members FROM channels WHERE name = ?")
@@ -1428,6 +1435,7 @@ impl Storage {
         if recipients.is_empty() {
             return Err(AppError::InvalidRequest);
         }
+        let audience_size = recipients.len();
         let id = sqlx::query("INSERT INTO messages (identity, payload) VALUES (?, ?)")
             .bind(&message.identity)
             .bind(&payload)
@@ -1447,7 +1455,7 @@ impl Storage {
             .execute(&mut *tx)
             .await?;
         tx.commit().await?;
-        Ok(json!({"id":id}))
+        Ok(json!({"id":id,"audience_size":audience_size,"listener_presence":"unknown"}))
     }
 
     async fn reply_message(&self, reply: MessageReply) -> Result<Value> {

@@ -19,7 +19,7 @@ def main():
             terminal.send("m")
             terminal.expect("Destination: all · group")
             terminal.send("group message\r")
-            terminal.expect("Instruction sent")
+            terminal.expect("Instruction sent · audience 2 · listener presence unknown")
             first = service.call({"op": "inbox", "participant": "a"})["messages"][0]["id"]
             waiter = subprocess.Popen([str(BINARY), "wait-inbox", service.address, "a", "--after", str(first)],
                                       stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
@@ -45,7 +45,7 @@ def main():
             terminal.send("direct message")
             assert len(service.call({"op": "inbox", "participant": "a"})["messages"]) == 1
             terminal.send("\r")
-            terminal.expect("Instruction sent")
+            terminal.expect("Instruction sent · audience 1 · listener presence unknown")
             output, error = waiter.communicate(timeout=5)
             assert waiter.returncode == 0, error
             assert json.loads(output)["message"]["body"] == "direct message"

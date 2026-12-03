@@ -841,8 +841,8 @@ The linked requirements specify the test fixtures and observable pass conditions
 | T-132 | [SYS-123](requirements.md#requirements-derived-from-the-consolidated-stories) | Terminal integration | Recipient states, refresh, paging and service restart locally exercised; broader acceptance open |
 | T-133 | [SYS-124](requirements.md#requirements-derived-from-the-consolidated-stories) | Conflict test | Planned |
 | T-134 | [SYS-125](requirements.md#requirements-derived-from-the-consolidated-stories) | Policy test | Planned |
-| T-135 | [SYS-126](requirements.md#requirements-derived-from-the-consolidated-stories) | Service integration | Planned |
-| T-136 | [SYS-127](requirements.md#requirements-derived-from-the-consolidated-stories) | Service integration | Planned |
+| T-135 | [SYS-126](requirements.md#requirements-derived-from-the-consolidated-stories) | Service integration | Direct/group counts and retry locally exercised; broader acceptance open |
+| T-136 | [SYS-127](requirements.md#requirements-derived-from-the-consolidated-stories) | Service integration | Unknown presence exercised; known presence remains unimplemented |
 | T-137 | [SYS-128](requirements.md#requirements-derived-from-the-consolidated-stories) | Restart test | Planned |
 | T-138 | [SYS-129](requirements.md#requirements-derived-from-the-consolidated-stories) | Scenario demonstration | Planned |
 | T-139 | [SYS-130](requirements.md#requirements-derived-from-the-consolidated-stories) | Protocol test | Planned |
@@ -861,3 +861,7 @@ The 2026-12-03 continuation passed `cargo test --locked -- --test-threads=1` (51
 ## Recipient history terminal (2026-12-03)
 
 `tests/receipt_history_terminal.py` displayed a three-recipient group with recorded read, handled and unacknowledged states, refreshed after a state change, showed an unavailable read during service interruption and recovered after restart. It traversed 105 recipients over two pages and back. An initial test expected the previous page at its first row; history intentionally returns to the end of a previous page, so the fixture now moves Home before checking its first row. `cargo test --locked -- --test-threads=1` passed 56 unit and 33 integration tests; `history_terminal.py`, `search_terminal.py`, `message_receipts.py` and `tmux_smoke.py` passed locally. This is local PTY and process-restart evidence, not representative operator, remote or OS-crash acceptance.
+
+## Message audience feedback (2026-12-03)
+
+`message_receipts.py` compared direct and 105-recipient group acknowledgment counts to retained audience pages and retried each identity after process restart. `named_recipient_terminal.py` checked group and direct counts and unknown listener presence in the terminal. A dropped-acknowledgment proxy exercised the identical retry and, with `AVIARY_TEST_LEGACY_ACK=1`, removed the new fields to verify older-service fallback. A unit test checks malformed audience and presence metadata is not accepted as a valid acknowledgment. The lost-ack workflow also passed in a 40×12 pane with both count and unknown-presence feedback visible. `cargo test --locked -- --test-threads=1` passed 57 unit and 33 integration tests; `terminal_pty.py`, `receipt_history_terminal.py`, `skill_smoke.py` and `zeromq_interop.py` passed locally. No participant-specific presence source was exercised; known listener presence, follow-up/reply feedback, remote and representative acceptance remain open.
