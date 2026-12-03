@@ -4135,6 +4135,12 @@ fn safe(text: &str) -> String {
         .map(|c| if c.is_control() { ' ' } else { c })
         .collect()
 }
+// Preserve supplied paragraphs in detail views without emitting terminal controls.
+fn safe_multiline(text: &str) -> String {
+    text.chars()
+        .map(|c| if c == '\n' || !c.is_control() { c } else { ' ' })
+        .collect()
+}
 // Reserve rows for headers and controls, and allow two terminal columns per
 // character so ordinary wide characters do not crowd the controls off screen.
 fn detail_page_size() -> usize {
@@ -4161,18 +4167,18 @@ fn detail_pages(request: &crate::protocol::DecisionRequest, option: Option<usize
         };
         format!(
             "Answer: {}\nRecommendation reason: {}",
-            safe(answer),
-            safe(reason)
+            safe_multiline(answer),
+            safe_multiline(reason)
         )
     } else {
         let reason = request.reason.as_deref().unwrap_or("(none supplied)");
         let mut content = format!(
             "Agent: {}\nQuestion: {}\nExplanation: {}\nSupporting context: {}\nAgent reason/context: {}",
             safe(&request.agent),
-            safe(&request.question),
-            safe(explanation),
-            safe(context),
-            safe(reason)
+            safe_multiline(&request.question),
+            safe_multiline(explanation),
+            safe_multiline(context),
+            safe_multiline(reason)
         );
         if let Some(detail) = &request.action_detail {
             content.push_str(&format!(
@@ -5091,14 +5097,14 @@ fn display_queue_at<B: Backend>(
                 let mut text = format!(
                     "From: {}\nQuestion: {}\nImportance: {}\nReceived: {received}\nAge: {age}\n",
                     safe(&r.agent),
-                    safe(&r.question),
+                    safe_multiline(&r.question),
                     item.importance
                 );
                 if let Some(explanation) = &r.explanation {
-                    text.push_str(&format!("Explanation: {}\n", safe(explanation)));
+                    text.push_str(&format!("Explanation: {}\n", safe_multiline(explanation)));
                 }
                 if let Some(context) = &r.context {
-                    text.push_str(&format!("Context: {}\n", safe(context)));
+                    text.push_str(&format!("Context: {}\n", safe_multiline(context)));
                 }
                 if let Some(detail) = &r.action_detail {
                     text.push_str(&format!(
@@ -5109,7 +5115,7 @@ fn display_queue_at<B: Backend>(
                 if r.recommendation.is_some() {
                     text.push_str(&format!(
                         "Recommendation: first answer\nRecommendation reason: {}\n",
-                        safe(r.reason.as_deref().unwrap_or(""))
+                        safe_multiline(r.reason.as_deref().unwrap_or(""))
                     ));
                 }
                 text.push_str("Answers:\n");
@@ -5121,7 +5127,11 @@ fn display_queue_at<B: Backend>(
                         " "
                     };
                     let option_start = text.chars().count();
-                    text.push_str(&format!("{mark} {}. {}\n", position + 1, safe(option)));
+                    text.push_str(&format!(
+                        "{mark} {}. {}\n",
+                        position + 1,
+                        safe_multiline(option)
+                    ));
                     if view.selected == Some(position) {
                         selected_option_range = Some((option_start, text.chars().count() - 1));
                     }
@@ -5131,6 +5141,7 @@ fn display_queue_at<B: Backend>(
                 } else {
                     " "
                 };
+                let custom_start = text.chars().count();
                 text.push_str(&format!(
                     "{mark} {}. Custom answer{}",
                     view.choices().len() + 1,
@@ -5140,6 +5151,9 @@ fn display_queue_at<B: Backend>(
                         String::new()
                     }
                 ));
+                if view.selected == Some(view.choices().len()) {
+                    selected_option_range = Some((custom_start, text.chars().count()));
+                }
                 text
             })
             .unwrap_or_else(|| "No decisions".into());
@@ -5323,7 +5337,9 @@ fn display_queue_at<B: Backend>(
             }
             .min(max_scroll);
             if !view.inbox_view && !view.notice_view && !view.list_focus && view.follow_answer {
-                if let Some(answer_line) = lines.iter().position(|(line, _)| line.starts_with("> "))
+                if let Some(answer_line) = lines
+                    .iter()
+                    .position(|(_, start)| is_selected_option_line(*start, selected_option_range))
                 {
                     scroll = answer_line
                         .saturating_sub(inner_height.saturating_sub(2))
@@ -6117,6 +6133,60 @@ mod tests {
                 .collect::<String>(),
             "a👩‍💻e\u{301}鳥z"
         );
+    }
+
+    #[test]
+    fn decision_paragraphs_preserve_lines_and_resize_anchor() -> Result<()> {
+        use ratatui::backend::TestBackend;
+        let mut item = request(None, 1);
+        item.request.question = "First line\nSecond line".into();
+        item.request.explanation = Some("Paragraph one\n\n- first bullet\n- second bullet\n> untrusted marker\n\u{1b}[31m literal".into());
+        item.request.options[0] = "Accept\nwith detail".into();
+        let mut view = View::new();
+        view.requests.push(item);
+        view.request_loaded = true;
+        view.selected = Some(0);
+        view.list_focus = false;
+        view.follow_answer = false;
+        let mut screen = Terminal::new(TestBackend::new(100, 24))?;
+        display_queue_at(&mut screen, &mut view, Some(100))?;
+        let rows: Vec<String> = screen
+            .backend()
+            .buffer()
+            .content
+            .chunks(100)
+            .map(|row| row.iter().map(|cell| cell.symbol()).collect())
+            .collect();
+        let row_for = |needle: &str| {
+            rows.iter()
+                .position(|row| row.contains(needle))
+                .expect("fixture text visible")
+        };
+        assert_eq!(row_for("Second line"), row_for("Question: First line") + 1);
+        assert_eq!(row_for("- first bullet"), row_for("Paragraph one") + 2);
+        assert_eq!(row_for("- second bullet"), row_for("- first bullet") + 1);
+        assert!(rows.iter().all(|row| !row.contains('\u{1b}')));
+        assert!(detail_pages(&view.requests[0].request, None)
+            .concat()
+            .contains("Paragraph one\n\n- first bullet"));
+        view.detail_scroll.set(4);
+        display_queue_at(&mut screen, &mut view, Some(100))?;
+        let anchor = view.detail_anchor.get().1;
+        screen.backend_mut().resize(40, 12);
+        display_queue_at(&mut screen, &mut view, Some(100))?;
+        assert_eq!(view.detail_anchor.get().1, anchor);
+        view.follow_answer = true;
+        display_queue_at(&mut screen, &mut view, Some(100))?;
+        let rendered = screen
+            .backend()
+            .buffer()
+            .content
+            .chunks(40)
+            .map(|row| row.iter().map(|cell| cell.symbol()).collect::<String>())
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert!(rendered.contains("> 1. Accept"), "{rendered}");
+        Ok(())
     }
 
     #[test]
