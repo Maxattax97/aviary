@@ -170,7 +170,7 @@ Each item has one primary implementation ticket in the [traceability matrix](tra
 | P-15.1 | P1 | V1-18 | V1 | Adopt per-user service paths and preserve existing stores | storage-path decision, SYS-047 | Per-user resolution, legacy guard, automatic startup and offline backup including WAL and destination conflict exercised locally; broader upgrade verification remains open. SYS-104, SYS-105 / T-113, T-114 |
 | P-15.2 | P2 | V1-14 | V1 | Package the portable skill with the installed CLI | SYS-024 | Bundled skill/reference and installed-example workflow exercised from an isolated binary; broader platform packaging remains open. SYS-106 / T-115 |
 | L-01.1 | P2 | V1-02 | V2 | Apply primary-objective weighting | SYS-038 | Verify objective weighting is visible and explicit priority overrides win. SYS-108 / T-117 |
-| L-01.2 | P1 | P-02 | V2 | Resurface eligible low-priority work | — | Exercise the documented trigger with a controlled clock. SYS-109 / T-118 |
+| L-01.2 | P1 | P-02 | V2 | Resurface eligible low-priority work | — | [Implementation policy proposed](resurfacing-design.md); implementation and controlled-clock exercise remain open. SYS-109 / T-118 |
 | L-01.3 | P1 | V1-01 | V2 | Group duplicate requests | — | Verify deduplication retains original requesters and leaves unrelated work separate. SYS-110 / T-119 |
 | L-05.1 | P3 | V1-12 | V2 | Customize keyboard bindings | SYS-020 | Verify persistence and conflict reporting. SYS-114 / T-123 |
 | L-05.2 | P2 | V1-02 | V2 | Filter the queue by priority | SYS-002 | Verify supported filters leave stored order and priority intact. SYS-115 / T-124 |

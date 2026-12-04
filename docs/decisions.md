@@ -1,5 +1,7 @@
 # Open product and engineering decisions
 
+For V2 periodic decision resurfacing, the [implementation plan](resurfacing-design.md) proposes an opt-in, reviewable policy and an explicit acknowledgment lifecycle. It is a proposal, not implemented behavior or operator acceptance.
+
 ## Mouse-wheel terminal interaction (2026-11-19; proposed)
 
 The proposed US-092 / SYS-085 increment is implemented in the terminal presentation layer using crossterm mouse events. One wheel event moves focused list selection by three rows or content by three visible lines; the paginated decision-detail view moves one page per event. A wheel event is accepted only inside the content area of the already focused pane. Tab or existing mouse focus establishes the pane; non-focused panes, borders, headings, footers, and boundaries have no effect. Existing keyboard controls remain available when no mouse reports arrive. The current pane border indicates focus. T-094 exercised synthetic SGR reports in a direct PTY and through tmux 3.8; physical emulator support and operator validation remain open. This implementation record does not approve the proposed V1 baseline.
