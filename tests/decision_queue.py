@@ -94,9 +94,15 @@ def main() -> None:
         legacy.call({"op": "set_deferred", "id": first, "deferred": True})
         stop(legacy)
         with sqlite3.connect(Path(legacy.directory.name) / "state.sqlite") as db:
-            db.execute("DROP TABLE decision_events")
-            db.execute("DROP TABLE decision_queue_positions")
-            db.execute("DROP TABLE decision_queue_clock")
+            # Construct a genuine pre-versioned store. Dropping only the
+            # queue tables from a current-version database is corruption,
+            # not a legacy migration fixture.
+            tables = db.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'").fetchall()
+            for (name,) in tables:
+                if name not in {"requests", "request_attention"}:
+                    db.execute('DROP TABLE "' + name.replace('"', '""') + '"')
+            db.execute("ALTER TABLE requests DROP COLUMN received_at")
+            db.execute("PRAGMA user_version = 0")
         restart(legacy)
         assert [item["id"] for item in legacy.call({"op": "decision_queue"})["requests"]] == [second, first]
         assert legacy.call({"op": "submit", "request": old})["id"] == first
