@@ -2120,6 +2120,8 @@ impl Storage {
                     request,
                     importance,
                     deferred,
+                    pending_count: None,
+                    total_count: None,
                     project_id,
                 })?;
                 if !page.push(item)? {
@@ -2181,6 +2183,8 @@ impl Storage {
                         request,
                         importance,
                         deferred,
+                        pending_count: None,
+                        total_count: None,
                         project_id,
                     })
                 },

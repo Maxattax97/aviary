@@ -825,7 +825,7 @@ The linked requirements specify the test fixtures and observable pass conditions
 | T-116 | [SYS-107](requirements.md#requirements-derived-from-the-consolidated-stories) | Terminal and protocol test | Protocol, renderer and terminal inspection locally exercised; broader acceptance open |
 | T-117 | [SYS-108](requirements.md#requirements-derived-from-the-consolidated-stories) | Scenario test | Planned |
 | T-118 | [SYS-109](requirements.md#requirements-derived-from-the-consolidated-stories) | Controlled-clock test | Local storage boundary and terminal timing/reconnect exercised; broader clock and operator acceptance open |
-| T-119 | [SYS-110](requirements.md#requirements-derived-from-the-consolidated-stories) | Scenario test | Grouped service reads locally exercised; terminal presentation and broader acceptance open |
+| T-119 | [SYS-110](requirements.md#requirements-derived-from-the-consolidated-stories) | Scenario test | Grouped service and terminal locally exercised; resurfacing integration and broader acceptance open |
 | T-120 | [SYS-111](requirements.md#requirements-derived-from-the-consolidated-stories) | Scenario test | Planned |
 | T-121 | [SYS-112](requirements.md#requirements-derived-from-the-consolidated-stories) | Scenario test | Planned |
 | T-122 | [SYS-113](requirements.md#requirements-derived-from-the-consolidated-stories) | Protocol demonstration | Planned |
@@ -883,3 +883,9 @@ The commit hook's mutating clippy-fix step was skipped because it refuses the pr
 ## Grouped decision service reads (2026-12-03)
 
 `grouped_decisions.py` exercised exact-content requests from different agents at different priorities, separate questions and contexts, individual answering and retained requester states after a service restart. Three 350,000-character requests exercised bounded member pages and their continuation. The existing individual queue remains unchanged and `decision_queue.py` passed after the legacy fixture repair. With loopback access, `cargo test --locked -- --test-threads=1` passed 60 unit and 33 integration tests; `terminal_pty.py` and `skill_smoke.py` passed. Group presentation in the terminal, concurrent group changes, large-store cost, remote operation, OS-crash recovery and representative operator acceptance remain open.
+
+## Grouped decision terminal (2026-12-03)
+
+`grouped_decisions_terminal.py` displayed one group for matching requests and a separate unrelated decision, inspected both requester states, observed one answer while the inspector was open, recovered the inspector after service restart, opened an original history and answered the other request independently. Nine 120,000-character records exercised next and previous requester pages. A higher-priority duplicate arriving during custom-answer entry left the original target and draft intact. A 40×12 renderer check with long context kept the question, target ID and individual-answer scope visible. With loopback access, `cargo test --locked -- --test-threads=1` passed 61 unit and 33 integration tests, and the grouped service, regular terminal, arrival, partial-refresh, history, resurfacing and skill workflows passed locally. The resurfacing view still lists due members individually; broader concurrency, large-store performance, remote, OS-crash and representative operator acceptance remain open.
+
+The mutating clippy-fix hook was skipped for this commit because the pre-existing untracked `aviary.sqlite.lock` makes it refuse a dirty worktree; no clippy pass is claimed.

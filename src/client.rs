@@ -239,13 +239,23 @@ async fn fetch_requests(address: &str, offset: usize) -> Result<RequestPage> {
     let page: RequestPage = serde_json::from_value(
         network::call_with_timeout(
             address,
-            &Operation::DecisionQueue { offset },
+            &Operation::GroupedDecisionQueue { offset },
             READ_TIMEOUT_MS,
         )
         .await?,
     )?;
     for request in &page.requests {
         request.request.validate()?;
+        if request.pending_count.is_none_or(|count| count == 0) {
+            return Err(crate::error::AppError::InvalidFrame);
+        }
+        if request
+            .total_count
+            .zip(request.pending_count)
+            .is_none_or(|(total, pending)| total < pending)
+        {
+            return Err(crate::error::AppError::InvalidFrame);
+        }
     }
     if page.next_offset.is_some_and(|next| next <= offset) {
         return Err(crate::error::AppError::InvalidFrame);
@@ -1049,6 +1059,53 @@ struct SearchView {
     error: Option<String>,
 }
 
+#[derive(serde::Deserialize)]
+struct GroupMember {
+    id: i64,
+    request: crate::protocol::DecisionRequest,
+    answer: Option<serde_json::Value>,
+}
+
+#[derive(serde::Deserialize)]
+struct GroupPage {
+    id: i64,
+    members: Vec<GroupMember>,
+    next_offset: Option<usize>,
+}
+
+struct GroupView {
+    id: i64,
+    offset: usize,
+    previous: Vec<usize>,
+    selected: usize,
+    page: Option<GroupPage>,
+    loading: bool,
+    needs_load: bool,
+    epoch: u64,
+    error: Option<String>,
+}
+
+async fn fetch_group(address: &str, id: i64, offset: usize) -> Result<GroupPage> {
+    let page: GroupPage = serde_json::from_value(
+        network::call_with_timeout(
+            address,
+            &Operation::DecisionGroupPage { id, offset },
+            READ_TIMEOUT_MS,
+        )
+        .await?,
+    )?;
+    if page.id != id
+        || page.next_offset.is_some_and(|next| next <= offset)
+        || page
+            .members
+            .iter()
+            .any(|member| member.id <= 0 || member.request.validate().is_err())
+    {
+        return Err(crate::error::AppError::InvalidFrame);
+    }
+    Ok(page)
+}
+
 struct SuspendedAnswer {
     request: PendingRequest,
     text: String,
@@ -1667,6 +1724,7 @@ struct View {
     history: Option<HistoryView>,
     history_lookup: Option<HistoryLookup>,
     search: Option<SearchView>,
+    group: Option<GroupView>,
     overview: Option<OverviewView>,
     notices: Vec<NoticeItem>,
     notice_view: bool,
@@ -1782,6 +1840,7 @@ impl View {
             || self.priority_edit
             || self.history_lookup.is_some()
             || self.search.is_some()
+            || self.group.is_some()
             || self.overview.is_some()
             || width < 40
             || height < 12
@@ -1954,6 +2013,7 @@ impl View {
             || self.editing
             || self.priority_edit
             || self.history.is_some()
+            || self.group.is_some()
             || self.history_lookup.is_some()
             || self.search.is_some()
             || self.overview.is_some()
@@ -2113,6 +2173,7 @@ impl View {
             history: None,
             history_lookup: None,
             search: None,
+            group: None,
             overview: None,
             notices: Vec::new(),
             notice_view: false,
@@ -2731,6 +2792,65 @@ impl View {
                 _ => return Action::None,
             }
             return Action::Redraw;
+        }
+        if let Some(group) = &mut self.group {
+            return match key.code {
+                KeyCode::Esc | KeyCode::Char('q') | KeyCode::Char('G') => Action::CloseGroup,
+                KeyCode::Char('R') => {
+                    group.offset = 0;
+                    group.previous.clear();
+                    group.epoch = group.epoch.wrapping_add(1);
+                    group.loading = true;
+                    group.needs_load = true;
+                    Action::LoadGroup
+                }
+                KeyCode::Down | KeyCode::Char('j') if !group.loading => {
+                    if let Some(page) = &group.page {
+                        group.selected = group
+                            .selected
+                            .saturating_add(1)
+                            .min(page.members.len().saturating_sub(1));
+                    }
+                    Action::Redraw
+                }
+                KeyCode::Up | KeyCode::Char('k') if !group.loading => {
+                    group.selected = group.selected.saturating_sub(1);
+                    Action::Redraw
+                }
+                KeyCode::Char('n') if !group.loading => {
+                    if let Some(next) = group.page.as_ref().and_then(|page| page.next_offset) {
+                        group.previous.push(group.offset);
+                        group.offset = next;
+                        group.selected = 0;
+                        group.loading = true;
+                        group.needs_load = true;
+                        group.epoch = group.epoch.wrapping_add(1);
+                        Action::LoadGroup
+                    } else {
+                        Action::None
+                    }
+                }
+                KeyCode::Char('b') if !group.loading => {
+                    if let Some(previous) = group.previous.pop() {
+                        group.offset = previous;
+                        group.selected = 0;
+                        group.loading = true;
+                        group.needs_load = true;
+                        group.epoch = group.epoch.wrapping_add(1);
+                        Action::LoadGroup
+                    } else {
+                        Action::None
+                    }
+                }
+                KeyCode::Enter if !group.loading => group
+                    .page
+                    .as_ref()
+                    .and_then(|page| page.members.get(group.selected))
+                    .map_or(Action::None, |member| {
+                        Action::OpenHistory(HistoryKind::Decision, member.id)
+                    }),
+                _ => Action::None,
+            };
         }
         if let Some(overview) = &mut self.overview {
             return match key.code {
@@ -3661,6 +3781,7 @@ impl View {
                 Action::Redraw
             }
             KeyCode::Char('H') => Action::OpenHistory(HistoryKind::Decision, request.id),
+            KeyCode::Char('G') => Action::OpenGroup(request.id),
             KeyCode::Char('a') if self.resurfacing => {
                 let id = request.id;
                 let identity = match &self.resurfacing_retry {
@@ -3782,6 +3903,9 @@ enum Action {
     OpenHistory(HistoryKind, i64),
     CloseHistory,
     LoadHistory,
+    OpenGroup(i64),
+    LoadGroup,
+    CloseGroup,
     LoadSearch(String, Option<SearchCursor>),
     CloseSearch,
     LoadOverview,
@@ -3814,6 +3938,7 @@ pub async fn terminal(address: &str, stale_after: u64) -> Result<()> {
     let (_watch, mut changes) = network::watch_changes(address);
     let refresh_trigger = Notify::new();
     let overview_trigger = Notify::new();
+    let group_trigger = Notify::new();
     refresh_trigger.notify_one();
     execute!(
         io::stdout(),
@@ -3840,11 +3965,12 @@ pub async fn terminal(address: &str, stale_after: u64) -> Result<()> {
     let mut history_task: Option<tokio::task::JoinHandle<_>> = None;
     let mut search_task: Option<tokio::task::JoinHandle<Result<SearchPage>>> = None;
     let mut overview_task: Option<tokio::task::JoinHandle<OverviewFetch>> = None;
+    let mut group_task: Option<tokio::task::JoinHandle<_>> = None;
     display(&mut screen, &mut view)?;
     loop {
         let status_deadline = view.status_expires;
         tokio::select! {
-            _ = async { if let Some(deadline) = resurfacing_deadline { time::sleep_until(deadline.into()).await } else { std::future::pending().await } }, if view.resurfacing && !view.editing && !view.help && !view.inbox_view && !view.notice_view && view.history.is_none() && view.overview.is_none() && view.search.is_none() && view.composer.is_none() && resurfacing_deadline.is_some() => {
+            _ = async { if let Some(deadline) = resurfacing_deadline { time::sleep_until(deadline.into()).await } else { std::future::pending().await } }, if view.resurfacing && !view.editing && !view.help && !view.inbox_view && !view.notice_view && view.history.is_none() && view.group.is_none() && view.overview.is_none() && view.search.is_none() && view.composer.is_none() && resurfacing_deadline.is_some() => {
                 resurfacing_deadline = None;
                 generation = generation.wrapping_add(1);
                 view.restart_resurfacing_page();
@@ -3883,7 +4009,16 @@ pub async fn terminal(address: &str, stale_after: u64) -> Result<()> {
                 view.connection_unavailable = !state.connected;
                 if !state.connected { view.decision_count = None; }
                 if !state.connected && view.resurfacing { view.resurfacing_policy = None; resurfacing_deadline = None; }
-                if state.connected && view.resurfacing && !view.editing && !view.help && view.history.is_none() && view.overview.is_none() && view.search.is_none() && view.composer.is_none() {
+                if let Some(group) = &mut view.group {
+                    group.epoch = group.epoch.wrapping_add(1);
+                    group.offset = 0;
+                    group.previous.clear();
+                    group.needs_load = state.connected;
+                    group.loading = state.connected;
+                    if !state.connected { group.error = Some("Connection unavailable".into()); }
+                    if state.connected { group_trigger.notify_one(); }
+                }
+                if state.connected && view.resurfacing && !view.editing && !view.help && view.history.is_none() && view.group.is_none() && view.overview.is_none() && view.search.is_none() && view.composer.is_none() {
                     resurfacing_deadline = None;
                     view.restart_resurfacing_page();
                     generation = generation.wrapping_add(1);
@@ -3908,7 +4043,17 @@ pub async fn terminal(address: &str, stale_after: u64) -> Result<()> {
                     display(&mut screen, &mut view)?;
                 }
             }
-            _ = refresh_trigger.notified(), if !view.help && ((view.history.as_ref().is_some_and(|history| history.needs_load) && history_task.is_none()) || (view.history.is_none() && view.composer.is_none() && refresh.is_none() && submission.is_none())) => {
+            _ = group_trigger.notified(), if view.group.as_ref().is_some_and(|group| group.needs_load) && group_task.is_none() => {
+                if let Some(group) = &mut view.group {
+                    group.needs_load = false;
+                    group.loading = true;
+                    let (id, offset, epoch) = (group.id, group.offset, group.epoch);
+                    let address = address.to_owned();
+                    group_task = Some(tokio::spawn(async move { (id, offset, epoch, fetch_group(&address, id, offset).await) }));
+                    display(&mut screen, &mut view)?;
+                }
+            }
+            _ = refresh_trigger.notified(), if !view.help && ((view.history.as_ref().is_some_and(|history| history.needs_load) && history_task.is_none()) || (view.history.is_none() && view.group.is_none() && view.composer.is_none() && refresh.is_none() && submission.is_none())) => {
                 if let Some(history) = &mut view.history {
                     history.needs_load = false;
                     let (kind, id, section, offset, root_first) = (history.kind, history.id, history.section, history.offset, history.root_first);
@@ -3951,7 +4096,7 @@ pub async fn terminal(address: &str, stale_after: u64) -> Result<()> {
                 let (started, inbox_view, refreshed) = result.map_err(|error| crate::error::AppError::Task(error.to_string()))?;
                 // A refresh started before a queue switch or action must never
                 // replace newer UI state with an obsolete snapshot.
-                if started != generation || inbox_view != view.inbox_view || view.composer.is_some() || view.history.is_some() || view.busy || view.help {
+                if started != generation || inbox_view != view.inbox_view || view.composer.is_some() || view.history.is_some() || view.group.is_some() || view.busy || view.help {
                     refresh_trigger.notify_one();
                     continue;
                 }
@@ -4001,6 +4146,26 @@ pub async fn terminal(address: &str, stale_after: u64) -> Result<()> {
                     || (notices_ok && !view.notice_loaded)
                     || (messages_ok && !view.inbox_loaded) {
                     refresh_trigger.notify_one();
+                }
+            }
+            result = async { match group_task.as_mut() { Some(task) => task.await, None => std::future::pending().await } }, if group_task.is_some() => {
+                group_task = None;
+                let (id, offset, epoch, result) = result.map_err(|error| crate::error::AppError::Task(error.to_string()))?;
+                if let Some(group) = &mut view.group {
+                    if group.id == id && group.offset == offset && group.epoch == epoch {
+                        group.loading = false;
+                        match result {
+                            Ok(page) => {
+                                let selected_id = group.page.as_ref().and_then(|old| old.members.get(group.selected)).map(|member| member.id);
+                                group.selected = selected_id.and_then(|id| page.members.iter().position(|member| member.id == id)).unwrap_or(0);
+                                group.page = Some(page);
+                                group.error = None;
+                            }
+                            Err(error) => { group.page = None; group.error = Some(error.to_string()); }
+                        }
+                    }
+                    if group.needs_load && !view.connection_unavailable { group_trigger.notify_one(); }
+                    display(&mut screen, &mut view)?;
                 }
             }
             result = async {
@@ -4172,7 +4337,7 @@ pub async fn terminal(address: &str, stale_after: u64) -> Result<()> {
                         generation = generation.wrapping_add(1);
                         view.history_lookup = None;
                         let mut history = HistoryView::new(kind, id);
-                        if view.search.is_some() {
+                        if view.search.is_some() || view.group.is_some() {
                             history.section = match kind { HistoryKind::Decision => 0, HistoryKind::Message => 1, HistoryKind::Notice => 2 };
                             history.root_first = true;
                         }
@@ -4187,6 +4352,23 @@ pub async fn terminal(address: &str, stale_after: u64) -> Result<()> {
                     Action::LoadHistory => {
                         generation = generation.wrapping_add(1);
                         display(&mut screen, &mut view)?; refresh_trigger.notify_one();
+                    },
+                    Action::OpenGroup(id) => {
+                        generation = generation.wrapping_add(1);
+                        view.group = Some(GroupView { id, offset: 0, previous: Vec::new(), selected: 0, page: None, loading: true, needs_load: true, epoch: 0, error: None });
+                        group_trigger.notify_one();
+                        display(&mut screen, &mut view)?;
+                    },
+                    Action::LoadGroup => {
+                        group_trigger.notify_one();
+                        display(&mut screen, &mut view)?;
+                    },
+                    Action::CloseGroup => {
+                        if let Some(task) = group_task.take() { task.abort(); }
+                        view.group = None;
+                        generation = generation.wrapping_add(1);
+                        display(&mut screen, &mut view)?;
+                        refresh_trigger.notify_one();
                     },
                     Action::LoadSearch(query, after) => {
                         let address = address.to_owned();
@@ -4772,6 +4954,7 @@ fn display(screen: &mut Screen, view: &mut View) -> Result<()> {
     if view.help {
         let help = "Mouse: drag across text; release copies the selection
 Decisions: h/l request; j/k or 1-9 choose; Enter confirms; f follow-up
+G inspect grouped requesters; each answer targets only the displayed request
 d defer; U retry unconfirmed deferral; p importance; c context; o answer detail
 r resurfacing; a acknowledge due item; A retry unconfirmed acknowledgment
 Tab focus; d defers to queue bottom
@@ -5105,6 +5288,51 @@ Ctrl-G opens help anywhere; Ctrl-C quits";
             },
         )?);
         return Ok(());
+    }
+    if let Some(group) = &view.group {
+        println!("Decision group #{}\r\n", group.id);
+        if view.connection_unavailable {
+            println!("Unavailable: connection disconnected.");
+        } else if group.loading {
+            println!("Loading requesters...");
+        } else if let Some(error) = &group.error {
+            println!("Unavailable: {}\r\nR retries.", safe(error));
+        } else if let Some(page) = &group.page {
+            let capacity = usize::from(
+                terminal::size()
+                    .map_or(24, |(_, height)| height)
+                    .saturating_sub(9),
+            )
+            .max(1);
+            let start = group.selected.saturating_sub(capacity.saturating_sub(1));
+            for (index, member) in page.members.iter().enumerate().skip(start).take(capacity) {
+                let state = if member.answer.is_some() {
+                    "answered"
+                } else {
+                    "pending"
+                };
+                let marker = if index == group.selected { ">" } else { " " };
+                println!(
+                    "{marker} #{} {} · {state}",
+                    member.id,
+                    preview(&member.request.agent)
+                );
+            }
+            if let Some(member) = page.members.get(group.selected) {
+                if let Some(answer) = &member.answer {
+                    let value = answer
+                        .get("value")
+                        .and_then(serde_json::Value::as_str)
+                        .unwrap_or("(unavailable)");
+                    println!("\r\nAnswer: {}", preview(value));
+                }
+            }
+            if page.next_offset.is_some() {
+                println!("More requesters available.");
+            }
+        }
+        println!("\r\nj/k select · n/b pages · Enter history · q returns");
+        return render(screen, view, &output);
     }
     if let Some(overview) = &view.overview {
         if overview.shared_mode {
@@ -5678,9 +5906,12 @@ fn display_queue_at<B: Backend>(
             .iter()
             .map(|item| {
                 format!(
-                    "[{}] {}",
+                    "[{}] {}{}",
                     receipt_labels(item.received_at, now).1,
-                    safe(&item.request.question)
+                    safe(&item.request.question),
+                    item.total_count
+                        .filter(|count| *count > 1)
+                        .map_or_else(String::new, |_| " · group".into())
                 )
             })
             .collect::<Vec<_>>();
@@ -5690,11 +5921,15 @@ fn display_queue_at<B: Backend>(
                 let r = &item.request;
                 let (received, age) = receipt_labels(item.received_at, now);
                 let mut text = format!(
-                    "From: {}\nQuestion: {}\nImportance: {}\nReceived: {received}\nAge: {age}\n",
+                    "From: {} (request #{})\nQuestion: {}\nImportance: {}\nReceived: {received}\nAge: {age}\n",
                     safe(&r.agent),
+                    item.id,
                     safe_multiline(&r.question),
                     item.importance
                 );
+                if let Some(total) = item.total_count.filter(|count| *count > 1) {
+                    text = format!("{} pending of {total} · G inspect originals\nAnswer applies to #{} only\n{text}", item.pending_count.map_or_else(|| "?".into(), |count| count.to_string()), item.id);
+                }
                 if view.resurfacing {
                     text = format!("{resurfacing_policy}a acknowledges · A retries\n{text}");
                 }
@@ -5780,7 +6015,19 @@ fn display_queue_at<B: Backend>(
             } else {
                 "Decisions"
             },
-            "Decision".into(),
+            item.map(|item| {
+                if let Some(total) = item.total_count.filter(|count| *count > 1) {
+                    format!(
+                        "Decision #{} · {} pending/{total} total",
+                        item.id,
+                        item.pending_count
+                            .map_or_else(|| "?".into(), |count| count.to_string())
+                    )
+                } else {
+                    format!("Decision #{}", item.id)
+                }
+            })
+            .unwrap_or_else(|| "Decision".into()),
             rows,
             view.current,
             view.request_next.is_some(),
@@ -6078,6 +6325,11 @@ fn display_queue_at<B: Backend>(
                 }
             } else if view.resurfacing {
                 "a acknowledge · r decisions · ?".to_owned()
+            } else if let Some(item) = view
+                .current()
+                .filter(|item| item.total_count.is_some_and(|count| count > 1))
+            {
+                format!("Enter answers #{} only · G members · ?", item.id)
             } else {
                 "Tab focus · ↑↓ · Enter confirms · ?".to_owned()
             };
@@ -6206,6 +6458,8 @@ mod tests {
             received_at: None,
             importance: 0,
             deferred: false,
+            pending_count: None,
+            total_count: None,
             project_id: None,
             request: DecisionRequest {
                 identity: "test".into(),
@@ -6221,6 +6475,32 @@ mod tests {
                 reason: recommendation.map(|_| "reason".into()),
             },
         }
+    }
+
+    #[test]
+    fn grouped_target_stays_visible_with_long_context_in_narrow_pane() -> Result<()> {
+        let mut view = View::new();
+        let mut item = request(None, 1);
+        item.request.question = "Large group".into();
+        item.request.context = Some("x".repeat(12_000));
+        item.pending_count = Some(2);
+        item.total_count = Some(2);
+        view.update(vec![item]);
+        view.request_loaded = true;
+        let mut screen = Terminal::new(ratatui::backend::TestBackend::new(40, 12))?;
+        display_queue_at(&mut screen, &mut view, Some(100))?;
+        let output = screen
+            .backend()
+            .buffer()
+            .content
+            .chunks(40)
+            .map(|row| row.iter().map(|cell| cell.symbol()).collect::<String>())
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert!(output.contains("Large group"), "{output}");
+        assert!(output.contains("Decision #42"), "{output}");
+        assert!(output.contains("Enter answers #42 only"), "{output}");
+        Ok(())
     }
 
     #[test]

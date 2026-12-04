@@ -367,6 +367,10 @@ pub struct PendingRequest {
     pub importance: u8,
     pub deferred: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pending_count: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub total_count: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub project_id: Option<String>,
 }
 

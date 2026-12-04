@@ -25,14 +25,14 @@ def main():
 
         items = queue()
         assert [item["id"] for item in items] == [second, unrelated, other_context]
-        assert items[0]["pending_count"] == 2
+        assert items[0]["pending_count"] == 2 and items[0]["total_count"] == 2
         assert [(item["id"], item["request"]["agent"], item["answer"]) for item in members(first)] == [
             (first, "agent-a", None), (second, "agent-b", None)]
         assert len(service.call({"op": "decision_queue"})["requests"]) == 4
         service.call({"op": "answer", "id": second, "index": 0})
         items = queue()
         assert [item["id"] for item in items] == [unrelated, first, other_context]
-        assert items[1]["pending_count"] == 1
+        assert items[1]["pending_count"] == 1 and items[1]["total_count"] == 2
         assert members(first)[1]["answer"]["value"] == "yes"
         assert service.call({"op": "get", "id": first})["answer"] is None
         assert service.run({"op": "decision_group_page", "id": 999999}).returncode != 0

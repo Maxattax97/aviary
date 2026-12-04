@@ -165,10 +165,20 @@ impl Storage {
         let mut page = PageBuilder::new(offset);
         let mut more = false;
         if let Ok(offset) = i64::try_from(offset) {
-            let sql = format!("WITH keyed AS (SELECT r.id, r.payload, COALESCE(a.importance, pr.priority, json_extract(r.payload,'$.importance'),0) AS importance, p.position, p.version, dp.project_id, r.received_at, {GROUP_KEY} AS group_key FROM requests r JOIN decision_queue_positions p ON p.request_id=r.id LEFT JOIN request_attention a ON a.request_id=r.id LEFT JOIN decision_projects dp ON dp.request_id=r.id LEFT JOIN projects pr ON pr.id=dp.project_id WHERE r.answer IS NULL), ranked AS (SELECT *, COUNT(*) OVER (PARTITION BY group_key) AS pending_count, ROW_NUMBER() OVER (PARTITION BY group_key ORDER BY importance DESC, position, id) AS rank FROM keyed) SELECT id,payload,importance,position,version,project_id,received_at,pending_count FROM ranked WHERE rank=1 ORDER BY importance DESC,position,id LIMIT -1 OFFSET ?");
+            let sql = format!("WITH keyed AS (SELECT r.id, r.payload, (r.answer IS NULL) AS is_pending, COALESCE(a.importance, pr.priority, json_extract(r.payload,'$.importance'),0) AS importance, p.position, p.version, dp.project_id, r.received_at, {GROUP_KEY} AS group_key FROM requests r LEFT JOIN decision_queue_positions p ON p.request_id=r.id LEFT JOIN request_attention a ON a.request_id=r.id LEFT JOIN decision_projects dp ON dp.request_id=r.id LEFT JOIN projects pr ON pr.id=dp.project_id), ranked AS (SELECT *, SUM(is_pending) OVER (PARTITION BY group_key) AS pending_count, COUNT(*) OVER (PARTITION BY group_key) AS total_count, ROW_NUMBER() OVER (PARTITION BY group_key ORDER BY is_pending DESC, importance DESC, position, id) AS rank FROM keyed) SELECT id,payload,importance,position,version,project_id,received_at,pending_count,total_count FROM ranked WHERE rank=1 AND is_pending=1 ORDER BY importance DESC,position,id LIMIT -1 OFFSET ?");
             let mut rows = sqlx::query_as::<
                 _,
-                (i64, String, i64, i64, i64, Option<String>, Option<i64>, i64),
+                (
+                    i64,
+                    String,
+                    i64,
+                    i64,
+                    i64,
+                    Option<String>,
+                    Option<i64>,
+                    i64,
+                    i64,
+                ),
             >(&sql)
             .bind(offset)
             .fetch(&mut *tx);
@@ -181,10 +191,11 @@ impl Storage {
                 project_id,
                 received_at,
                 pending_count,
+                total_count,
             )) = rows.try_next().await?
             {
                 let request: DecisionRequest = serde_json::from_str(&payload)?;
-                if !page.push(json!({"id":id,"request":request,"importance":importance,"position":position,"version":version,"project_id":project_id,"received_at":received_at,"deferred":false,"pending_count":pending_count}))? { more = true; break; }
+                if !page.push(json!({"id":id,"request":request,"importance":importance,"position":position,"version":version,"project_id":project_id,"received_at":received_at,"deferred":false,"pending_count":pending_count,"total_count":total_count}))? { more = true; break; }
             }
         }
         let newest: Option<i64> = sqlx::query_scalar("SELECT MAX(id) FROM requests")
