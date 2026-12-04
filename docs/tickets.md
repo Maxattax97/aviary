@@ -171,7 +171,7 @@ Each item has one primary implementation ticket in the [traceability matrix](tra
 | P-15.2 | P2 | V1-14 | V1 | Package the portable skill with the installed CLI | SYS-024 | Bundled skill/reference and installed-example workflow exercised from an isolated binary; broader platform packaging remains open. SYS-106 / T-115 |
 | L-01.1 | P2 | V1-02 | V2 | Apply primary-objective weighting | SYS-038 | Verify objective weighting is visible and explicit priority overrides win. SYS-108 / T-117 |
 | L-01.2 | P1 | P-02 | V2 | Resurface eligible low-priority work | — | [Policy and terminal view](resurfacing-design.md) prototyped; local timing and reconnect checks exercised. Broader clock, remote and representative operator acceptance remain open. SYS-109 / T-118 |
-| L-01.3 | P1 | V1-01 | V2 | Group duplicate requests | — | Verify deduplication retains original requesters and leaves unrelated work separate. SYS-110 / T-119 |
+| L-01.3 | P1 | V1-01 | V2 | Group duplicate requests | — | Exact-content grouped service reads and original-request inspection prototyped; terminal grouping and broader acceptance remain open. SYS-110 / T-119 |
 | L-05.1 | P3 | V1-12 | V2 | Customize keyboard bindings | SYS-020 | Verify persistence and conflict reporting. SYS-114 / T-123 |
 | L-05.2 | P2 | V1-02 | V2 | Filter the queue by priority | SYS-002 | Verify supported filters leave stored order and priority intact. SYS-115 / T-124 |
 | L-05.3 | P2 | V1-24, V1-30 | V2 | Open a request from overview and return to position | SYS-050, SYS-056 | Verify the operator returns to the previous place. SYS-116 / T-125 |

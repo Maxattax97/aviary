@@ -373,6 +373,10 @@ impl Storage {
                 include_newest,
             } => self.list_page(deferred, offset, include_newest).await,
             Operation::DecisionQueue { offset } => self.decision_queue(offset).await,
+            Operation::GroupedDecisionQueue { offset } => self.grouped_decision_queue(offset).await,
+            Operation::DecisionGroupPage { id, offset } => {
+                self.decision_group_page(id, offset).await
+            }
             Operation::DeferDecision { id, identity } => self.defer_decision(id, identity).await,
             Operation::SwapDecisions {
                 first,

@@ -137,6 +137,15 @@ pub enum Operation {
         #[serde(default)]
         offset: usize,
     },
+    GroupedDecisionQueue {
+        #[serde(default)]
+        offset: usize,
+    },
+    DecisionGroupPage {
+        id: i64,
+        #[serde(default)]
+        offset: usize,
+    },
     DeferDecision {
         id: i64,
         identity: String,
