@@ -114,7 +114,7 @@
 | SYS-106 | US-035 | V1 | T-115 | P-15.2 | Isolated binary and installed examples exercised locally; broader platform acceptance open |
 | SYS-107 | US-111 | V1 | T-116 | P-14.5 | Protocol, renderer and terminal inspection locally exercised; broader acceptance open |
 | SYS-108 | US-007 | V2 | T-117 | L-01.1 | Planned / not run |
-| SYS-109 | US-008 | V2 | T-118 | L-01.2 | Planned / not run |
+| SYS-109 | US-008 | V2 | T-118 | L-01.2 | Locally exercised; broader clock, remote and operator acceptance open |
 | SYS-110 | US-009 | V2 | T-119 | L-01.3 | Planned / not run |
 | SYS-111 | US-017 | V2 | T-120 | L-02 | Planned / not run |
 | SYS-112 | US-018 | V2 | T-121 | L-03 | Planned / not run |

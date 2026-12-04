@@ -2,8 +2,8 @@
 
 L-01.2 / SYS-109 needs a way to draw attention to neglected decisions without
 answering them, inventing duplicates, or changing the operator's chosen
-importance. This is a proposed engineering policy; representative operator
-review and implementation remain open.
+importance. The service and terminal implement the policy below as a
+prototype; representative operator review and broader verification remain open.
 
 The operator can configure a positive interval and a maximum effective
 importance for eligibility, or disable resurfacing. The interface must show
@@ -35,7 +35,7 @@ avoid treating a transient screen refresh as operator attention.
 Use service wall-clock Unix seconds for stored anchors and an injected time in
 storage tests. Calculate due state on read; do not write merely because time
 passed. The open interface needs a timer to refresh the resurfacing view at the
-next due boundary, alongside change notifications and reconnect reconciliation.
+next eligibility boundary, alongside change notifications and reconnect reconciliation.
 Bound read pages, treat each page as an independent snapshot, and restart
 traversal when time or a change can shift it. Clock rollback or a future anchor
 must not immediately surface an item; clock jumps and lack of synchronization

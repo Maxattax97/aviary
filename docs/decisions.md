@@ -1,6 +1,6 @@
 # Open product and engineering decisions
 
-For V2 periodic decision resurfacing, the [implementation plan](resurfacing-design.md) proposes an opt-in, reviewable policy and an explicit acknowledgment lifecycle. The service now provides the policy, due-item reads and retry-safe acknowledgment, disabled by default; schema 13 adds policy and anchor tables. Deferral resets the anchor transactionally. The terminal workflow, operator review and full acceptance remain open. Older services cannot open the migrated schema.
+For V2 periodic decision resurfacing, the [implementation plan](resurfacing-design.md) specifies an opt-in, reviewable policy and an explicit acknowledgment lifecycle. The service provides the policy, due-item reads and retry-safe acknowledgment, disabled by default; schema 13 adds policy and anchor tables. Deferral resets the anchor transactionally. The terminal provides a due view, an acknowledgment retry and a boundary-driven refresh, with policy changes configured via CLI. Representative operator review and full acceptance remain open. Older services cannot open the migrated schema.
 
 ## Mouse-wheel terminal interaction (2026-11-19; proposed)
 

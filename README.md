@@ -71,6 +71,7 @@ The interface presents a recommendation first and preselects it, with its reason
 | `H` / `g` | Open history for the current request or inbox message / look up history by kind and ID |
 | `/` | Search retained records; Enter opens the selected result |
 | `v` | Show the operator overview; press `p` for in-flight projects or `a` for reported agent statuses |
+| `r` | Open or leave the resurfacing view from Decisions; `a` acknowledges a due item and `A` retries an unconfirmed acknowledgment |
 | `d`, `p` then `0`–`5` | Defer to the bottom of this priority; override importance |
 | `f` | Compose a follow-up to the originating agent from a decision or notice |
 | `n`, `i`, `m`, `w` | Switch to notices or inbox, compose an instruction, or compose shared work; `n` and `i` also return from their respective views |
@@ -81,6 +82,8 @@ The focused region is labeled and the selected item is marked with `>`. The list
 Click the list or detail pane to focus it, click a list row to select it, or click the inbox and notices labels to navigate. Mouse clicks do not submit actions.
 
 Decisions and notices show their service receipt time and an advancing age. Records created before receipt-time recording, future timestamps, and unavailable clocks display an unknown age; age does not alter queue ordering.
+
+Resurfacing is disabled until configured with the [CLI policy operations](docs/cli.md). The `r` view shows the policy and due low-importance decisions; it uses the same answer controls as the decision queue. Acknowledging with `a` schedules the next interval without answering or changing the ordinary queue order. If its outcome is unconfirmed, `A` retries the same action while the terminal remains open. Unknown and future timestamps are counted in the view rather than treated as old. The view refreshes when the service reports the next time boundary and after change hints or reconnect; clock adjustments may affect timing.
 
 A brief `New decision received` notification can appear even if the decision belongs on another queue page; it does not move the current selection or draft. It is local to the open interface and can be delayed while reads pause or fail.
 

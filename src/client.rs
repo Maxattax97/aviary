@@ -85,6 +85,7 @@ async fn submit_checked(address: &str, operation: &Operation) -> Result<serde_js
                     .and_then(serde_json::Value::as_i64)
                     .is_some_and(|id| id > 0)
         }
+        Operation::AcknowledgeResurfacing { id: expected, .. } => id == Some(*expected),
         Operation::SetImportance {
             id: expected,
             importance,
@@ -248,6 +249,43 @@ async fn fetch_requests(address: &str, offset: usize) -> Result<RequestPage> {
     }
     if page.next_offset.is_some_and(|next| next <= offset) {
         return Err(crate::error::AppError::InvalidFrame);
+    }
+    Ok(page)
+}
+
+#[derive(serde::Deserialize)]
+struct ResurfacingPage {
+    #[serde(flatten)]
+    page: RequestPage,
+    interval_seconds: Option<u64>,
+    max_importance: u8,
+    unknown_anchors: u64,
+    next_due_seconds: Option<u64>,
+}
+
+enum FetchedRequests {
+    Normal(RequestPage),
+    Resurfacing(ResurfacingPage, Instant),
+}
+
+async fn fetch_resurfacing(address: &str, offset: usize) -> Result<ResurfacingPage> {
+    let page: ResurfacingPage = serde_json::from_value(
+        network::call_with_timeout(
+            address,
+            &Operation::ResurfacingPage { offset },
+            READ_TIMEOUT_MS,
+        )
+        .await?,
+    )?;
+    if page.interval_seconds == Some(0)
+        || page.max_importance > 5
+        || page.next_due_seconds == Some(0)
+        || page.page.next_offset.is_some_and(|next| next <= offset)
+    {
+        return Err(crate::error::AppError::InvalidFrame);
+    }
+    for request in &page.page.requests {
+        request.request.validate()?;
     }
     Ok(page)
 }
@@ -1590,6 +1628,9 @@ impl Arrivals {
 
 struct View {
     stale_after: u64,
+    resurfacing: bool,
+    resurfacing_policy: Option<(Option<u64>, u8, u64)>,
+    resurfacing_retry: Option<(i64, String)>,
     decision_count: Option<u64>,
     rendered: Option<RenderedScreen>,
     mouse_start: Option<MouseStart>,
@@ -2012,6 +2053,8 @@ impl View {
             "Operator inbox"
         } else if self.notice_view {
             "Completion notices"
+        } else if self.resurfacing {
+            "Resurfacing"
         } else {
             "Decisions"
         };
@@ -2031,6 +2074,9 @@ impl View {
     fn new() -> Self {
         Self {
             stale_after: 3600,
+            resurfacing: false,
+            resurfacing_policy: None,
+            resurfacing_retry: None,
             decision_count: None,
             rendered: None,
             mouse_start: None,
@@ -2164,8 +2210,17 @@ impl View {
         self.request_select_last = None;
         self.update(Vec::new());
     }
+    fn restart_resurfacing_page(&mut self) {
+        if self.request_offset != 0 {
+            self.request_loaded = false;
+        }
+        self.request_offset = 0;
+        self.request_previous.clear();
+        self.request_next = None;
+        self.request_select_last = None;
+    }
     fn update_request_page(&mut self, page: RequestPage) -> bool {
-        let arrival_changed = self.arrivals.observe(page.newest_id);
+        let arrival_changed = !self.resurfacing && self.arrivals.observe(page.newest_id);
         if arrival_changed {
             self.arrivals.pending = false;
             if self.status.is_none() || self.status_expires.is_some() {
@@ -3018,6 +3073,20 @@ impl View {
             });
             return Action::LoadOverview;
         }
+        if key.code == KeyCode::Char('r')
+            && !self.inbox_view
+            && !self.notice_view
+            && !self.editing
+            && !self.priority_edit
+            && self.detail_page.is_none()
+        {
+            if self.suspended_answer.is_some() {
+                self.status =
+                    Some("Resume or discard the held answer before switching queues".into());
+                return Action::Redraw;
+            }
+            return Action::ToggleResurfacing;
+        }
         if key.code == KeyCode::Char('/')
             && !self.editing
             && !self.priority_edit
@@ -3513,9 +3582,21 @@ impl View {
                 });
             }
         }
+        if key.code == KeyCode::Char('A') {
+            if let Some((id, identity)) = &self.resurfacing_retry {
+                return Action::Submit(Operation::AcknowledgeResurfacing {
+                    id: *id,
+                    identity: identity.clone(),
+                });
+            }
+        }
         if !self.request_loaded {
             return if key.code == KeyCode::Char('q') {
-                Action::Quit
+                if self.resurfacing {
+                    Action::ToggleResurfacing
+                } else {
+                    Action::Quit
+                }
             } else {
                 Action::None
             };
@@ -3527,13 +3608,23 @@ impl View {
         let choices = self.choices();
         let Some(request) = self.current() else {
             return if key.code == KeyCode::Char('q') {
-                Action::Quit
+                if self.resurfacing {
+                    Action::ToggleResurfacing
+                } else {
+                    Action::Quit
+                }
             } else {
                 Action::None
             };
         };
         match key.code {
-            KeyCode::Char('q') | KeyCode::Esc => Action::Quit,
+            KeyCode::Char('q') | KeyCode::Esc => {
+                if self.resurfacing {
+                    Action::ToggleResurfacing
+                } else {
+                    Action::Quit
+                }
+            }
             KeyCode::Char('h') | KeyCode::Left => {
                 if !self.request_loaded {
                     return Action::None;
@@ -3570,6 +3661,28 @@ impl View {
                 Action::Redraw
             }
             KeyCode::Char('H') => Action::OpenHistory(HistoryKind::Decision, request.id),
+            KeyCode::Char('a') if self.resurfacing => {
+                let id = request.id;
+                let identity = match &self.resurfacing_retry {
+                    Some((pending, identity)) if *pending == id => identity.clone(),
+                    Some(_) => {
+                        self.status = Some(
+                            "Unconfirmed acknowledgment: A retries the previous action".into(),
+                        );
+                        return Action::Redraw;
+                    }
+                    None => match Composer::instruction() {
+                        Ok(composer) => composer.fields[0].clone(),
+                        Err(error) => {
+                            self.status =
+                                Some(format!("Cannot create acknowledgment identity: {error}"));
+                            return Action::Redraw;
+                        }
+                    },
+                };
+                self.resurfacing_retry = Some((id, identity.clone()));
+                Action::Submit(Operation::AcknowledgeResurfacing { id, identity })
+            }
             KeyCode::Char('d') => {
                 let id = request.id;
                 let identity = match &self.defer_retry {
@@ -3661,6 +3774,7 @@ enum Action {
     CopySelection(String),
     Quit,
     ReloadRequests,
+    ToggleResurfacing,
     ToggleInbox,
     ReloadInbox,
     ToggleNotices,
@@ -3720,8 +3834,9 @@ pub async fn terminal(address: &str, stale_after: u64) -> Result<()> {
     let mut generation = 0u64;
     let mut refresh: Option<tokio::task::JoinHandle<_>> = None;
     let mut submission: Option<
-        tokio::task::JoinHandle<(bool, bool, bool, Result<serde_json::Value>)>,
+        tokio::task::JoinHandle<(bool, bool, bool, bool, Result<serde_json::Value>)>,
     > = None;
+    let mut resurfacing_deadline: Option<Instant> = None;
     let mut history_task: Option<tokio::task::JoinHandle<_>> = None;
     let mut search_task: Option<tokio::task::JoinHandle<Result<SearchPage>>> = None;
     let mut overview_task: Option<tokio::task::JoinHandle<OverviewFetch>> = None;
@@ -3729,6 +3844,12 @@ pub async fn terminal(address: &str, stale_after: u64) -> Result<()> {
     loop {
         let status_deadline = view.status_expires;
         tokio::select! {
+            _ = async { if let Some(deadline) = resurfacing_deadline { time::sleep_until(deadline.into()).await } else { std::future::pending().await } }, if view.resurfacing && !view.editing && !view.help && !view.inbox_view && !view.notice_view && view.history.is_none() && view.overview.is_none() && view.search.is_none() && view.composer.is_none() && resurfacing_deadline.is_some() => {
+                resurfacing_deadline = None;
+                generation = generation.wrapping_add(1);
+                view.restart_resurfacing_page();
+                refresh_trigger.notify_one();
+            }
             _ = freshness_tick.tick(), if !view.help && (view.overview.as_ref().is_some_and(|overview| overview.project_mode || overview.shared_mode) || (view.overview.is_none() && view.history.is_none() && view.composer.is_none())) => {
                 display(&mut screen, &mut view)?;
             }
@@ -3761,6 +3882,12 @@ pub async fn terminal(address: &str, stale_after: u64) -> Result<()> {
                 let was_unavailable = view.connection_unavailable;
                 view.connection_unavailable = !state.connected;
                 if !state.connected { view.decision_count = None; }
+                if !state.connected && view.resurfacing { view.resurfacing_policy = None; resurfacing_deadline = None; }
+                if state.connected && view.resurfacing && !view.editing && !view.help && view.history.is_none() && view.overview.is_none() && view.search.is_none() && view.composer.is_none() {
+                    resurfacing_deadline = None;
+                    view.restart_resurfacing_page();
+                    generation = generation.wrapping_add(1);
+                }
                 if let Some(overview) = &mut view.overview {
                     overview.dirty = true;
                     if state.connected { overview_trigger.notify_one(); }
@@ -3794,10 +3921,18 @@ pub async fn terminal(address: &str, stale_after: u64) -> Result<()> {
                     let inbox_view = view.inbox_view;
                     let inbox_offset = view.inbox_offset;
                     let notice_offset = view.notice_offset;
+                    let resurfacing = view.resurfacing;
                     let current_generation = generation;
                     refresh = Some(tokio::spawn(async move {
                         let result = tokio::join!(
-                            fetch_requests(&address, request_offset),
+                            async {
+                                if resurfacing {
+                                    let started = Instant::now();
+                                    fetch_resurfacing(&address, request_offset).await.map(|page| FetchedRequests::Resurfacing(page, started))
+                                } else {
+                                    fetch_requests(&address, request_offset).await.map(FetchedRequests::Normal)
+                                }
+                            },
                             fetch_notices(&address, notice_offset),
                             async { if inbox_view { Some(fetch_operator_inbox(&address, inbox_offset).await) } else { None } },
                             fetch_decision_count(&address),
@@ -3833,8 +3968,17 @@ pub async fn terminal(address: &str, stale_after: u64) -> Result<()> {
                 let next_count = if view.connection_unavailable { None } else { next_count };
                 if view.decision_count != next_count { view.decision_count = next_count; changed = true; }
                 match requests {
-                    Ok(page) => changed |= view.update_request_page(page),
-                    Err(error) => errors.push(("decisions", error.to_string())),
+                    Ok(FetchedRequests::Normal(page)) => changed |= view.update_request_page(page),
+                    Ok(FetchedRequests::Resurfacing(page, started)) => {
+                        let policy = Some((page.interval_seconds, page.max_importance, page.unknown_anchors));
+                        if view.resurfacing_policy != policy { view.resurfacing_policy = policy; changed = true; }
+                        resurfacing_deadline = page.next_due_seconds.and_then(|seconds| started.checked_add(Duration::from_secs(seconds)));
+                        changed |= view.update_request_page(page.page);
+                    },
+                    Err(error) => {
+                        if view.resurfacing { view.resurfacing_policy = None; resurfacing_deadline = None; }
+                        errors.push(("decisions", error.to_string()));
+                    },
                 }
                 match notices {
                     Ok(page) => changed |= view.update_notices(page),
@@ -3943,7 +4087,7 @@ pub async fn terminal(address: &str, stale_after: u64) -> Result<()> {
                 submission = None;
                 view.busy = false;
                 view.status_expires = None;
-                let (is_instruction, is_notice, is_defer, result) = result.map_err(|error| crate::error::AppError::Task(error.to_string()))?;
+                let (is_instruction, is_notice, is_defer, is_resurfacing_ack, result) = result.map_err(|error| crate::error::AppError::Task(error.to_string()))?;
                 if is_instruction {
                     match result {
                         Ok(response) => {
@@ -3969,8 +4113,8 @@ pub async fn terminal(address: &str, stale_after: u64) -> Result<()> {
                     }
                 } else {
                     match result {
-                        Ok(_response) => { if is_defer { view.defer_retry = None; } view.status = Some(if is_notice { "Notice dismissed".into() } else if is_defer { "Decision deferred; notice recorded".into() } else { "Action accepted".into() }); view.status_expires = Some(Instant::now() + Duration::from_secs(4)); if !is_notice { view.reset_selection(); view.reset_request_page(); } view.reset_notice_page(); }
-                        Err(error) => { if is_defer && rejection(&error) { view.defer_retry = None; } view.status = Some(if rejection(&error) { format!("Rejected: {error}; inspect current state") } else if is_defer { format!("Unconfirmed deferral: {error}; U retries the same action") } else { format!("Unconfirmed: {error}; check state before retry") }); }
+                        Ok(_response) => { if is_defer { view.defer_retry = None; } if is_resurfacing_ack { view.resurfacing_retry = None; } view.status = Some(if is_notice { "Notice dismissed".into() } else if is_defer { "Decision deferred; notice recorded".into() } else if is_resurfacing_ack { "Resurfacing acknowledged; decision remains pending".into() } else { "Action accepted".into() }); view.status_expires = Some(Instant::now() + Duration::from_secs(4)); if !is_notice { view.reset_selection(); view.reset_request_page(); } view.reset_notice_page(); }
+                        Err(error) => { if is_defer && rejection(&error) { view.defer_retry = None; } if is_resurfacing_ack && rejection(&error) { view.resurfacing_retry = None; } view.status = Some(if rejection(&error) { format!("Rejected: {error}; inspect current state") } else if is_defer { format!("Unconfirmed deferral: {error}; U retries the same action") } else if is_resurfacing_ack { format!("Unconfirmed acknowledgment: {error}; A retries the same action") } else { format!("Unconfirmed: {error}; check state before retry") }); }
                     }
                 }
                 display(&mut screen, &mut view)?;
@@ -4101,6 +4245,20 @@ pub async fn terminal(address: &str, stale_after: u64) -> Result<()> {
                         display(&mut screen, &mut view)?;
                         refresh_trigger.notify_one();
                     },
+                    Action::ToggleResurfacing => {
+                        if view.suspended_answer.is_some() {
+                            view.status = Some("Resume or discard the held answer before switching queues".into());
+                            display(&mut screen, &mut view)?;
+                            continue;
+                        }
+                        generation = generation.wrapping_add(1);
+                        view.resurfacing = !view.resurfacing;
+                        view.resurfacing_policy = None;
+                        resurfacing_deadline = None;
+                        view.reset_request_page();
+                        display(&mut screen, &mut view)?;
+                        refresh_trigger.notify_one();
+                    },
                     Action::SendInstruction(message) => {
                         generation = generation.wrapping_add(1);
                         if let Some(composer) = &mut view.composer { composer.error = None; }
@@ -4108,7 +4266,7 @@ pub async fn terminal(address: &str, stale_after: u64) -> Result<()> {
                         display(&mut screen, &mut view)?;
                         let address = address.to_owned();
                         submission = Some(tokio::spawn(async move {
-                            (true, false, false, submit_checked(&address, &Operation::SendMessage { message }).await)
+                            (true, false, false, false, submit_checked(&address, &Operation::SendMessage { message }).await)
                         }));
                     },
                     Action::SendFollowup(operation) => {
@@ -4118,7 +4276,7 @@ pub async fn terminal(address: &str, stale_after: u64) -> Result<()> {
                         display(&mut screen, &mut view)?;
                         let address = address.to_owned();
                         submission = Some(tokio::spawn(async move {
-                            (true, false, false, submit_checked(&address, &operation).await)
+                            (true, false, false, false, submit_checked(&address, &operation).await)
                         }));
                     },
                     Action::SendWork(work) => {
@@ -4128,7 +4286,7 @@ pub async fn terminal(address: &str, stale_after: u64) -> Result<()> {
                         display(&mut screen, &mut view)?;
                         let address = address.to_owned();
                         submission = Some(tokio::spawn(async move {
-                            (true, false, false, submit_checked(&address, &Operation::SubmitWork { work }).await)
+                            (true, false, false, false, submit_checked(&address, &Operation::SubmitWork { work }).await)
                         }));
                     },
                     Action::SendReply(reply) => {
@@ -4138,7 +4296,7 @@ pub async fn terminal(address: &str, stale_after: u64) -> Result<()> {
                         display(&mut screen, &mut view)?;
                         let address = address.to_owned();
                         submission = Some(tokio::spawn(async move {
-                            (true, false, false, submit_checked(&address, &Operation::ReplyMessage { reply }).await)
+                            (true, false, false, false, submit_checked(&address, &Operation::ReplyMessage { reply }).await)
                         }));
                     },
                     Action::Submit(operation) => {
@@ -4149,8 +4307,9 @@ pub async fn terminal(address: &str, stale_after: u64) -> Result<()> {
                         let address = address.to_owned();
                         let is_notice = matches!(&operation, Operation::DismissNotice { .. });
                         let is_defer = matches!(&operation, Operation::DeferDecision { .. });
+                        let is_resurfacing_ack = matches!(&operation, Operation::AcknowledgeResurfacing { .. });
                         submission = Some(tokio::spawn(async move {
-                            (false, is_notice, is_defer, submit_checked(&address, &operation).await)
+                            (false, is_notice, is_defer, is_resurfacing_ack, submit_checked(&address, &operation).await)
                         }));
                     }
                 }
@@ -4614,6 +4773,7 @@ fn display(screen: &mut Screen, view: &mut View) -> Result<()> {
         let help = "Mouse: drag across text; release copies the selection
 Decisions: h/l request; j/k or 1-9 choose; Enter confirms; f follow-up
 d defer; U retry unconfirmed deferral; p importance; c context; o answer detail
+r resurfacing; a acknowledge due item; A retry unconfirmed acknowledgment
 Tab focus; d defers to queue bottom
 i inbox; n notices; m instruction; w shared work
 Instruction: Ctrl-T recipient; Ctrl-D selects group in recipient editor
@@ -5426,6 +5586,11 @@ fn display_queue_at<B: Backend>(
     view: &mut View,
     now: Option<i64>,
 ) -> Result<()> {
+    let resurfacing_policy = match (view.connection_unavailable, view.resurfacing_policy) {
+        (false, Some((Some(interval), maximum, unknown))) => format!("Policy: every {interval}s, importance ≤ {maximum}; {unknown} unknown/future time(s).\n"),
+        (false, Some((None, _, _))) => "Policy: disabled. Configure with the CLI.\n".to_owned(),
+        _ => "Policy: unavailable.\n".to_owned(),
+    };
     let mut selected_option_range = None;
     let mut custom_cursor_offset = None;
     let mut custom_selection_ranges = Vec::new();
@@ -5530,6 +5695,9 @@ fn display_queue_at<B: Backend>(
                     safe_multiline(&r.question),
                     item.importance
                 );
+                if view.resurfacing {
+                    text = format!("{resurfacing_policy}a acknowledges · A retries\n{text}");
+                }
                 if let Some(explanation) = &r.explanation {
                     text.push_str(&format!("Explanation: {}\n", safe_multiline(explanation)));
                 }
@@ -5594,10 +5762,24 @@ fn display_queue_at<B: Backend>(
                 }
                 text
             })
-            .unwrap_or_else(|| "No decisions".into());
+            .unwrap_or_else(|| {
+                if view.resurfacing {
+                    format!("{resurfacing_policy}No due decisions. r returns to decisions.")
+                } else {
+                    "No decisions".into()
+                }
+            });
         (
-            "Decisions",
-            "Decisions",
+            if view.resurfacing {
+                "Resurfacing"
+            } else {
+                "Decisions"
+            },
+            if view.resurfacing {
+                "Due decisions"
+            } else {
+                "Decisions"
+            },
             "Decision".into(),
             rows,
             view.current,
@@ -5894,6 +6076,8 @@ fn display_queue_at<B: Backend>(
                 } else {
                     format!("Decisions: {count} · Tab · ↑↓ · ?")
                 }
+            } else if view.resurfacing {
+                "a acknowledge · r decisions · ?".to_owned()
             } else {
                 "Tab focus · ↑↓ · Enter confirms · ?".to_owned()
             };
@@ -6427,6 +6611,48 @@ mod tests {
     }
     fn key(c: KeyCode) -> KeyEvent {
         KeyEvent::new(c, KeyModifiers::NONE)
+    }
+
+    #[test]
+    fn resurfacing_acknowledgment_retries_the_original_target() {
+        let mut view = View::new();
+        view.resurfacing = true;
+        view.request_loaded = true;
+        view.requests = vec![request(None, 1)];
+        let (id, identity) = match view.key(key(KeyCode::Char('a'))) {
+            Action::Submit(Operation::AcknowledgeResurfacing { id, identity }) => (id, identity),
+            _ => panic!("expected acknowledgment"),
+        };
+        view.requests.clear();
+        match view.key(key(KeyCode::Char('A'))) {
+            Action::Submit(Operation::AcknowledgeResurfacing {
+                id: retry_id,
+                identity: retry_identity,
+            }) => {
+                assert_eq!(retry_id, id);
+                assert_eq!(retry_identity, identity);
+            }
+            _ => panic!("expected original acknowledgment retry"),
+        }
+    }
+
+    #[test]
+    fn resurfacing_refresh_keeps_a_still_visible_selection() {
+        let mut view = View::new();
+        view.resurfacing = true;
+        view.request_loaded = true;
+        let first = request(None, 1);
+        let mut second = request(None, 1);
+        second.id += 1;
+        view.requests = vec![first.clone(), second.clone()];
+        view.current = 1;
+        view.restart_resurfacing_page();
+        view.update_request_page(RequestPage {
+            requests: vec![first, second.clone()],
+            next_offset: None,
+            newest_id: None,
+        });
+        assert_eq!(view.current().map(|request| request.id), Some(second.id));
     }
 
     #[test]

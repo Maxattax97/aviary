@@ -2813,6 +2813,23 @@ mod tests {
             .ok_or("missing requests")?
             .is_empty());
         storage.set_resurfacing_policy(Some(60), 0).await?;
+        assert_eq!(
+            storage.resurfacing_page(0, Some(159)).await?["next_due_seconds"],
+            1
+        );
+        assert_eq!(
+            storage.resurfacing_page(0, Some(99)).await?["unknown_anchors"],
+            1
+        );
+        assert_eq!(
+            storage.resurfacing_page(0, Some(99)).await?["next_due_seconds"],
+            1
+        );
+        assert_eq!(
+            storage.resurfacing_page(0, Some(100)).await?["next_due_seconds"],
+            60
+        );
+        assert!(storage.resurfacing_page(0, Some(160)).await?["next_due_seconds"].is_null());
         assert!(storage.resurfacing_page(0, Some(159)).await?["requests"]
             .as_array()
             .ok_or("missing requests")?

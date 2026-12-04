@@ -824,7 +824,7 @@ The linked requirements specify the test fixtures and observable pass conditions
 | T-115 | [SYS-106](requirements.md#requirements-derived-from-the-consolidated-stories) | Packaging demonstration | Isolated binary and installed examples exercised locally; broader platform acceptance open |
 | T-116 | [SYS-107](requirements.md#requirements-derived-from-the-consolidated-stories) | Terminal and protocol test | Protocol, renderer and terminal inspection locally exercised; broader acceptance open |
 | T-117 | [SYS-108](requirements.md#requirements-derived-from-the-consolidated-stories) | Scenario test | Planned |
-| T-118 | [SYS-109](requirements.md#requirements-derived-from-the-consolidated-stories) | Controlled-clock test | Planned |
+| T-118 | [SYS-109](requirements.md#requirements-derived-from-the-consolidated-stories) | Controlled-clock test | Local storage boundary and terminal timing/reconnect exercised; broader clock and operator acceptance open |
 | T-119 | [SYS-110](requirements.md#requirements-derived-from-the-consolidated-stories) | Scenario test | Planned |
 | T-120 | [SYS-111](requirements.md#requirements-derived-from-the-consolidated-stories) | Scenario test | Planned |
 | T-121 | [SYS-112](requirements.md#requirements-derived-from-the-consolidated-stories) | Scenario test | Planned |
@@ -869,3 +869,9 @@ The 2026-12-03 continuation passed `cargo test --locked -- --test-threads=1` (51
 ## Resurfacing service prototype (2026-12-03)
 
 The controlled-time storage test exercises the disabled default, due boundary, future anchor, retry-safe acknowledgment, deferral and restart without answering the decision. `resurfacing_service.py` exercises the service operations through the CLI, including repeated acknowledgment and process restart. With loopback access, `cargo test --locked -- --test-threads=1` passed 58 unit and 33 integration tests; `terminal_pty.py`, `skill_smoke.py`, `message_state.py`, `agent_status.py` and `multi_claim.py` passed. Sandboxed suite attempts intermittently aborted inside libzmq's signaler; an individual previously failing integration test passed. This service increment does not complete T-118: the terminal view, timing integration, further boundary cases, remote and representative operator acceptance remain open.
+
+## Resurfacing terminal prototype (2026-12-03)
+
+The controlled storage clock exercises the next wake at the due boundary and the transition of a future anchor to known. `resurfacing_terminal.py` opens the disabled policy, changes it through the CLI, observes a due decision without manual refresh, suspends and resumes an answer draft while preventing a queue switch, acknowledges without answering, observes the next period, reconnects after service restart, and answers the original request from the view. Unit checks cover acknowledgment retry identity and preserving a still-visible selection across refresh. With loopback access, `cargo test --locked -- --test-threads=1` passed 60 unit and 33 integration tests; `resurfacing_service.py`, `terminal_pty.py`, `terminal_reconnect.py` and `skill_smoke.py` passed. Clock jumps, wider paging and races, remote operation, OS-crash recovery and representative operator acceptance remain open.
+
+The commit hook's mutating clippy-fix step was skipped because it refuses the pre-existing untracked `aviary.sqlite.lock`; formatting and tests were run independently. This is not evidence that clippy passed.

@@ -38,25 +38,50 @@ impl Storage {
     }
 
     pub(super) async fn resurfacing_page(&self, offset: usize, now: Option<i64>) -> Result<Value> {
+        let mut tx = self.pool.begin().await?;
         let now = match now {
             Some(now) => now,
             None => {
                 sqlx::query_scalar("SELECT unixepoch()")
-                    .fetch_one(&self.pool)
+                    .fetch_one(&mut *tx)
                     .await?
             }
+        };
+        let (interval, maximum): (Option<i64>, i64) = sqlx::query_as(
+            "SELECT interval_seconds, max_importance FROM resurfacing_policy WHERE singleton=1",
+        )
+        .fetch_one(&mut *tx)
+        .await?;
+        let (unknown, next, future): (i64, Option<i64>, Option<i64>) = sqlx::query_as("SELECT COUNT(*) FILTER (WHERE anchor IS NULL OR anchor > ?), MIN(CASE WHEN anchor IS NOT NULL AND anchor <= ? AND ? - anchor < ? THEN ? - (? - anchor) END), MIN(CASE WHEN anchor > ? THEN anchor END) FROM (SELECT COALESCE(ra.anchor, r.received_at) AS anchor FROM requests r LEFT JOIN request_attention a ON a.request_id=r.id LEFT JOIN decision_projects dp ON dp.request_id=r.id LEFT JOIN projects pr ON pr.id=dp.project_id LEFT JOIN resurfacing_anchors ra ON ra.request_id=r.id WHERE r.answer IS NULL AND COALESCE(a.importance, pr.priority, json_extract(r.payload, '$.importance'), 0) <= ?)")
+            .bind(now).bind(now).bind(now).bind(interval).bind(interval).bind(now).bind(now).bind(maximum).fetch_one(&mut *tx).await?;
+        let future = future
+            .zip(interval)
+            .and_then(|(anchor, _)| anchor.checked_sub(now));
+        let next = match (next, future) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (Some(a), None) | (None, Some(a)) => Some(a),
+            (None, None) => None,
         };
         let mut page = PageBuilder::new(offset);
         let mut more = false;
         if let Ok(offset) = i64::try_from(offset) {
-            let mut rows = sqlx::query_as::<_, (i64, String, i64, i64)>("SELECT r.id, r.payload, COALESCE(a.importance, pr.priority, json_extract(r.payload, '$.importance'), 0), COALESCE(ra.anchor, r.received_at) FROM requests r LEFT JOIN request_attention a ON a.request_id=r.id LEFT JOIN decision_projects dp ON dp.request_id=r.id LEFT JOIN projects pr ON pr.id=dp.project_id LEFT JOIN resurfacing_anchors ra ON ra.request_id=r.id CROSS JOIN resurfacing_policy policy WHERE policy.singleton=1 AND policy.interval_seconds IS NOT NULL AND r.answer IS NULL AND COALESCE(a.importance, pr.priority, json_extract(r.payload, '$.importance'), 0) <= policy.max_importance AND COALESCE(ra.anchor, r.received_at) IS NOT NULL AND COALESCE(ra.anchor, r.received_at) <= ? AND ? - COALESCE(ra.anchor, r.received_at) >= policy.interval_seconds ORDER BY COALESCE(ra.anchor, r.received_at), r.id LIMIT -1 OFFSET ?")
-                .bind(now).bind(now).bind(offset).fetch(&self.pool);
-            while let Some((id, payload, importance, anchor)) = rows.try_next().await? {
+            let mut rows = sqlx::query_as::<_, (i64, String, i64, i64, Option<i64>, Option<String>)>("SELECT r.id, r.payload, COALESCE(a.importance, pr.priority, json_extract(r.payload, '$.importance'), 0), COALESCE(ra.anchor, r.received_at), r.received_at, dp.project_id FROM requests r LEFT JOIN request_attention a ON a.request_id=r.id LEFT JOIN decision_projects dp ON dp.request_id=r.id LEFT JOIN projects pr ON pr.id=dp.project_id LEFT JOIN resurfacing_anchors ra ON ra.request_id=r.id CROSS JOIN resurfacing_policy policy WHERE policy.singleton=1 AND policy.interval_seconds IS NOT NULL AND r.answer IS NULL AND COALESCE(a.importance, pr.priority, json_extract(r.payload, '$.importance'), 0) <= policy.max_importance AND COALESCE(ra.anchor, r.received_at) IS NOT NULL AND COALESCE(ra.anchor, r.received_at) <= ? AND ? - COALESCE(ra.anchor, r.received_at) >= policy.interval_seconds ORDER BY COALESCE(ra.anchor, r.received_at), r.id LIMIT -1 OFFSET ?")
+                .bind(now).bind(now).bind(offset).fetch(&mut *tx);
+            while let Some((id, payload, importance, anchor, received_at, project_id)) =
+                rows.try_next().await?
+            {
                 let request: DecisionRequest = serde_json::from_str(&payload)?;
-                if !page.push(json!({"id": id, "request": request, "importance": importance, "anchor": anchor}))? { more = true; break; }
+                if !page.push(json!({"id": id, "request": request, "importance": importance, "anchor": anchor, "received_at": received_at, "project_id": project_id, "deferred": false}))? { more = true; break; }
             }
         }
-        Ok(page.finish("requests", more))
+        tx.commit().await?;
+        let mut result = page.finish("requests", more);
+        let object = result.as_object_mut().ok_or(AppError::InvalidFrame)?;
+        object.insert("interval_seconds".into(), json!(interval));
+        object.insert("max_importance".into(), json!(maximum));
+        object.insert("unknown_anchors".into(), json!(unknown));
+        object.insert("next_due_seconds".into(), json!(next));
+        Ok(result)
     }
 
     pub(super) async fn acknowledge_resurfacing(&self, id: i64, identity: String) -> Result<Value> {
