@@ -117,7 +117,7 @@
 | SYS-109 | US-008 | V2 | T-118 | L-01.2 | Locally exercised; broader clock, remote and operator acceptance open |
 | SYS-110 | US-009 | V2 | T-119 | L-01.3 | Grouped service and terminal locally exercised; broader acceptance open |
 | SYS-111 | US-017 | V2 | T-120 | L-02 | Planned / not run |
-| SYS-112 | US-018 | V2 | T-121 | L-03 | Planned / not run |
+| SYS-112 | US-018 | V2 | T-121 | L-03 | Service and recipient discovery locally exercised; terminal and broader acceptance open |
 | SYS-113 | US-026 | V2 | T-122 | L-04 | Planned / not run |
 | SYS-114 | US-032 | V2 | T-123 | L-05.1 | Planned / not run |
 | SYS-115 | US-032 | V2 | T-124 | L-05.2 | Planned / not run |

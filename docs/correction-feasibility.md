@@ -1,6 +1,6 @@
 # Linked correction feasibility (L-03)
 
-**Assessment, not an approved design or implemented feature.** US-018 concerns correcting a response when that can still affect the recipient. Preserve the original response and do not promise cancellation, rollback, or delivery before action. The scope below is an assessment of decision answers; whether corrections should also cover agent-message replies is a product decision.
+**Historical feasibility assessment.** US-018 concerns correcting a response when that can still affect the recipient. The service now has a decision-answer correction prototype with recipient discovery and explicit acknowledgment; operator terminal integration and broader acceptance remain open. The assessment below describes the earlier baseline and its design questions. Agent-message reply corrections remain out of this increment.
 
 ## Existing capabilities and gaps
 

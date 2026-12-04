@@ -200,6 +200,59 @@ pub async fn wait_for_inbox(address: &str, participant: &str, after: i64) -> Res
     }
 }
 
+pub async fn wait_for_correction(address: &str, recipient: &str, after: i64) -> Result<()> {
+    let (_watch, mut changes) = network::watch_changes(address);
+    loop {
+        let response = network::call(
+            address,
+            &Operation::CorrectionsPage {
+                recipient: recipient.to_owned(),
+                after,
+            },
+        )
+        .await?;
+        let corrections = response
+            .get("corrections")
+            .and_then(serde_json::Value::as_array)
+            .ok_or(crate::error::AppError::InvalidFrame)?;
+        if let Some(correction) = corrections.first() {
+            if correction
+                .get("id")
+                .and_then(serde_json::Value::as_i64)
+                .is_none_or(|id| id <= after)
+                || correction
+                    .get("recipient")
+                    .and_then(serde_json::Value::as_str)
+                    != Some(recipient)
+                || correction
+                    .get("decision_id")
+                    .and_then(serde_json::Value::as_i64)
+                    .is_none_or(|id| id <= 0)
+                || correction
+                    .get("text")
+                    .and_then(serde_json::Value::as_str)
+                    .is_none_or(str::is_empty)
+                || !correction
+                    .get("original_answer")
+                    .is_some_and(serde_json::Value::is_object)
+            {
+                return Err(crate::error::AppError::InvalidFrame);
+            }
+            println!("{correction}");
+            return Ok(());
+        }
+        changes
+            .changed()
+            .await
+            .map_err(|_| crate::error::AppError::Task("change subscription closed".into()))?;
+        if !changes.borrow_and_update().connected {
+            return Err(crate::error::AppError::Task(
+                "live updates disconnected".into(),
+            ));
+        }
+    }
+}
+
 pub async fn wait_for_message_response(address: &str, id: i64) -> Result<()> {
     let (_watch, mut changes) = network::watch_changes(address);
     loop {

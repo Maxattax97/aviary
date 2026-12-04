@@ -36,6 +36,8 @@ aviary call "$AVIARY_ADDR" "{\"op\":\"get\",\"id\":$id}"
 
 `get` returns `answer: null` while pending. Use `aviary wait ADDRESS ID` to wait for an answer or deferral. A deferral is not an answer; retain its `deferred_event` ID and resume with `aviary wait ADDRESS ID --after-event EVENT_ID`. Do not answer on the operator's behalf unless explicitly authorized.
 
+An answer may later receive a linked correction. Keep a separate last-processed correction ID for this service and requester label. Read `corrections_page` with `recipient` and `after`, or use `aviary wait-correction ADDRESS PARTICIPANT --after ID` after draining the page. Process each correction in ID order and explicitly call `acknowledge_correction` with its ID, your participant label and a fresh action identity; retain and retry that same identity and payload after an uncertain acknowledgment. Advance the cursor only after processing and resolving the acknowledgment. Reads do not acknowledge, and acknowledgment does not prove that an external action was changed or reversed. The original answer remains retrievable. Older clients do not discover corrections automatically; use the matching upgraded service and CLI. See `aviary skill --reference` for the operation shapes.
+
 ## Submit a notice
 
 Set `AVIARY_KEY` to a fresh identity for this notice. `work` names the task; `result` states the outcome or status.

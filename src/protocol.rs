@@ -199,6 +199,29 @@ pub enum Operation {
         id: i64,
         value: String,
     },
+    SubmitCorrection {
+        identity: String,
+        decision_id: i64,
+        text: String,
+    },
+    GetCorrection {
+        id: i64,
+    },
+    CorrectionsPage {
+        recipient: String,
+        #[serde(default)]
+        after: i64,
+    },
+    DecisionCorrectionsPage {
+        decision_id: i64,
+        #[serde(default)]
+        offset: usize,
+    },
+    AcknowledgeCorrection {
+        identity: String,
+        id: i64,
+        participant: String,
+    },
     CreateChannel {
         channel: Channel,
     },

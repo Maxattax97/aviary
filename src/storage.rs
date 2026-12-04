@@ -1,3 +1,4 @@
+mod corrections;
 mod multi;
 mod queue;
 
@@ -106,7 +107,7 @@ impl Storage {
     }
 
     async fn migrate(pool: &SqlitePool) -> Result<()> {
-        const CURRENT_SCHEMA_VERSION: i64 = 13;
+        const CURRENT_SCHEMA_VERSION: i64 = 14;
         let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
         let version: i64 = sqlx::query_scalar("PRAGMA user_version")
             .fetch_one(&mut *tx)
@@ -267,6 +268,18 @@ impl Storage {
                 .execute(&mut *tx)
                 .await?;
         }
+        if version < 14 {
+            sqlx::query("CREATE TABLE decision_corrections (id INTEGER PRIMARY KEY, identity TEXT NOT NULL UNIQUE, decision_id INTEGER NOT NULL REFERENCES requests(id), recipient TEXT NOT NULL, text TEXT NOT NULL, created_at INTEGER NOT NULL DEFAULT (unixepoch()), acknowledged_at INTEGER)").execute(&mut *tx).await?;
+            sqlx::query(
+                "CREATE INDEX decision_corrections_recipient ON decision_corrections(recipient,id)",
+            )
+            .execute(&mut *tx)
+            .await?;
+            sqlx::query("CREATE INDEX decision_corrections_decision ON decision_corrections(decision_id,id)").execute(&mut *tx).await?;
+            sqlx::query("PRAGMA user_version = 14")
+                .execute(&mut *tx)
+                .await?;
+        }
         tx.commit().await?;
         Ok(())
     }
@@ -405,6 +418,24 @@ impl Storage {
             Operation::Get { id } => self.get(id).await,
             Operation::Answer { id, index } => self.answer(id, index).await,
             Operation::AnswerCustom { id, value } => self.answer_custom(id, value).await,
+            Operation::SubmitCorrection {
+                identity,
+                decision_id,
+                text,
+            } => self.submit_correction(identity, decision_id, text).await,
+            Operation::GetCorrection { id } => self.get_correction(id).await,
+            Operation::CorrectionsPage { recipient, after } => {
+                self.corrections_page(recipient, after).await
+            }
+            Operation::DecisionCorrectionsPage {
+                decision_id,
+                offset,
+            } => self.decision_corrections_page(decision_id, offset).await,
+            Operation::AcknowledgeCorrection {
+                identity,
+                id,
+                participant,
+            } => self.acknowledge_correction(identity, id, participant).await,
             Operation::CreateChannel { channel } => self.create_channel(channel).await,
             Operation::SendMessage { message } => self.send_message(message).await,
             Operation::SubmitWork { work } => self.submit_work(work).await,
@@ -2685,6 +2716,9 @@ mod tests {
         sqlx::query("DROP TABLE shared_work_reports")
             .execute(&storage.pool)
             .await?;
+        sqlx::query("DROP TABLE decision_corrections")
+            .execute(&storage.pool)
+            .await?;
         sqlx::query("DROP TABLE resurfacing_anchors")
             .execute(&storage.pool)
             .await?;
@@ -2731,6 +2765,9 @@ mod tests {
             )
             .await?;
         sqlx::query("DROP TABLE independent_work_reports")
+            .execute(&storage.pool)
+            .await?;
+        sqlx::query("DROP TABLE decision_corrections")
             .execute(&storage.pool)
             .await?;
         sqlx::query("DROP TABLE resurfacing_anchors")
@@ -3043,6 +3080,45 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn version_thirteen_upgrade_preserves_answer_and_enables_corrections(
+    ) -> std::result::Result<(), Box<dyn std::error::Error>> {
+        let directory =
+            std::env::temp_dir().join(format!("aviary-correction-upgrade-{}", std::process::id()));
+        std::fs::create_dir_all(&directory)?;
+        let path = directory.join("state.sqlite");
+        let database = path.to_str().ok_or("database path is not UTF-8")?;
+        let storage = Storage::open(database).await?;
+        let request: DecisionRequest = serde_json::from_value(
+            json!({"identity":"upgrade-correction-decision","agent":"a","question":"Proceed?","options":[]}),
+        )?;
+        let id = storage.submit(request.clone()).await?["id"]
+            .as_i64()
+            .ok_or("missing id")?;
+        storage.answer_custom(id, "original".into()).await?;
+        sqlx::query("DROP TABLE decision_corrections")
+            .execute(&storage.pool)
+            .await?;
+        sqlx::query("PRAGMA user_version = 13")
+            .execute(&storage.pool)
+            .await?;
+        storage.pool.close().await;
+        let storage = Storage::open(database).await?;
+        assert_eq!(storage.submit(request).await?["id"], id);
+        assert_eq!(storage.get(id).await?["answer"]["value"], "original");
+        let correction = storage
+            .submit_correction("upgrade-correction".into(), id, "revised".into())
+            .await?;
+        let correction_id = correction["id"].as_i64().ok_or("missing correction")?;
+        assert_eq!(
+            storage.get_correction(correction_id).await?["original_answer"]["value"],
+            "original"
+        );
+        storage.pool.close().await;
+        std::fs::remove_dir_all(directory)?;
+        Ok(())
+    }
+
+    #[tokio::test]
     async fn receipt_times_survive_retries_and_restart(
     ) -> std::result::Result<(), Box<dyn std::error::Error>> {
         let directory =
@@ -3133,6 +3209,9 @@ mod tests {
         sqlx::query("DROP TABLE shared_work_reports")
             .execute(&storage.pool)
             .await?;
+        sqlx::query("DROP TABLE decision_corrections")
+            .execute(&storage.pool)
+            .await?;
         sqlx::query("DROP TABLE resurfacing_anchors")
             .execute(&storage.pool)
             .await?;
@@ -3170,6 +3249,9 @@ mod tests {
         storage.submit(decision).await?;
         // Leave the notice column in place so the second ALTER fails.
         sqlx::query("ALTER TABLE requests DROP COLUMN received_at")
+            .execute(&storage.pool)
+            .await?;
+        sqlx::query("DROP TABLE decision_corrections")
             .execute(&storage.pool)
             .await?;
         sqlx::query("DROP TABLE resurfacing_anchors")
@@ -3350,7 +3432,7 @@ mod tests {
         )
         .fetch_one(&second.pool)
         .await?;
-        assert_eq!(version, 13);
+        assert_eq!(version, 14);
         assert_eq!(keys, 1);
         assert_eq!(positions, 1);
         first.pool.close().await;

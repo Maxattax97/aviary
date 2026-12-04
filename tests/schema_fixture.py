@@ -13,6 +13,7 @@ def main():
         db.execute("CREATE TABLE independent_work_reports(id INTEGER PRIMARY KEY)")
         db.execute("CREATE TABLE resurfacing_anchors(request_id INTEGER PRIMARY KEY, anchor INTEGER)")
         db.execute("CREATE TABLE resurfacing_policy(singleton INTEGER PRIMARY KEY)")
+        db.execute("CREATE TABLE decision_corrections(id INTEGER PRIMARY KEY)")
         db.execute("INSERT INTO requests VALUES(1, 'decision', 123)")
         db.execute("INSERT INTO completion_notices VALUES(2, 'notice', 456)")
         remove_post_v9_schema(db)

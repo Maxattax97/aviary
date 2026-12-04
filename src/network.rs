@@ -329,6 +329,8 @@ pub async fn serve(database_path: &str, address: &str, ready: bool) -> Result<()
                 | Operation::SwapDecisions { .. }
                 | Operation::Answer { .. }
                 | Operation::AnswerCustom { .. }
+                | Operation::SubmitCorrection { .. }
+                | Operation::AcknowledgeCorrection { .. }
                 | Operation::CreateChannel { .. }
                 | Operation::SendMessage { .. }
                 | Operation::SendFollowup { .. }

@@ -60,6 +60,8 @@ The first command returns a JSON `id`. Replace `1` below with that ID to wait fo
 
 The interface presents a recommendation first and preselects it, with its reason shown separately. Without a recommendation, it preselects the first suggestion, or the custom choice when there are no suggestions. Selection never submits an answer; Enter explicitly confirms a suggestion or opens the custom editor. `o` opens the full selected answer and reason. Enter submits custom text and Esc cancels editing. Ctrl-O suspends the answer for navigation and resumes it on its original decision; one answer draft can be held at a time. If that decision is no longer on the refreshed page, the terminal retains the draft and warns before any explicit submission. The draft remains in memory only. The response distinguishes suggested and custom answers. A second decision is rejected.
 
+An answered decision can receive a separate linked correction through the [CLI operations](docs/cli.md). The requester can discover retained corrections with `wait-correction` and explicitly acknowledge them; the original answer is unchanged. An acknowledgment is a client claim and does not establish that an earlier action was prevented or reversed. Terminal creation and history integration are still open.
+
 | Key | Action |
 | --- | --- |
 | Tab | Switch focus between the item list and details |

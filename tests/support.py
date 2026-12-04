@@ -25,6 +25,7 @@ BINARY = ROOT / "target" / "debug" / "aviary"
 
 def remove_post_v9_schema(db: Any) -> None:
     """Prepare a current disposable database for a pre-schema-10 fixture."""
+    db.execute("DROP TABLE decision_corrections")
     db.execute("DROP TABLE resurfacing_anchors")
     db.execute("DROP TABLE resurfacing_policy")
     db.execute("DROP TABLE independent_work_reports")
