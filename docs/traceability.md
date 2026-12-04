@@ -142,14 +142,14 @@
 | SYS-134 | US-048 | V3 | T-143 | L-12 | Planned / not run |
 | SYS-135 | US-076, US-117 | V1 | T-144 | P-12.4 | Local completion/recovery race evidence; operator review open |
 
-| SYS-136 | US-121 | V1 proposed | T-145 | P-16.1 | Planned / not run |
-| SYS-137 | US-013 | V1 proposed | T-146 | P-16.2 | Planned / not run |
-| SYS-138 | US-097 | V1 proposed | T-147 | P-16.3 | Planned / not run |
-| SYS-139 | US-119 | V1 proposed | T-148 | P-16.4 | Planned / not run |
-| SYS-140 | US-122 | V1 proposed | T-149 | P-16.5 | Planned / not run |
-| SYS-141 | US-123 | V1 proposed | T-150 | P-16.6 | Planned / not run |
-| SYS-142 | US-120 | V1 proposed | T-151 | P-16.7 | Planned / not run |
-| SYS-143 | US-124 | V1 proposed | T-152 | P-16.8 | Planned / not run |
+| SYS-136 | US-121 | V1 | T-145 | P-16.1 | Planned / not run |
+| SYS-137 | US-013 | V1 | T-146 | P-16.2 | Planned / not run |
+| SYS-138 | US-097 | V1 | T-147 | P-16.3 | Planned / not run |
+| SYS-139 | US-119 | V1 | T-148 | P-16.4 | Planned / not run |
+| SYS-140 | US-122 | V1 | T-149 | P-16.5 | Planned / not run |
+| SYS-141 | US-123 | V1 | T-150 | P-16.6 | Planned / not run |
+| SYS-142 | US-120 | V1 | T-151 | P-16.7 | Planned / not run |
+| SYS-143 | US-124 | V1 | T-152 | P-16.8 | Planned / not run |
 
 ## Stories to requirements
 
@@ -252,12 +252,12 @@ Every active story traces to at least one requirement. Requirements inherited fr
 | US-117 | V1 | SYS-093, SYS-094, SYS-095, SYS-096, SYS-135 |
 | US-118 | V1 | SYS-072, SYS-073, SYS-074, SYS-098, SYS-099 |
 
-| US-119 | V1 proposed | SYS-139 |
-| US-120 | V1 proposed | SYS-142 |
-| US-121 | V1 proposed | SYS-136 |
-| US-122 | V1 proposed | SYS-140 |
-| US-123 | V1 proposed | SYS-141 |
-| US-124 | V1 proposed | SYS-143 |
+| US-119 | V1 | SYS-139 |
+| US-120 | V1 | SYS-142 |
+| US-121 | V1 | SYS-136 |
+| US-122 | V1 | SYS-140 |
+| US-123 | V1 | SYS-141 |
+| US-124 | V1 | SYS-143 |
 
 ## Historical integration evidence
 

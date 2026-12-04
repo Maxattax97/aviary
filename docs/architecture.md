@@ -143,6 +143,6 @@ These allocations describe target responsibilities. Wire operation names, data l
 
 For each slice, update the service contract, CLI reference and portable skill alongside any wire or storage change. Record version compatibility, errors, data migration, restart behavior and limits before freezing the interface. Loopback stays the default, and V1 participant labels remain routing labels.
 
-## Proposed operator feedback allocation
+## Operator feedback allocation
 
 The terminal owns property alignment, accessible emphasis, human-readable time and duration presentation, recommendation distinction and list wrapping; stored timestamps and submitted text retain their existing meaning. The service owns durable notice ordering and stale-safe changes; the CLI and portable skill expose the agent workflow, with compatible paging and existing records preserved. Build identity must describe each running binary through a coordinated client/service interface. Local daemon replacement remains a feasibility investigation: process ownership, compatibility and recovery boundaries are not yet designed, and remote services are not candidates for automatic replacement.

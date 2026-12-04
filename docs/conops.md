@@ -28,6 +28,6 @@ An agent starts a blocking message wait for its participant label. While it wait
 
 The operator opens the overview and identifies work that is progressing, blocked, stale or missing a status report. A work item can have multiple reported owners and a pending decision. The operator opens that decision or follows up with the owning agent. A new meaningful report updates the displayed age. The overview does not infer progress from the mere presence of a connection. The existing project view is a starting point for this workflow. Validate whether the new view helps an operator identify what needs follow-up without opening each agent session.
 
-## Proposed feedback workflow
+## Operator feedback workflow
 
 The operator scans aligned detail properties and a visually distinguished recommendation, if one was actually supplied, then explicitly confirms an answer. Receipt time and age are readable; list navigation wraps across boundaries. Agents can arrange notices within a priority while higher-priority notices lead. Agent-authored decision wording identifies the actor responsible for each action. The operator can inspect running client and service versions; on a mismatch the safe local replacement path is still under investigation, including an explicit fallback when replacement is unavailable.
