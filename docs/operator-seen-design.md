@@ -32,6 +32,40 @@ session, terminal, participant label or authenticated user.
 
 ## Version and race contract
 
+The implementation must not reuse `decision_queue_positions.version` as the
+record revision. That version also changes for queue-position and project
+maintenance, including updates that do not change the displayed record. A
+decision's initial revision must cover its submitted payload, receipt timestamp,
+answer, explicit deferral, project association and effective importance. The
+effective importance depends on the explicit override, then associated project
+priority, then submitted importance. A project priority change affects only
+associated decisions whose effective importance actually changes; an override
+can mask it. The association itself is visible even if the effective priority
+is unchanged. Queue swaps, other decisions' group counts, resurfacing policy,
+wall-clock age redraws and unrelated project fields are not changes to this
+record. Answered decisions remain inspectable through history.
+
+For an operator message, track its retained message payload; the current
+inbox's displayed sender, body, context and activity come from that payload.
+The recipient's read/handled state is a separate contract. For a notice, track
+its retained payload, receipt timestamp and dismissal state. Receipt age is a
+derived clock display and does not itself advance the revision. Related replies,
+corrections and other activity history are separate records or sections; their
+arrival must not silently mark their parent seen or claim the parent payload
+changed. This mapping must be checked against each list and detail response
+when implementing the client; grouping and history can expose independently
+changing related records.
+
+The current main queue automatically displays the selected inbox or notice in
+its detail pane, while decisions also have an explicitly opened detail page.
+Selection alone therefore cannot be interpreted as opening all three kinds.
+Add a deliberate, keyboard-accessible full-record opening or explicit
+mark-seen action for inbox and notice items, and preserve selection and drafts
+when returning. The detail response and revision must be from one snapshot;
+fetching a revision later than the already-rendered record could incorrectly
+mark an unseen concurrent update as seen. Do not submit a mark merely because
+a background refresh fetched an item.
+
 Give each record a durable revision that advances in the same transaction as a
 change to its own operator-visible fields. Define the exact included fields for
 each record kind alongside implementation and cover all mutation paths,
