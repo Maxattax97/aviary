@@ -59,6 +59,19 @@ pub enum Operation {
     ServiceInfo,
     Overview,
     DecisionCount,
+    ResurfacingPolicy,
+    SetResurfacingPolicy {
+        interval_seconds: Option<i64>,
+        max_importance: u8,
+    },
+    ResurfacingPage {
+        #[serde(default)]
+        offset: usize,
+    },
+    AcknowledgeResurfacing {
+        id: i64,
+        identity: String,
+    },
     Submit {
         request: DecisionRequest,
     },

@@ -106,7 +106,7 @@ impl Storage {
     }
 
     async fn migrate(pool: &SqlitePool) -> Result<()> {
-        const CURRENT_SCHEMA_VERSION: i64 = 12;
+        const CURRENT_SCHEMA_VERSION: i64 = 13;
         let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
         let version: i64 = sqlx::query_scalar("PRAGMA user_version")
             .fetch_one(&mut *tx)
@@ -257,6 +257,16 @@ impl Storage {
                 .execute(&mut *tx)
                 .await?;
         }
+        if version < 13 {
+            sqlx::query("CREATE TABLE resurfacing_policy (singleton INTEGER PRIMARY KEY CHECK(singleton=1), interval_seconds INTEGER, max_importance INTEGER NOT NULL)").execute(&mut *tx).await?;
+            sqlx::query("INSERT INTO resurfacing_policy VALUES (1, NULL, 0)")
+                .execute(&mut *tx)
+                .await?;
+            sqlx::query("CREATE TABLE resurfacing_anchors (request_id INTEGER PRIMARY KEY REFERENCES requests(id), anchor INTEGER NOT NULL)").execute(&mut *tx).await?;
+            sqlx::query("PRAGMA user_version = 13")
+                .execute(&mut *tx)
+                .await?;
+        }
         tx.commit().await?;
         Ok(())
     }
@@ -266,6 +276,18 @@ impl Storage {
             Operation::SubscribeChanges => Err(AppError::InvalidRequest),
             Operation::ServiceInfo => Err(AppError::InvalidRequest),
             Operation::Overview => self.overview().await,
+            Operation::ResurfacingPolicy => self.resurfacing_policy().await,
+            Operation::SetResurfacingPolicy {
+                interval_seconds,
+                max_importance,
+            } => {
+                self.set_resurfacing_policy(interval_seconds, max_importance)
+                    .await
+            }
+            Operation::ResurfacingPage { offset } => self.resurfacing_page(offset, None).await,
+            Operation::AcknowledgeResurfacing { id, identity } => {
+                self.acknowledge_resurfacing(id, identity).await
+            }
             Operation::DecisionCount => {
                 let count: i64 =
                     sqlx::query_scalar("SELECT COUNT(*) FROM requests WHERE answer IS NULL")
@@ -2650,6 +2672,12 @@ mod tests {
         sqlx::query("DROP TABLE shared_work_reports")
             .execute(&storage.pool)
             .await?;
+        sqlx::query("DROP TABLE resurfacing_anchors")
+            .execute(&storage.pool)
+            .await?;
+        sqlx::query("DROP TABLE resurfacing_policy")
+            .execute(&storage.pool)
+            .await?;
         sqlx::query("PRAGMA user_version = 10")
             .execute(&storage.pool)
             .await?;
@@ -2690,6 +2718,12 @@ mod tests {
             )
             .await?;
         sqlx::query("DROP TABLE independent_work_reports")
+            .execute(&storage.pool)
+            .await?;
+        sqlx::query("DROP TABLE resurfacing_anchors")
+            .execute(&storage.pool)
+            .await?;
+        sqlx::query("DROP TABLE resurfacing_policy")
             .execute(&storage.pool)
             .await?;
         sqlx::query("PRAGMA user_version = 11")
@@ -2750,6 +2784,113 @@ mod tests {
         assert_eq!(second["items"].as_array().ok_or("missing items")?.len(), 1);
         assert!(second["next_offset"].is_null());
         assert_ne!(first["items"][99]["id"], second["items"][0]["id"]);
+        storage.pool.close().await;
+        std::fs::remove_dir_all(directory)?;
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn resurfacing_preserves_pending_records_and_retry_anchor(
+    ) -> std::result::Result<(), Box<dyn std::error::Error>> {
+        let directory =
+            std::env::temp_dir().join(format!("aviary-resurfacing-{}", std::process::id()));
+        std::fs::create_dir_all(&directory)?;
+        let path = directory.join("state.sqlite");
+        let database = path.to_str().ok_or("database path is not UTF-8")?;
+        let storage = Storage::open(database).await?;
+        let request: DecisionRequest = serde_json::from_value(
+            json!({"identity":"resurface-request","agent":"a","question":"Proceed?","options":[]}),
+        )?;
+        let id = storage.submit(request).await?["id"]
+            .as_i64()
+            .ok_or("missing id")?;
+        sqlx::query("UPDATE requests SET received_at=100 WHERE id=?")
+            .bind(id)
+            .execute(&storage.pool)
+            .await?;
+        assert!(storage.resurfacing_page(0, Some(1000)).await?["requests"]
+            .as_array()
+            .ok_or("missing requests")?
+            .is_empty());
+        storage.set_resurfacing_policy(Some(60), 0).await?;
+        assert!(storage.resurfacing_page(0, Some(159)).await?["requests"]
+            .as_array()
+            .ok_or("missing requests")?
+            .is_empty());
+        assert_eq!(
+            storage.resurfacing_page(0, Some(160)).await?["requests"][0]["id"],
+            id
+        );
+        assert!(storage.resurfacing_page(0, Some(99)).await?["requests"]
+            .as_array()
+            .ok_or("missing requests")?
+            .is_empty());
+        storage.set_resurfacing_policy(Some(60), 0).await?;
+        storage
+            .acknowledge_resurfacing(id, "resurface-ack".into())
+            .await?;
+        let anchor: i64 =
+            sqlx::query_scalar("SELECT anchor FROM resurfacing_anchors WHERE request_id=?")
+                .bind(id)
+                .fetch_one(&storage.pool)
+                .await?;
+        sqlx::query("UPDATE resurfacing_anchors SET anchor=? WHERE request_id=?")
+            .bind(anchor - 1)
+            .bind(id)
+            .execute(&storage.pool)
+            .await?;
+        storage
+            .acknowledge_resurfacing(id, "resurface-ack".into())
+            .await?;
+        let retained: i64 =
+            sqlx::query_scalar("SELECT anchor FROM resurfacing_anchors WHERE request_id=?")
+                .bind(id)
+                .fetch_one(&storage.pool)
+                .await?;
+        assert_eq!(retained, anchor - 1);
+        assert!(storage
+            .acknowledge_resurfacing(id + 1, "resurface-ack".into())
+            .await
+            .is_err());
+        assert!(
+            storage.resurfacing_page(0, Some(retained + 59)).await?["requests"]
+                .as_array()
+                .ok_or("missing requests")?
+                .is_empty()
+        );
+        assert_eq!(
+            storage.resurfacing_page(0, Some(retained + 60)).await?["requests"][0]["id"],
+            id
+        );
+        storage.defer_decision(id, "resurface-defer".into()).await?;
+        let deferred_anchor: i64 =
+            sqlx::query_scalar("SELECT anchor FROM resurfacing_anchors WHERE request_id=?")
+                .bind(id)
+                .fetch_one(&storage.pool)
+                .await?;
+        assert!(storage
+            .resurfacing_page(0, Some(deferred_anchor + 59))
+            .await?["requests"]
+            .as_array()
+            .ok_or("missing requests")?
+            .is_empty());
+        storage.defer_decision(id, "resurface-defer".into()).await?;
+        assert_eq!(
+            storage
+                .resurfacing_page(0, Some(deferred_anchor + 60))
+                .await?["requests"][0]["id"],
+            id
+        );
+        storage.pool.close().await;
+        let storage = Storage::open(database).await?;
+        assert_eq!(storage.resurfacing_policy().await?["interval_seconds"], 60);
+        assert_eq!(
+            storage
+                .resurfacing_page(0, Some(deferred_anchor + 60))
+                .await?["requests"][0]["id"],
+            id
+        );
+        assert!(storage.get(id).await?["answer"].is_null());
         storage.pool.close().await;
         std::fs::remove_dir_all(directory)?;
         Ok(())
@@ -2846,6 +2987,12 @@ mod tests {
         sqlx::query("DROP TABLE shared_work_reports")
             .execute(&storage.pool)
             .await?;
+        sqlx::query("DROP TABLE resurfacing_anchors")
+            .execute(&storage.pool)
+            .await?;
+        sqlx::query("DROP TABLE resurfacing_policy")
+            .execute(&storage.pool)
+            .await?;
         sqlx::query("PRAGMA user_version = 9")
             .execute(&storage.pool)
             .await?;
@@ -2877,6 +3024,12 @@ mod tests {
         storage.submit(decision).await?;
         // Leave the notice column in place so the second ALTER fails.
         sqlx::query("ALTER TABLE requests DROP COLUMN received_at")
+            .execute(&storage.pool)
+            .await?;
+        sqlx::query("DROP TABLE resurfacing_anchors")
+            .execute(&storage.pool)
+            .await?;
+        sqlx::query("DROP TABLE resurfacing_policy")
             .execute(&storage.pool)
             .await?;
         sqlx::query("PRAGMA user_version = 9")
@@ -3051,7 +3204,7 @@ mod tests {
         )
         .fetch_one(&second.pool)
         .await?;
-        assert_eq!(version, 12);
+        assert_eq!(version, 13);
         assert_eq!(keys, 1);
         assert_eq!(positions, 1);
         first.pool.close().await;

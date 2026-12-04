@@ -10,6 +10,80 @@ use serde_json::{json, Value};
 use sqlx::{Sqlite, Transaction};
 
 impl Storage {
+    pub(super) async fn resurfacing_policy(&self) -> Result<Value> {
+        let (interval, maximum): (Option<i64>, i64) = sqlx::query_as(
+            "SELECT interval_seconds, max_importance FROM resurfacing_policy WHERE singleton=1",
+        )
+        .fetch_one(&self.pool)
+        .await?;
+        Ok(json!({"interval_seconds": interval, "max_importance": maximum}))
+    }
+
+    pub(super) async fn set_resurfacing_policy(
+        &self,
+        interval: Option<i64>,
+        maximum: u8,
+    ) -> Result<Value> {
+        if interval.is_some_and(|value| value <= 0) || maximum > 5 {
+            return Err(AppError::InvalidRequest);
+        }
+        sqlx::query(
+            "UPDATE resurfacing_policy SET interval_seconds=?, max_importance=? WHERE singleton=1",
+        )
+        .bind(interval)
+        .bind(maximum)
+        .execute(&self.pool)
+        .await?;
+        self.resurfacing_policy().await
+    }
+
+    pub(super) async fn resurfacing_page(&self, offset: usize, now: Option<i64>) -> Result<Value> {
+        let now = match now {
+            Some(now) => now,
+            None => {
+                sqlx::query_scalar("SELECT unixepoch()")
+                    .fetch_one(&self.pool)
+                    .await?
+            }
+        };
+        let mut page = PageBuilder::new(offset);
+        let mut more = false;
+        if let Ok(offset) = i64::try_from(offset) {
+            let mut rows = sqlx::query_as::<_, (i64, String, i64, i64)>("SELECT r.id, r.payload, COALESCE(a.importance, pr.priority, json_extract(r.payload, '$.importance'), 0), COALESCE(ra.anchor, r.received_at) FROM requests r LEFT JOIN request_attention a ON a.request_id=r.id LEFT JOIN decision_projects dp ON dp.request_id=r.id LEFT JOIN projects pr ON pr.id=dp.project_id LEFT JOIN resurfacing_anchors ra ON ra.request_id=r.id CROSS JOIN resurfacing_policy policy WHERE policy.singleton=1 AND policy.interval_seconds IS NOT NULL AND r.answer IS NULL AND COALESCE(a.importance, pr.priority, json_extract(r.payload, '$.importance'), 0) <= policy.max_importance AND COALESCE(ra.anchor, r.received_at) IS NOT NULL AND COALESCE(ra.anchor, r.received_at) <= ? AND ? - COALESCE(ra.anchor, r.received_at) >= policy.interval_seconds ORDER BY COALESCE(ra.anchor, r.received_at), r.id LIMIT -1 OFFSET ?")
+                .bind(now).bind(now).bind(offset).fetch(&self.pool);
+            while let Some((id, payload, importance, anchor)) = rows.try_next().await? {
+                let request: DecisionRequest = serde_json::from_str(&payload)?;
+                if !page.push(json!({"id": id, "request": request, "importance": importance, "anchor": anchor}))? { more = true; break; }
+            }
+        }
+        Ok(page.finish("requests", more))
+    }
+
+    pub(super) async fn acknowledge_resurfacing(&self, id: i64, identity: String) -> Result<Value> {
+        if id <= 0 || identity.is_empty() {
+            return Err(AppError::InvalidRequest);
+        }
+        let payload = serde_json::to_string(&json!({"id": id}))?;
+        let mut tx = self.pool.begin().await?;
+        let inserted = sqlx::query("INSERT INTO submission_keys(identity, kind, payload) VALUES (?, 'acknowledge_resurfacing', ?) ON CONFLICT(identity) DO NOTHING")
+            .bind(&identity).bind(&payload).execute(&mut *tx).await?.rows_affected() == 1;
+        if inserted {
+            let result = sqlx::query("INSERT INTO resurfacing_anchors(request_id, anchor) SELECT r.id, unixepoch() FROM requests r LEFT JOIN request_attention a ON a.request_id=r.id LEFT JOIN decision_projects dp ON dp.request_id=r.id LEFT JOIN projects pr ON pr.id=dp.project_id LEFT JOIN resurfacing_anchors ra ON ra.request_id=r.id CROSS JOIN resurfacing_policy policy WHERE r.id=? AND r.answer IS NULL AND policy.singleton=1 AND policy.interval_seconds IS NOT NULL AND COALESCE(a.importance, pr.priority, json_extract(r.payload, '$.importance'), 0) <= policy.max_importance AND COALESCE(ra.anchor, r.received_at) IS NOT NULL AND COALESCE(ra.anchor, r.received_at) <= unixepoch() AND unixepoch() - COALESCE(ra.anchor, r.received_at) >= policy.interval_seconds ON CONFLICT(request_id) DO UPDATE SET anchor=excluded.anchor")
+                .bind(id).execute(&mut *tx).await?;
+            if result.rows_affected() != 1 {
+                return Err(AppError::InvalidRequest);
+            }
+            sqlx::query("UPDATE submission_keys SET record_id=? WHERE identity=?")
+                .bind(id)
+                .bind(&identity)
+                .execute(&mut *tx)
+                .await?;
+        } else {
+            Self::retry_id(&mut tx, &identity, "acknowledge_resurfacing", &payload).await?;
+        }
+        tx.commit().await?;
+        Ok(json!({"id": id}))
+    }
     pub(super) async fn enqueue_decision(tx: &mut Transaction<'_, Sqlite>, id: i64) -> Result<()> {
         let position = Self::next_position(tx).await?;
         sqlx::query("INSERT INTO decision_queue_positions(request_id, position) VALUES (?, ?)")
@@ -73,6 +147,8 @@ impl Storage {
             if updated.rows_affected() != 1 {
                 return Err(AppError::RequestNotFound);
             }
+            sqlx::query("INSERT INTO resurfacing_anchors(request_id, anchor) VALUES (?, unixepoch()) ON CONFLICT(request_id) DO UPDATE SET anchor=excluded.anchor")
+                .bind(id).execute(&mut *tx).await?;
             let event = sqlx::query(
                 "INSERT INTO decision_events(request_id, agent, kind) VALUES (?, ?, 'deferred')",
             )
