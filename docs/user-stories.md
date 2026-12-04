@@ -16,7 +16,7 @@ The human must not have to monitor an orchestrator agent's scrolling output or i
 - **V2:** Desired near-term follow-up.
 - **V3:** Later release target.
 
-**Counts:** 94 active stories (67 V1, 18 V2, 9 V3).
+**Counts:** 100 active stories (73 V1, 18 V2, 9 V3).
 
 ## User stories
 
@@ -30,7 +30,7 @@ The human must not have to monitor an orchestrator agent's scrolling output or i
 - **US-073 [V1]** As an agent, I want decisions to start oldest-first within each priority and be able to swap two at the same priority, so decisions usually reach waiting agents in order while allowing deliberate adjustments.
 - **US-062 [V1]** As an operator, I want an overview of pending decisions, messages and completions and a pending decision count in other working views, so I can spot new decisions without leaving my work.
 - **US-063 [V1]** As a human operator, I want to find communications by recognizable text, agent or work context so that I can return to an item without knowing its numeric ID.
-- **US-097 [V1]** As a human operator, I want the received timestamp and elapsed age in decision and notice details, and a decision-age cue in the list for items that have been waiting, so I can judge whether work is stale at a glance. I want the displayed age to stay current while the view is open. When the list cue becomes prominent is a design choice.
+- **US-097 [V1]** As a human operator, I want the received timestamp and elapsed age in decision and notice details, and a decision-age cue in the list for items that have been waiting, so I can judge whether work is stale at a glance. I want the displayed age to stay current while the view is open. Show receipt time in a human-readable ISO 8601-style form with a space, using local time when available or UTC otherwise; show elapsed durations in human units such as 14m 10s. When the list cue becomes prominent is a design choice.
 - **US-113 [V1]** As a human operator, I want to see each agent's last reported status and when it was reported, so I can check progress without asking an orchestrator agent.
 - **US-118 [V1]** As a human operator, I want to see what work is in flight and which items are blocked or have gone quiet, so I can follow up before work gets overlooked.
 - **US-070 [V2]** As a human operator, I want to distinguish new or changed items from those I have already seen so that I can find what needs another look after returning.
@@ -39,13 +39,15 @@ The human must not have to monitor an orchestrator agent's scrolling output or i
 - **US-009 [V2]** As a human operator, I want related or duplicate requests consolidated so that multiple agents do not demand my attention for the same issue.
 - **US-041 [V3]** As a human operator, I want to identify sources of excessive or unhelpful messages so that I can address agents that are consuming unnecessary attention.
 
+- **US-119 [V1]** As an agent, I want notices sorted by priority and to adjust the order within a priority, so the operator sees the most important results first.
+
 ### B. Decisions and approvals
 
 - **US-004 [V1]** As a human operator, I want to see a concise explanation of each request so that I can make a decision without reading an agent's entire conversation.
 - **US-005 [V1]** As a human operator, I want to inspect supporting context on demand so that I can investigate decisions that require more information.
 - **US-011 [V1]** As an agent, I want to present a question with any reasonable number of suggested answers so that the human can make an informed choice.
 - **US-012 [V1]** As an agent, I want to identify my recommended answer and explain why so that the human can decide quickly.
-- **US-013 [V1]** As an operator, I want the recommended choice shown first and preselected, so I can accept it quickly. When there is no recommendation, select the first available choice. Keep labels concise and require explicit confirmation.
+- **US-013 [V1]** As an operator, I want the recommended choice shown first and preselected, so I can accept it quickly. When there is no recommendation, select the first available choice. Distinguish a real recommendation on the choice itself, without a redundant recommendation property; do not imply the first choice is recommended when none was supplied. Keep labels concise and require explicit confirmation.
 - **US-014 [V1]** As an operator, I want to type a custom answer in a clean inline field and submit it directly, so I can give a useful answer when the suggested choices fall short.
 - **US-015 [V1]** As a human operator, I want simple approval and denial requests to require minimal interaction.
 - **US-016 [V1]** As an agent, I want to receive the selected answer in a structured form so that I can reliably continue execution.
@@ -56,6 +58,8 @@ The human must not have to monitor an orchestrator agent's scrolling output or i
 - **US-018 [V2]** As a human operator, I want to correct an accidental response when doing so can still influence the recipient's actions, so that mistakes do not unnecessarily propagate.
 - **US-109 [V2]** As a human operator, I want an outstanding decision to be marked superseded when my linked message resolves it, so questions I have already dealt with leave the active queue. Review how the system can establish that the message resolved the decision before choosing any automatic behavior.
 - **US-110 [V2]** As a human operator, I want to tell the agent to proceed and report back, with an explicit option to grant standing approval for a defined class of actions, so I can avoid repeatedly answering routine prompts such as folder trust or pushes. The scope of standing approval needs review.
+
+- **US-120 [V1]** As an operator, I want decision wording to identify the human, agent or other actor explicitly, so I can tell who is expected to act.
 
 ### C. Messaging, notices, and shared work
 
@@ -103,6 +107,9 @@ The human must not have to monitor an orchestrator agent's scrolling output or i
 - **US-071 [V3]** As a human operator, I want to use my preferred editor for substantial text so that composing long instructions is not constrained by a small input field.
 - **US-100 [V2]** As a human operator with a configured transcription service, I want to dictate into text fields such as custom answers and message drafts, so I can compose by voice and review the resulting text before sending. A Whisper-compatible service and push-to-talk are interaction candidates.
 
+- **US-121 [V1]** As an operator, I want structured detail properties aligned as a readable table where useful, with visual emphasis that guides my eye, so I can scan the right pane quickly.
+- **US-122 [V1]** As an operator, I want list selection to wrap from the first item to the last and vice versa, so I can navigate queues continuously.
+
 ### E. Reliability, installation, and integration
 
 - **US-034 [V1]** As an agent developer, I want to interact with the system using a documented CLI so that I can integrate any agent framework or programming language.
@@ -115,6 +122,9 @@ The human must not have to monitor an orchestrator agent's scrolling output or i
 - **US-081 [V1]** As an agent, I want queue changes and deferral notifications delivered asynchronously with a durable retrieval path, so that I can react promptly and recover events missed while disconnected.
 - **US-091 [V1]** As an operator setting up Aviary, I want `all` provisioned and participating agents enrolled through the documented setup, so default messaging works across harnesses.
 - **US-095 [V1]** As an operator using a system-wide Aviary installation, I want the local service to find its database and logs in a predictable per-user location regardless of where I launch it, so I can return to the same work and find diagnostics from any directory.
+
+- **US-123 [V1]** As an operator, I want client and server builds to report useful version identities, so I can tell which code is running.
+- **US-124 [V1]** As an operator, I want Aviary to investigate safely updating an outdated local service when the TUI starts, so a version mismatch can be resolved conveniently without risking communications.
 
 ### F. Distributed collaboration and access
 

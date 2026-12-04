@@ -184,3 +184,18 @@ Each item has one primary implementation ticket in the [traceability matrix](tra
 | L-20.3 | P2 | V1-11 | V2 | Deliver notice-dismissal feedback | SYS-017 | Recover dismissal after sender disconnection and service restart. SYS-128 / T-137 |
 | L-21.1 | P2 | P-11.3 | V2 | Explicitly supersede a decision with a linked message | — | Verify normal follow-ups and already answered decisions retain their existing state. SYS-124 / T-133 |
 | L-21.2 | P2 | — | V2 | Define standing approvals and revocation | open approval policy | Verify scope, revocation and the report-back contract with the caller. SYS-125 / T-134 |
+
+## Operator feedback follow-up (2026-12-04)
+
+Proposed V1 scope; priorities are provisional. P-16.8 is a feasibility investigation, not authorization to restart a running service.
+
+| ID | Priority | Depends on | Release | Work | Acceptance | Status |
+|---|---|---|---|---|---|---|
+| P-16.1 | P2 | P-09.2 | V1 proposed | Align and emphasize detail properties | SYS-136 / T-145 | Planned / not run |
+| P-16.2 | P2 | P-09.3 | V1 proposed | Clarify recommendation presentation | SYS-137 / T-146 | Planned / not run |
+| P-16.3 | P2 | P-14.1 | V1 proposed | Format timestamps and durations | SYS-138 / T-147 | Planned / not run |
+| P-16.4 | P2 | P-14.4, P-01 | V1 proposed | Order and reorder notices | SYS-139 / T-148 | Planned / not run |
+| P-16.5 | P2 | P-04 | V1 proposed | Wrap list navigation | SYS-140 / T-149 | Planned / not run |
+| P-16.6 | P2 | V1-14 | V1 proposed | Expose client and service build identities | SYS-141 / T-150 | Planned / not run |
+| P-16.7 | P2 | P-09.3 | V1 proposed | Clarify decision authorship guidance | SYS-142 / T-151 | Planned / not run |
+| P-16.8 | P2 | P-16.6, P-15.1 | V1 proposed | Investigate safe local daemon replacement | SYS-143 / T-152 | Planned / not run |
