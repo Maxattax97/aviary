@@ -25,7 +25,9 @@ their exclusion discoverable. Priority overrides and project changes affect
 eligibility but do not reset the timer.
 
 Present due items in a clearly labeled, bounded resurfacing view reachable from
-the primary interface. The view links to the existing decision and its ordinary
+the primary interface. Exact matches share an entry whose oldest due member is
+the target; due, pending and total counts distinguish other originals. An
+acknowledgment or answer changes only the displayed member. The view links to the existing decision and its ordinary
 answer workflow. It does not insert another request or alter the ordinary
 priority queue, and it must not imply that the item has been answered. A due
 item remains visible through restart until an explicit action or a policy or

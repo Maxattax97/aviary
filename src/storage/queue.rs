@@ -42,6 +42,23 @@ impl Storage {
     }
 
     pub(super) async fn resurfacing_page(&self, offset: usize, now: Option<i64>) -> Result<Value> {
+        self.resurfacing_page_inner(offset, now, false).await
+    }
+
+    pub(super) async fn grouped_resurfacing_page(
+        &self,
+        offset: usize,
+        now: Option<i64>,
+    ) -> Result<Value> {
+        self.resurfacing_page_inner(offset, now, true).await
+    }
+
+    async fn resurfacing_page_inner(
+        &self,
+        offset: usize,
+        now: Option<i64>,
+        grouped: bool,
+    ) -> Result<Value> {
         let mut tx = self.pool.begin().await?;
         let now = match now {
             Some(now) => now,
@@ -69,13 +86,50 @@ impl Storage {
         let mut page = PageBuilder::new(offset);
         let mut more = false;
         if let Ok(offset) = i64::try_from(offset) {
-            let mut rows = sqlx::query_as::<_, (i64, String, i64, i64, Option<i64>, Option<String>)>("SELECT r.id, r.payload, COALESCE(a.importance, pr.priority, json_extract(r.payload, '$.importance'), 0), COALESCE(ra.anchor, r.received_at), r.received_at, dp.project_id FROM requests r LEFT JOIN request_attention a ON a.request_id=r.id LEFT JOIN decision_projects dp ON dp.request_id=r.id LEFT JOIN projects pr ON pr.id=dp.project_id LEFT JOIN resurfacing_anchors ra ON ra.request_id=r.id CROSS JOIN resurfacing_policy policy WHERE policy.singleton=1 AND policy.interval_seconds IS NOT NULL AND r.answer IS NULL AND COALESCE(a.importance, pr.priority, json_extract(r.payload, '$.importance'), 0) <= policy.max_importance AND COALESCE(ra.anchor, r.received_at) IS NOT NULL AND COALESCE(ra.anchor, r.received_at) <= ? AND ? - COALESCE(ra.anchor, r.received_at) >= policy.interval_seconds ORDER BY COALESCE(ra.anchor, r.received_at), r.id LIMIT -1 OFFSET ?")
+            if grouped {
+                let sql = format!("WITH keyed AS (SELECT r.id,r.payload,r.received_at,dp.project_id,COALESCE(a.importance,pr.priority,json_extract(r.payload,'$.importance'),0) AS importance,COALESCE(ra.anchor,r.received_at) AS anchor,(r.answer IS NULL) AS is_pending, CASE WHEN policy.interval_seconds IS NOT NULL AND r.answer IS NULL AND COALESCE(a.importance,pr.priority,json_extract(r.payload,'$.importance'),0)<=policy.max_importance AND COALESCE(ra.anchor,r.received_at) IS NOT NULL AND COALESCE(ra.anchor,r.received_at)<=? AND ?-COALESCE(ra.anchor,r.received_at)>=policy.interval_seconds THEN 1 ELSE 0 END AS is_due,{GROUP_KEY} AS group_key FROM requests r LEFT JOIN request_attention a ON a.request_id=r.id LEFT JOIN decision_projects dp ON dp.request_id=r.id LEFT JOIN projects pr ON pr.id=dp.project_id LEFT JOIN resurfacing_anchors ra ON ra.request_id=r.id CROSS JOIN resurfacing_policy policy WHERE policy.singleton=1), ranked AS (SELECT *,SUM(is_due) OVER (PARTITION BY group_key) AS due_count,SUM(is_pending) OVER (PARTITION BY group_key) AS pending_count,COUNT(*) OVER (PARTITION BY group_key) AS total_count,ROW_NUMBER() OVER (PARTITION BY group_key ORDER BY is_due DESC,anchor,id) AS rank FROM keyed) SELECT id,payload,importance,anchor,received_at,project_id,due_count,pending_count,total_count FROM ranked WHERE rank=1 AND is_due=1 ORDER BY anchor,id LIMIT -1 OFFSET ?");
+                let mut rows = sqlx::query_as::<
+                    _,
+                    (
+                        i64,
+                        String,
+                        i64,
+                        i64,
+                        Option<i64>,
+                        Option<String>,
+                        i64,
+                        i64,
+                        i64,
+                    ),
+                >(&sql)
+                .bind(now)
+                .bind(now)
+                .bind(offset)
+                .fetch(&mut *tx);
+                while let Some((
+                    id,
+                    payload,
+                    importance,
+                    anchor,
+                    received_at,
+                    project_id,
+                    due_count,
+                    pending_count,
+                    total_count,
+                )) = rows.try_next().await?
+                {
+                    let request: DecisionRequest = serde_json::from_str(&payload)?;
+                    if !page.push(json!({"id":id,"request":request,"importance":importance,"anchor":anchor,"received_at":received_at,"project_id":project_id,"deferred":false,"due_count":due_count,"pending_count":pending_count,"total_count":total_count}))? { more = true; break; }
+                }
+            } else {
+                let mut rows = sqlx::query_as::<_, (i64, String, i64, i64, Option<i64>, Option<String>)>("SELECT r.id, r.payload, COALESCE(a.importance, pr.priority, json_extract(r.payload, '$.importance'), 0), COALESCE(ra.anchor, r.received_at), r.received_at, dp.project_id FROM requests r LEFT JOIN request_attention a ON a.request_id=r.id LEFT JOIN decision_projects dp ON dp.request_id=r.id LEFT JOIN projects pr ON pr.id=dp.project_id LEFT JOIN resurfacing_anchors ra ON ra.request_id=r.id CROSS JOIN resurfacing_policy policy WHERE policy.singleton=1 AND policy.interval_seconds IS NOT NULL AND r.answer IS NULL AND COALESCE(a.importance, pr.priority, json_extract(r.payload, '$.importance'), 0) <= policy.max_importance AND COALESCE(ra.anchor, r.received_at) IS NOT NULL AND COALESCE(ra.anchor, r.received_at) <= ? AND ? - COALESCE(ra.anchor, r.received_at) >= policy.interval_seconds ORDER BY COALESCE(ra.anchor, r.received_at), r.id LIMIT -1 OFFSET ?")
                 .bind(now).bind(now).bind(offset).fetch(&mut *tx);
-            while let Some((id, payload, importance, anchor, received_at, project_id)) =
-                rows.try_next().await?
-            {
-                let request: DecisionRequest = serde_json::from_str(&payload)?;
-                if !page.push(json!({"id": id, "request": request, "importance": importance, "anchor": anchor, "received_at": received_at, "project_id": project_id, "deferred": false}))? { more = true; break; }
+                while let Some((id, payload, importance, anchor, received_at, project_id)) =
+                    rows.try_next().await?
+                {
+                    let request: DecisionRequest = serde_json::from_str(&payload)?;
+                    if !page.push(json!({"id": id, "request": request, "importance": importance, "anchor": anchor, "received_at": received_at, "project_id": project_id, "deferred": false}))? { more = true; break; }
+                }
             }
         }
         tx.commit().await?;

@@ -282,7 +282,7 @@ async fn fetch_resurfacing(address: &str, offset: usize) -> Result<ResurfacingPa
     let page: ResurfacingPage = serde_json::from_value(
         network::call_with_timeout(
             address,
-            &Operation::ResurfacingPage { offset },
+            &Operation::GroupedResurfacingPage { offset },
             READ_TIMEOUT_MS,
         )
         .await?,
@@ -296,6 +296,14 @@ async fn fetch_resurfacing(address: &str, offset: usize) -> Result<ResurfacingPa
     }
     for request in &page.page.requests {
         request.request.validate()?;
+        if request
+            .due_count
+            .zip(request.pending_count)
+            .zip(request.total_count)
+            .is_none_or(|((due, pending), total)| due == 0 || due > pending || pending > total)
+        {
+            return Err(crate::error::AppError::InvalidFrame);
+        }
     }
     Ok(page)
 }
@@ -5928,7 +5936,9 @@ fn display_queue_at<B: Backend>(
                     item.importance
                 );
                 if let Some(total) = item.total_count.filter(|count| *count > 1) {
-                    text = format!("{} pending of {total} · G inspect originals\nAnswer applies to #{} only\n{text}", item.pending_count.map_or_else(|| "?".into(), |count| count.to_string()), item.id);
+                    let due = item.due_count.map_or_else(String::new, |count| format!("{count} due · "));
+                    let action = if view.resurfacing { "Actions apply" } else { "Answer applies" };
+                    text = format!("{due}{} pending of {total} · G inspect originals\n{action} to #{} only\n{text}", item.pending_count.map_or_else(|| "?".into(), |count| count.to_string()), item.id);
                 }
                 if view.resurfacing {
                     text = format!("{resurfacing_policy}a acknowledges · A retries\n{text}");
@@ -6017,12 +6027,14 @@ fn display_queue_at<B: Backend>(
             },
             item.map(|item| {
                 if let Some(total) = item.total_count.filter(|count| *count > 1) {
-                    format!(
-                        "Decision #{} · {} pending/{total} total",
-                        item.id,
-                        item.pending_count
-                            .map_or_else(|| "?".into(), |count| count.to_string())
-                    )
+                    let pending = item
+                        .pending_count
+                        .map_or_else(|| "?".into(), |count| count.to_string());
+                    if let Some(due) = item.due_count {
+                        format!("Decision #{} · {due} due/{pending} pending", item.id)
+                    } else {
+                        format!("Decision #{} · {pending} pending/{total} total", item.id)
+                    }
                 } else {
                     format!("Decision #{}", item.id)
                 }
@@ -6324,7 +6336,10 @@ fn display_queue_at<B: Backend>(
                     format!("Decisions: {count} · Tab · ↑↓ · ?")
                 }
             } else if view.resurfacing {
-                "a acknowledge · r decisions · ?".to_owned()
+                view.current().map_or_else(
+                    || "r decisions · ?".to_owned(),
+                    |item| format!("a/Enter #{} only · G · r · ?", item.id),
+                )
             } else if let Some(item) = view
                 .current()
                 .filter(|item| item.total_count.is_some_and(|count| count > 1))
@@ -6460,6 +6475,7 @@ mod tests {
             deferred: false,
             pending_count: None,
             total_count: None,
+            due_count: None,
             project_id: None,
             request: DecisionRequest {
                 identity: "test".into(),
@@ -6500,6 +6516,20 @@ mod tests {
         assert!(output.contains("Large group"), "{output}");
         assert!(output.contains("Decision #42"), "{output}");
         assert!(output.contains("Enter answers #42 only"), "{output}");
+        view.resurfacing = true;
+        view.resurfacing_policy = Some((Some(60), 0, 0));
+        view.requests.first_mut().expect("group fixture").due_count = Some(1);
+        display_queue_at(&mut screen, &mut view, Some(100))?;
+        let output = screen
+            .backend()
+            .buffer()
+            .content
+            .chunks(40)
+            .map(|row| row.iter().map(|cell| cell.symbol()).collect::<String>())
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert!(output.contains("Decision #42"), "{output}");
+        assert!(output.contains("a/Enter #42 only"), "{output}");
         Ok(())
     }
 

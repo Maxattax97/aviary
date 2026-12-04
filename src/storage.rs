@@ -285,6 +285,9 @@ impl Storage {
                     .await
             }
             Operation::ResurfacingPage { offset } => self.resurfacing_page(offset, None).await,
+            Operation::GroupedResurfacingPage { offset } => {
+                self.grouped_resurfacing_page(offset, None).await
+            }
             Operation::AcknowledgeResurfacing { id, identity } => {
                 self.acknowledge_resurfacing(id, identity).await
             }
@@ -2122,6 +2125,7 @@ impl Storage {
                     deferred,
                     pending_count: None,
                     total_count: None,
+                    due_count: None,
                     project_id,
                 })?;
                 if !page.push(item)? {
@@ -2185,6 +2189,7 @@ impl Storage {
                         deferred,
                         pending_count: None,
                         total_count: None,
+                        due_count: None,
                         project_id,
                     })
                 },
@@ -2916,6 +2921,122 @@ mod tests {
             id
         );
         assert!(storage.get(id).await?["answer"].is_null());
+        storage.pool.close().await;
+        std::fs::remove_dir_all(directory)?;
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn grouped_resurfacing_counts_due_members_without_changing_others(
+    ) -> std::result::Result<(), Box<dyn std::error::Error>> {
+        let directory =
+            std::env::temp_dir().join(format!("aviary-grouped-resurfacing-{}", std::process::id()));
+        std::fs::create_dir_all(&directory)?;
+        let path = directory.join("state.sqlite");
+        let database = path.to_str().ok_or("database path is not UTF-8")?;
+        let storage = Storage::open(database).await?;
+        let mut ids = Vec::new();
+        for (index, received) in [100, 120, 100, 90].into_iter().enumerate() {
+            let request: DecisionRequest = serde_json::from_value(
+                json!({"identity":format!("group-resurface-{index}"),"agent":format!("agent-{index}"),"question":"Review?","options":[],"importance":if index == 2 {4} else {0}}),
+            )?;
+            let id = storage.submit(request).await?["id"]
+                .as_i64()
+                .ok_or("missing id")?;
+            sqlx::query("UPDATE requests SET received_at=? WHERE id=?")
+                .bind(received)
+                .bind(id)
+                .execute(&storage.pool)
+                .await?;
+            ids.push(id);
+        }
+        let first = *ids.first().ok_or("missing first")?;
+        let second = *ids.get(1).ok_or("missing second")?;
+        let answered = *ids.get(3).ok_or("missing answered")?;
+        storage.answer_custom(answered, "done".into()).await?;
+        storage.set_resurfacing_policy(Some(60), 0).await?;
+        let page = storage.grouped_resurfacing_page(0, Some(160)).await?;
+        assert_eq!(page["requests"][0]["id"], first);
+        assert_eq!(
+            (
+                page["requests"][0]["due_count"].as_i64(),
+                page["requests"][0]["pending_count"].as_i64(),
+                page["requests"][0]["total_count"].as_i64()
+            ),
+            (Some(1), Some(3), Some(4))
+        );
+        assert_eq!(page["next_due_seconds"], 20);
+        let due = storage.grouped_resurfacing_page(0, Some(180)).await?;
+        assert_eq!(due["requests"][0]["due_count"], 2);
+        assert_eq!(
+            storage.resurfacing_page(0, Some(180)).await?["requests"]
+                .as_array()
+                .ok_or("missing requests")?
+                .len(),
+            2
+        );
+        storage
+            .acknowledge_resurfacing(first, "group-resurface-ack".into())
+            .await?;
+        storage
+            .acknowledge_resurfacing(first, "group-resurface-ack".into())
+            .await?;
+        let remaining = storage.grouped_resurfacing_page(0, Some(180)).await?;
+        assert_eq!(remaining["requests"][0]["id"], second);
+        assert_eq!(remaining["requests"][0]["due_count"], 1);
+        assert!(storage.get(first).await?["answer"].is_null());
+        assert!(storage.get(second).await?["answer"].is_null());
+        storage.pool.close().await;
+        let storage = Storage::open(database).await?;
+        let restored = storage.grouped_resurfacing_page(0, Some(180)).await?;
+        assert_eq!(restored["requests"][0]["id"], second);
+        assert_eq!(restored["requests"][0]["due_count"], 1);
+        storage.pool.close().await;
+        std::fs::remove_dir_all(directory)?;
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn grouped_resurfacing_pages_bound_large_distinct_groups(
+    ) -> std::result::Result<(), Box<dyn std::error::Error>> {
+        let directory =
+            std::env::temp_dir().join(format!("aviary-resurfacing-pages-{}", std::process::id()));
+        std::fs::create_dir_all(&directory)?;
+        let path = directory.join("state.sqlite");
+        let database = path.to_str().ok_or("database path is not UTF-8")?;
+        let storage = Storage::open(database).await?;
+        for index in 0..3 {
+            let request: DecisionRequest = serde_json::from_value(
+                json!({"identity":format!("due-page-{index}"),"agent":"a","question":format!("Question {index}"),"options":[],"context":"x".repeat(350_000)}),
+            )?;
+            let id = storage.submit(request).await?["id"]
+                .as_i64()
+                .ok_or("missing id")?;
+            sqlx::query("UPDATE requests SET received_at=100 WHERE id=?")
+                .bind(id)
+                .execute(&storage.pool)
+                .await?;
+        }
+        storage.set_resurfacing_policy(Some(60), 0).await?;
+        let first = storage.grouped_resurfacing_page(0, Some(160)).await?;
+        assert_eq!(
+            first["requests"]
+                .as_array()
+                .ok_or("missing requests")?
+                .len(),
+            2
+        );
+        assert_eq!(first["next_offset"], 2);
+        let second = storage.grouped_resurfacing_page(2, Some(160)).await?;
+        assert_eq!(
+            second["requests"]
+                .as_array()
+                .ok_or("missing requests")?
+                .len(),
+            1
+        );
+        assert!(second["next_offset"].is_null());
+        assert_ne!(first["requests"][0]["id"], second["requests"][0]["id"]);
         storage.pool.close().await;
         std::fs::remove_dir_all(directory)?;
         Ok(())

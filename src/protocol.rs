@@ -68,6 +68,10 @@ pub enum Operation {
         #[serde(default)]
         offset: usize,
     },
+    GroupedResurfacingPage {
+        #[serde(default)]
+        offset: usize,
+    },
     AcknowledgeResurfacing {
         id: i64,
         identity: String,
@@ -370,6 +374,8 @@ pub struct PendingRequest {
     pub pending_count: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub total_count: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub due_count: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub project_id: Option<String>,
 }
