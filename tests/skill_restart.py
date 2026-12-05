@@ -11,7 +11,9 @@ from terminal_reconnect import restart, stop
 
 def main():
     skill = (ROOT / "skills" / "aviary" / "SKILL.md").read_text()
-    blocks = re.findall(r"```sh\n(.*?)\n```", skill, re.DOTALL)
+    recovery = skill.split("## Recover after an agent restart\n", 1)[1]
+    match = re.search(r"```sh\n(.*?)\n```", recovery, re.DOTALL)
+    assert match is not None, "recovery example is missing"
     with Service() as service:
         service.call({"op": "create_channel", "channel": {"name": "team", "members": ["agent-a", "agent-b"]}})
         def decision(identity):
@@ -33,7 +35,7 @@ def main():
         env = dict(os.environ, PATH=f"{BINARY.parent}:{os.environ.get('PATH', '')}",
                    AVIARY_ADDR=service.address, AVIARY_AGENT="agent-a", AVIARY_AFTER="0", AVIARY_EVENT_AFTER="0",
                    AVIARY_DECISION_ID=str(answered), AVIARY_REQUEST_ID=str(request))
-        result = subprocess.run(["/bin/sh", "-eu", "-c", blocks[2]], env=env, text=True,
+        result = subprocess.run(["/bin/sh", "-eu", "-c", match.group(1)], env=env, text=True,
                                 capture_output=True, timeout=20, check=True)
         inbox, events, answer, reply = map(json.loads, result.stdout.splitlines())
         assert inbox["message"]["message"]["body"] == "finished"
