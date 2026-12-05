@@ -91,7 +91,7 @@ def main() -> None:
             for number in range(8):
                 blockers.append(service.call({"op": "submit", "request": {
                     "identity": f"reconnect-blocker-{number}", "agent": "other",
-                    "question": "Higher priority", "options": [], "importance": 5,
+                    "question": f"Higher priority {number}", "options": [], "importance": 5,
                     "context": "x" * 120_000,
                 }})["id"])
             terminal.expect("Request not on this queue page; draft retained", timeout=15)

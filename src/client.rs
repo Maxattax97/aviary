@@ -67,6 +67,13 @@ async fn submit_checked(address: &str, operation: &Operation) -> Result<serde_js
     let valid = match operation {
         Operation::SendMessage { .. } => valid_message_ack(&response),
         Operation::SendFollowup { .. } => id.is_some_and(|id| id > 0),
+        Operation::SubmitCorrection { decision_id, .. } => {
+            id.is_some_and(|id| id > 0)
+                && response
+                    .get("decision_id")
+                    .and_then(serde_json::Value::as_i64)
+                    == Some(*decision_id)
+        }
         Operation::SubmitWork { .. } => id.is_some_and(|id| id > 0),
         Operation::ReplyMessage { reply } => {
             id.is_some_and(|id| id > 0)
@@ -419,6 +426,67 @@ async fn fetch_history(
     offset: usize,
     root_first: bool,
 ) -> Result<HistoryResult> {
+    if section == 3 && kind == HistoryKind::Decision {
+        let response = network::call_with_timeout(
+            address,
+            &Operation::DecisionCorrectionsPage {
+                decision_id: id,
+                offset,
+            },
+            READ_TIMEOUT_MS,
+        )
+        .await?;
+        if response
+            .get("decision_id")
+            .and_then(serde_json::Value::as_i64)
+            != Some(id)
+        {
+            return Err(crate::error::AppError::InvalidFrame);
+        }
+        let items = response
+            .get("corrections")
+            .and_then(serde_json::Value::as_array)
+            .cloned()
+            .ok_or(crate::error::AppError::InvalidFrame)?;
+        let next_offset: Option<usize> = serde_json::from_value(
+            response
+                .get("next_offset")
+                .cloned()
+                .ok_or(crate::error::AppError::InvalidFrame)?,
+        )?;
+        if next_offset
+            .is_some_and(|next| items.is_empty() || offset.checked_add(items.len()) != Some(next))
+            || items.iter().any(|item| {
+                item.get("id")
+                    .and_then(serde_json::Value::as_i64)
+                    .is_none_or(|value| value <= 0)
+                    || item.get("decision_id").and_then(serde_json::Value::as_i64) != Some(id)
+                    || item
+                        .get("recipient")
+                        .and_then(serde_json::Value::as_str)
+                        .is_none_or(str::is_empty)
+                    || item
+                        .get("text")
+                        .and_then(serde_json::Value::as_str)
+                        .is_none_or(str::is_empty)
+                    || item
+                        .get("original_answer")
+                        .and_then(|value| value.get("value"))
+                        .and_then(serde_json::Value::as_str)
+                        .is_none()
+                    || item
+                        .get("acknowledged_at")
+                        .is_none_or(|value| !value.is_null() && value.as_i64().is_none())
+            })
+        {
+            return Err(crate::error::AppError::InvalidFrame);
+        }
+        return Ok(HistoryResult {
+            items,
+            next_offset,
+            audience_size: None,
+        });
+    }
     if section == 3 && kind == HistoryKind::Message {
         let response = network::call_with_timeout(
             address,
@@ -1228,6 +1296,8 @@ struct HistoryView {
     loading: bool,
     needs_load: bool,
     error: Option<String>,
+    preparing_correction: bool,
+    correction_error: Option<String>,
 }
 impl HistoryView {
     fn new(kind: HistoryKind, id: i64) -> Self {
@@ -1247,6 +1317,8 @@ impl HistoryView {
             loading: true,
             needs_load: true,
             error: None,
+            preparing_correction: false,
+            correction_error: None,
         }
     }
     fn reload(&mut self) {
@@ -1331,6 +1403,7 @@ impl Drop for TerminalGuard {
 struct Composer {
     reply_to: Option<i64>,
     followup: Option<(HistoryKind, i64)>,
+    correction: Option<CorrectionTarget>,
     shared_work: bool,
     stage: usize,
     review_page: usize,
@@ -1343,6 +1416,45 @@ struct Composer {
     target_cursor: usize,
     target_selection_anchor: Option<usize>,
 }
+
+struct CorrectionTarget {
+    decision_id: i64,
+    recipient: String,
+    original: String,
+}
+
+async fn fetch_correction_target(address: &str, decision_id: i64) -> Result<CorrectionTarget> {
+    let result = fetch_history(address, HistoryKind::Decision, decision_id, 0, 0, true).await?;
+    let root = result
+        .items
+        .first()
+        .filter(|item| item.get("id").and_then(serde_json::Value::as_i64) == Some(decision_id))
+        .ok_or(crate::error::AppError::InvalidFrame)?;
+    let recipient = root
+        .get("request")
+        .and_then(|request| request.get("agent"))
+        .and_then(serde_json::Value::as_str)
+        .filter(|value| !value.is_empty())
+        .ok_or(crate::error::AppError::InvalidFrame)?;
+    let answer = root
+        .get("answer")
+        .ok_or(crate::error::AppError::InvalidFrame)?;
+    if answer.is_null() {
+        return Err(crate::error::AppError::Task(
+            "Decision has no answer to correct".into(),
+        ));
+    }
+    let original = answer
+        .get("value")
+        .and_then(serde_json::Value::as_str)
+        .ok_or(crate::error::AppError::InvalidFrame)?;
+    Ok(CorrectionTarget {
+        decision_id,
+        recipient: recipient.into(),
+        original: original.into(),
+    })
+}
+
 impl Composer {
     fn instruction() -> io::Result<Self> {
         Self::with_identity("tui-")
@@ -1351,6 +1463,11 @@ impl Composer {
         let mut composer = Self::with_identity("tui-followup-")?;
         composer.followup = Some((kind, id));
         composer.fields[2] = agent;
+        Ok(composer)
+    }
+    fn correction(target: CorrectionTarget) -> io::Result<Self> {
+        let mut composer = Self::with_identity("tui-correction-")?;
+        composer.correction = Some(target);
         Ok(composer)
     }
     fn shared_work() -> io::Result<Self> {
@@ -1426,6 +1543,18 @@ impl Composer {
             source_id,
             recipient: recipient.clone(),
             body: body.clone(),
+        })
+    }
+    fn correction_operation(&self) -> Option<Operation> {
+        let target = self.correction.as_ref()?;
+        let [identity, _, _, text] = &self.fields;
+        if identity.is_empty() || text.trim().is_empty() {
+            return None;
+        }
+        Some(Operation::SubmitCorrection {
+            identity: identity.clone(),
+            decision_id: target.decision_id,
+            text: text.clone(),
         })
     }
     fn message(&self) -> Option<Message> {
@@ -2592,6 +2721,7 @@ impl View {
                 if key.code == KeyCode::Char('o')
                     && key.modifiers.contains(KeyModifiers::CONTROL)
                     && !composer.shared_work
+                    && composer.correction.is_none()
                 {
                     self.suspended_instruction = self.composer.take();
                     return Action::Redraw;
@@ -2631,6 +2761,7 @@ impl View {
                         if key.modifiers.contains(KeyModifiers::CONTROL)
                             && !composer.shared_work
                             && composer.followup.is_none()
+                            && composer.correction.is_none()
                             && composer.error.is_none() =>
                     {
                         composer.target_draft = Some(composer.fields[2].clone());
@@ -2640,6 +2771,10 @@ impl View {
                     KeyCode::Enter => {
                         if let Some(work) = composer.work() {
                             return Action::SendWork(work);
+                        } else if composer.correction.is_some() {
+                            if let Some(operation) = composer.correction_operation() {
+                                return Action::SendCorrection(operation);
+                            }
                         } else if composer.followup.is_some() {
                             if let Some(operation) = composer.followup_operation() {
                                 return Action::SendFollowup(operation);
@@ -2778,11 +2913,22 @@ impl View {
                     history.reload();
                     return Action::LoadHistory;
                 }
-                KeyCode::Char('4') if history.kind == HistoryKind::Message => {
+                KeyCode::Char('4')
+                    if matches!(history.kind, HistoryKind::Message | HistoryKind::Decision) =>
+                {
                     history.section = 3;
                     history.previous.clear();
                     history.reload();
                     return Action::LoadHistory;
+                }
+                KeyCode::Char('C')
+                    if history.kind == HistoryKind::Decision && !history.preparing_correction =>
+                {
+                    if self.suspended_instruction.is_some() {
+                        history.correction_error = Some("Resume the held instruction first".into());
+                        return Action::Redraw;
+                    }
+                    return Action::PrepareCorrection(history.id);
                 }
                 KeyCode::Char('R') => {
                     history.loading = true;
@@ -3964,6 +4110,7 @@ enum Action {
     OpenHistory(HistoryKind, i64),
     CloseHistory,
     LoadHistory,
+    PrepareCorrection(i64),
     OpenGroup(i64),
     LoadGroup,
     CloseGroup,
@@ -3973,6 +4120,7 @@ enum Action {
     CloseOverview,
     SendInstruction(Message),
     SendFollowup(Operation),
+    SendCorrection(Operation),
     SendWork(SharedWork),
     SendReply(MessageReply),
     Submit(Operation),
@@ -4024,6 +4172,9 @@ pub async fn terminal(address: &str, stale_after: u64) -> Result<()> {
     > = None;
     let mut resurfacing_deadline: Option<Instant> = None;
     let mut history_task: Option<tokio::task::JoinHandle<_>> = None;
+    let mut correction_target_task: Option<
+        tokio::task::JoinHandle<(i64, Result<CorrectionTarget>)>,
+    > = None;
     let mut search_task: Option<tokio::task::JoinHandle<Result<SearchPage>>> = None;
     let mut overview_task: Option<tokio::task::JoinHandle<OverviewFetch>> = None;
     let mut group_task: Option<tokio::task::JoinHandle<_>> = None;
@@ -4078,6 +4229,14 @@ pub async fn terminal(address: &str, stale_after: u64) -> Result<()> {
                     group.loading = state.connected;
                     if !state.connected { group.error = Some("Connection unavailable".into()); }
                     if state.connected { group_trigger.notify_one(); }
+                }
+                if let Some(history) = &mut view.history {
+                    if history.kind == HistoryKind::Decision && history.section == 3 {
+                        generation = generation.wrapping_add(1);
+                        history.loading = state.connected;
+                        history.needs_load = state.connected;
+                        history.error = if state.connected { None } else { Some("Connection unavailable".into()) };
+                    }
                 }
                 if state.connected && view.resurfacing && !view.editing && !view.help && view.history.is_none() && view.group.is_none() && view.overview.is_none() && view.search.is_none() && view.composer.is_none() {
                     resurfacing_deadline = None;
@@ -4304,6 +4463,23 @@ pub async fn terminal(address: &str, stale_after: u64) -> Result<()> {
                 }
                 if view.history.as_ref().is_some_and(|history| history.needs_load) { refresh_trigger.notify_one(); }
             }
+            result = async { match correction_target_task.as_mut() { Some(task) => task.await, None => std::future::pending().await } }, if correction_target_task.is_some() => {
+                correction_target_task = None;
+                let (id, result) = result.map_err(|error| crate::error::AppError::Task(error.to_string()))?;
+                if let Some(history) = &mut view.history {
+                    if history.kind == HistoryKind::Decision && history.id == id && history.preparing_correction {
+                        history.preparing_correction = false;
+                        match result {
+                            Ok(target) => match Composer::correction(target) {
+                                Ok(composer) => view.composer = Some(composer),
+                                Err(error) => history.correction_error = Some(format!("Cannot create correction identity: {error}")),
+                            },
+                            Err(error) => history.correction_error = Some(error.to_string()),
+                        }
+                        display(&mut screen, &mut view)?;
+                    }
+                }
+            }
             result = async {
                 match submission.as_mut() {
                     Some(task) => task.await,
@@ -4317,19 +4493,20 @@ pub async fn terminal(address: &str, stale_after: u64) -> Result<()> {
                 if is_instruction {
                     match result {
                         Ok(response) => {
-                            let label = if view.composer.as_ref().is_some_and(|composer| composer.reply_to.is_some()) { "Reply" } else if view.composer.as_ref().is_some_and(|composer| composer.shared_work) { "Shared work" } else if view.composer.as_ref().is_some_and(|composer| composer.followup.is_some()) { "Follow-up" } else { "Instruction" };
+                            let label = if view.composer.as_ref().is_some_and(|composer| composer.correction.is_some()) { "Correction" } else if view.composer.as_ref().is_some_and(|composer| composer.reply_to.is_some()) { "Reply" } else if view.composer.as_ref().is_some_and(|composer| composer.shared_work) { "Shared work" } else if view.composer.as_ref().is_some_and(|composer| composer.followup.is_some()) { "Follow-up" } else { "Instruction" };
                             let feedback = if label == "Instruction" {
                                 let audience = response.get("audience_size").and_then(serde_json::Value::as_u64).map_or_else(|| "unknown".to_owned(), |n| n.to_string());
                                 format!("Instruction sent · audience {audience} · listener presence unknown")
-                            } else { format!("{label} sent") };
+                            } else if label == "Correction" { "Correction recorded; check receipt status".into() } else { format!("{label} sent") };
                             view.composer = None;
+                            if label == "Correction" { if let Some(history) = &mut view.history { history.section = 3; history.previous.clear(); history.reload(); } }
                             view.status = Some(feedback);
                             view.status_expires = Some(Instant::now() + Duration::from_secs(4));
                         }
                         Err(error) => { if let Some(composer) = &mut view.composer {
                             composer.error = Some(match error {
                                 crate::error::AppError::Remote(message) if matches!(message.as_str(), "invalid request" | "identity conflict" | "request not found" | "request already answered" | "invalid option") => {
-                                    if composer.reply_to.is_none() && !composer.shared_work && message == "invalid request" {
+                                    if composer.reply_to.is_none() && !composer.shared_work && composer.correction.is_none() && composer.followup.is_none() && message == "invalid request" {
                                         format!("Rejected: {message}. Ensure channel all includes operator and the selected recipient(s).")
                                     } else { format!("Rejected: {message}") }
                                 },
@@ -4395,6 +4572,7 @@ pub async fn terminal(address: &str, stale_after: u64) -> Result<()> {
                     }
                     Action::Quit => return Ok(()),
                     Action::OpenHistory(kind, id) => {
+                        if let Some(task) = correction_target_task.take() { task.abort(); }
                         generation = generation.wrapping_add(1);
                         view.history_lookup = None;
                         let mut history = HistoryView::new(kind, id);
@@ -4406,6 +4584,7 @@ pub async fn terminal(address: &str, stale_after: u64) -> Result<()> {
                         display(&mut screen, &mut view)?; refresh_trigger.notify_one();
                     },
                     Action::CloseHistory => {
+                        if let Some(task) = correction_target_task.take() { task.abort(); }
                         generation = generation.wrapping_add(1);
                         view.history = None;
                         display(&mut screen, &mut view)?; refresh_trigger.notify_one();
@@ -4413,6 +4592,15 @@ pub async fn terminal(address: &str, stale_after: u64) -> Result<()> {
                     Action::LoadHistory => {
                         generation = generation.wrapping_add(1);
                         display(&mut screen, &mut view)?; refresh_trigger.notify_one();
+                    },
+                    Action::PrepareCorrection(id) => {
+                        if let Some(history) = &mut view.history {
+                            history.preparing_correction = true;
+                            history.correction_error = None;
+                        }
+                        let address = address.to_owned();
+                        correction_target_task = Some(tokio::spawn(async move { (id, fetch_correction_target(&address, id).await) }));
+                        display(&mut screen, &mut view)?;
                     },
                     Action::OpenGroup(id) => {
                         generation = generation.wrapping_add(1);
@@ -4522,6 +4710,16 @@ pub async fn terminal(address: &str, stale_after: u64) -> Result<()> {
                             (true, false, false, false, submit_checked(&address, &operation).await)
                         }));
                     },
+                    Action::SendCorrection(operation) => {
+                        generation = generation.wrapping_add(1);
+                        if let Some(composer) = &mut view.composer { composer.error = None; }
+                        view.busy = true;
+                        display(&mut screen, &mut view)?;
+                        let address = address.to_owned();
+                        submission = Some(tokio::spawn(async move {
+                            (true, false, false, false, submit_checked(&address, &operation).await)
+                        }));
+                    },
                     Action::SendWork(work) => {
                         generation = generation.wrapping_add(1);
                         if let Some(composer) = &mut view.composer { composer.error = None; }
@@ -4574,6 +4772,30 @@ fn preview(text: &str) -> String {
     let mut result: String = clean.chars().take(limit.saturating_sub(1)).collect();
     result.push('…');
     result
+}
+
+// Called only for correction rows validated by fetch_history.
+fn correction_history_text(item: &serde_json::Value) -> String {
+    let id = item["id"].as_i64().expect("validated correction has an id");
+    let recipient = item["recipient"]
+        .as_str()
+        .expect("validated correction has a recipient");
+    let text = item["text"]
+        .as_str()
+        .expect("validated correction has text");
+    let original = item["original_answer"]["value"]
+        .as_str()
+        .expect("validated correction has an original answer");
+    let receipt = item["acknowledged_at"].as_i64().map_or_else(
+        || "unacknowledged (no receipt recorded)".to_owned(),
+        |time| format!("acknowledged at Unix {time}"),
+    );
+    format!(
+        "Correction #{id} · to {} · {receipt}\nOriginal: {}\nCorrection: {}",
+        safe(recipient),
+        safe_multiline(original),
+        safe_multiline(text)
+    )
 }
 
 fn preview_tail(text: &str) -> String {
@@ -5025,7 +5247,8 @@ v overview; p projects; s shared work; i independent work; a agent status
 / search retained records
 Inbox: Tab focus; arrows move; r reply; H history
 Notices: Tab focus; arrows move; d dismiss; f follow-up
-History: H selected; g lookup; 1-3 section; 4 recipients for messages
+History: H selected; g lookup; 1-3 sections; 4 recipients/corrections
+Decision history: C corrects the original answer without undoing it
 ↑↓ scroll; PgUp/PgDn; R refresh; q returns
 Instruction: Enter sends; Ctrl-N newline; Shift-arrows select
 Reply: Enter continues/confirms; Esc cancels
@@ -5074,14 +5297,22 @@ Ctrl-G opens help anywhere; Ctrl-C quits";
     if let Some(composer) = &view.composer {
         if composer.reply_to.is_none() {
             if composer.confirm_discard {
-                let destination = if composer.shared_work {
+                let destination = if let Some(target) = &composer.correction {
+                    format!(
+                        "decision #{} · {}",
+                        target.decision_id,
+                        safe(&target.recipient)
+                    )
+                } else if composer.shared_work {
                     "shared work queue all · service policy".to_owned()
                 } else if composer.fields[2].is_empty() {
                     "all · group".to_owned()
                 } else {
                     format!("all · {}", safe(&composer.fields[2]))
                 };
-                let label = if composer.shared_work {
+                let label = if composer.correction.is_some() {
+                    "correction"
+                } else if composer.shared_work {
                     "shared work"
                 } else {
                     "instruction"
@@ -5111,7 +5342,17 @@ Ctrl-G opens help anywhere; Ctrl-C quits";
             let (width, _) = terminal::size().unwrap_or((80, 24));
             let (visible, cursor_column, highlighted) =
                 draft_preview(body, composer.cursor, composer.selection_anchor, width);
-            let (title, destination, target) = if composer.shared_work {
+            let (title, destination, target) = if let Some(correction) = &composer.correction {
+                (
+                    "Correct answer (no rollback)",
+                    format!(
+                        "Decision #{} · to {}",
+                        correction.decision_id,
+                        preview(&correction.recipient)
+                    ),
+                    format!("Original: {}", preview(&correction.original)),
+                )
+            } else if composer.shared_work {
                 (
                     "Compose shared work",
                     "Destination: shared work queue all · service policy".to_owned(),
@@ -5236,7 +5477,11 @@ Ctrl-G opens help anywhere; Ctrl-C quits";
     }
     if let Some(history) = &view.history {
         let section = if history.section == 3 {
-            "recipients"
+            if history.kind == HistoryKind::Decision {
+                "corrections"
+            } else {
+                "recipients"
+            }
         } else {
             history_section(history.section).1
         };
@@ -5244,7 +5489,9 @@ Ctrl-G opens help anywhere; Ctrl-C quits";
             .items
             .iter()
             .map(|item| {
-                if history.section == 3 {
+                if history.section == 3 && history.kind == HistoryKind::Decision {
+                    correction_history_text(item)
+                } else if history.section == 3 {
                     format!(
                         "{} · {}",
                         safe(
@@ -5264,7 +5511,10 @@ Ctrl-G opens help anywhere; Ctrl-C quits";
             })
             .collect::<Vec<_>>()
             .join("\n\n");
-        let content = if history.section == 3 && !history.items.is_empty() {
+        let content = if history.section == 3
+            && history.kind == HistoryKind::Message
+            && !history.items.is_empty()
+        {
             format!("Unacknowledged: no state recorded\n\n{content}")
         } else {
             content
@@ -5338,14 +5588,18 @@ Ctrl-G opens help anywhere; Ctrl-C quits";
                         .collect::<Vec<_>>();
                     frame.render_widget(Paragraph::new(visible), regions[1]);
                 }
-                frame.render_widget(
-                    Paragraph::new(if history.kind == HistoryKind::Message {
-                        "↑↓ scroll · 1-4 sections · R refresh · q"
-                    } else {
-                        "↑↓ scroll · PgUp/PgDn · 1-3 sections · q"
-                    }),
-                    regions[2],
-                );
+                let footer = if history.preparing_correction {
+                    "Loading original answer…".to_owned()
+                } else if let Some(error) = &history.correction_error {
+                    format!("{} · C retry · q", safe(error))
+                } else if history.kind == HistoryKind::Decision {
+                    "↑↓ scroll · 1-4 sections · C correct · q".into()
+                } else if history.kind == HistoryKind::Message {
+                    "↑↓ scroll · 1-4 sections · R refresh · q".into()
+                } else {
+                    "↑↓ scroll · PgUp/PgDn · 1-3 sections · q".into()
+                };
+                frame.render_widget(Paragraph::new(footer), regions[2]);
             },
         )?);
         return Ok(());
@@ -7665,6 +7919,49 @@ mod tests {
         assert_eq!(view.composer.as_ref().map(|item| item.review_page), Some(5));
         assert_eq!(view.history.as_ref().map(|item| item.scroll.get()), Some(3));
         assert_eq!((view.inbox_page, view.notice_page), (5, 5));
+    }
+
+    #[test]
+    fn correction_retry_preserves_target_identity_and_text() {
+        let mut view = View::new();
+        view.composer = Some(
+            Composer::correction(CorrectionTarget {
+                decision_id: 42,
+                recipient: "agent-a".into(),
+                original: "yes".into(),
+            })
+            .expect("random identity"),
+        );
+        assert!(matches!(view.key(key(KeyCode::Enter)), Action::Redraw));
+        for c in "revised".chars() {
+            view.key(key(KeyCode::Char(c)));
+        }
+        let composer = view.composer.as_mut().expect("composer");
+        let identity = composer.fields[0].clone();
+        composer.error = Some("Unconfirmed".into());
+        view.key(key(KeyCode::Char('x')));
+        for _ in 0..2 {
+            assert!(matches!(view.key(key(KeyCode::Enter)),
+                Action::SendCorrection(Operation::SubmitCorrection { identity: ref actual, decision_id: 42, ref text })
+                    if *actual == identity && text == "revised"));
+        }
+    }
+
+    #[test]
+    fn correction_history_distinguishes_receipt_and_sanitizes_content() {
+        let mut item = serde_json::json!({
+            "id": 7, "recipient": "agent\u{1b}[2J", "text": "new\u{1b}[1m",
+            "original_answer": {"value": "old"}, "acknowledged_at": null
+        });
+        let pending = correction_history_text(&item);
+        assert!(pending.contains("unacknowledged (no receipt recorded)"));
+        assert!(pending.contains("Original: old"));
+        assert!(pending.contains("Correction: new [1m"));
+        assert!(!pending.contains('\u{1b}'));
+        item["acknowledged_at"] = serde_json::json!(123);
+        let acknowledged = correction_history_text(&item);
+        assert!(acknowledged.contains("acknowledged at Unix 123"));
+        assert!(!acknowledged.contains("unacknowledged"));
     }
 
     #[test]

@@ -399,8 +399,8 @@
       "criteria": [],
       "blocker": "Criterion-level evidence audit required",
       "backlog_trace": "US-018; SYS-112 / T-121",
-      "backlog_state": "[Feasibility assessment](correction-feasibility.md) and decision-answer correction service prototype; terminal creation/history and broader acceptance remain open.",
-      "scope_sha256": "d656513bf06b29d19d86306eb898d09ea8abac84cc85e4761ea510382a72c24f"
+      "backlog_state": "[Feasibility assessment](correction-feasibility.md), service prototype and provisional terminal creation/history; live terminal and broader acceptance remain open.",
+      "scope_sha256": "17881512bd974246b5e49a7705f6ff72b2d1d3f22112f0970e9c2c3983c8c733"
     },
     {
       "id": "L-04",

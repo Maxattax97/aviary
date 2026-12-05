@@ -25,6 +25,18 @@ installed-CLI peer-exchange scenario was added to `skill_smoke.py` and passed
 syntax checking, but its execution likewise stopped before startup. Installed
 examples and the terminal workflow still require loopback-enabled runs.
 
+2026-12-04 continuation: the in-progress decision-correction terminal changes
+passed `cargo test --locked -- --test-threads=1` (64 unit and 33 integration
+tests), and the added correction composer retry test passed separately. The
+correction terminal, lost-ack terminal, general terminal PTY and skill smoke
+scripts each stopped before service startup because Python socket creation was
+denied with `EPERM` in this execution sandbox. After adding deterministic
+receipt-label and terminal-control sanitization coverage and correcting the
+submission success message, the full Rust suite passed again (66 unit and 33
+integration tests). Live correction and lost-ack recovery remain unverified;
+run those scripts and the required terminal and skill checks with loopback
+access. See the later [local terminal evidence](evidence/correction-terminal-local.md).
+
 **Status:** This document contains both planned checks and dated evidence. The consolidated-story checks are planned. [Requirements](requirements.md) contain requirement-specific acceptance criteria. [Traceability](traceability.md) maps every SYS ID to a planned test and every story to its disposition.
 
 Verification determines whether the specified behavior is met; validation determines whether the workflow meets operator needs. Execute each requirement’s acceptance criterion under documented environment, setup, inputs and expected results; record version, result, evidence and deviations. `T-###` maps one-to-one to `SYS-###`; a test may use multiple cases and a shared fixture. Inspection checks documentation and the observable contract, demonstration exercises the actual workflow, and tests assert behavior. No test is passed merely because it is planned.

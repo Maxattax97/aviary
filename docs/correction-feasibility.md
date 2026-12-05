@@ -1,6 +1,6 @@
 # Linked correction feasibility (L-03)
 
-**Historical feasibility assessment.** US-018 concerns correcting a response when that can still affect the recipient. The service now has a decision-answer correction prototype with recipient discovery and explicit acknowledgment; operator terminal integration and broader acceptance remain open. The assessment below describes the earlier baseline and its design questions. Agent-message reply corrections remain out of this increment.
+**Historical feasibility assessment.** US-018 concerns correcting a response when that can still affect the recipient. The service now has a decision-answer correction prototype with recipient discovery and explicit acknowledgment. Terminal creation and history inspection are implemented provisionally; their live verification and broader acceptance remain open. The assessment below describes the earlier baseline and its design questions. Agent-message reply corrections remain out of this increment.
 
 ## Existing capabilities and gaps
 
