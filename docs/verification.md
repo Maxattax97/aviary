@@ -872,7 +872,7 @@ The linked requirements specify the test fixtures and observable pass conditions
 | T-126 | [SYS-117](requirements.md#requirements-derived-from-the-consolidated-stories) | Integration demonstration | Planned |
 | T-127 | [SYS-118](requirements.md#requirements-derived-from-the-consolidated-stories) | History test | Planned |
 | T-128 | [SYS-119](requirements.md#requirements-derived-from-the-consolidated-stories) | Terminal integration | Planned |
-| T-129 | [SYS-120](requirements.md#requirements-derived-from-the-consolidated-stories) | Terminal integration | Planned |
+| T-129 | [SYS-120](requirements.md#requirements-derived-from-the-consolidated-stories) | Terminal integration | Storage and service prototype exercised; live terminal and broader acceptance open |
 | T-130 | [SYS-121](requirements.md#requirements-derived-from-the-consolidated-stories) | External-editor integration test | Planned for V3 |
 | T-131 | [SYS-122](requirements.md#requirements-derived-from-the-consolidated-stories) | Integration demonstration | Planned |
 | T-132 | [SYS-123](requirements.md#requirements-derived-from-the-consolidated-stories) | Terminal integration | Recipient states, refresh, paging and service restart locally exercised; broader acceptance open |
@@ -948,3 +948,104 @@ unchanged; removing the trigger permits the update and increments the version.
 `cargo test --locked -- --test-threads=1` passed 68 unit and 38 integration
 tests on the combined worktree. This establishes local transactional rollback,
 not exhaustive concurrent scheduling, remote operation or OS-crash behavior.
+
+## Seen-state storage substrate (2026-12-04)
+
+The initial schema-16 revision/marker implementation passed
+`cargo test --locked -- --test-threads=1` with 69 unit and 38 integration tests.
+A later targeted storage test additionally passed schema-15 migration with an
+existing unseen decision, notice dismissal, delayed and future marks, inherited
+priority changes with an override, and restart. The standalone read does not
+return a record snapshot, and no terminal uses these markers yet. Thus T-129,
+concurrent mark/update races, complete mutation-path audit, terminal recovery,
+remote and OS-crash verification remain open. Older services cannot open a
+schema-16 database.
+
+A subsequent `operator_record_snapshot` storage test reads a decision and its
+revision, changes its effective importance, observes the new value and revision,
+and confirms an older mark leaves the record changed. It also reads an operator
+message and dismissed notice. The full locked Rust suite passed 69 unit and 38
+integration tests on the combined worktree. The terminal and list views do not
+yet use the snapshot; parallel mark/update races and T-129 remain open.
+
+The grouped decision queue now optionally includes the selected original's
+seen revision in the same SQL snapshot as its payload and effective priority;
+without the option its previous JSON shape is retained. The terminal requests
+this metadata and renders unseen/seen/changed or `?` when unavailable. Storage
+tests compare opt-in and legacy responses after an update; in-memory terminal
+coverage includes changed state and a 40-by-12 layout. After correcting an
+initial narrow-layout regression, `cargo test --locked -- --test-threads=1`
+passed 69 unit and 38 integration tests. Inbox, notice, history and resurfacing
+metadata, terminal marking, live PTY and T-129 remain open.
+
+Decision detail opening now submits the revision returned with its grouped queue
+snapshot only after the detail render succeeds. A unit test verifies the captured
+ID/revision and suppresses the mark when disconnected or a read has failed.
+`cargo test --locked -- --test-threads=1` passed 70 unit and 38 integration
+tests. `tests/seen_decision_terminal.py` is prepared and syntax-checked, but
+its execution stopped before service startup because Python socket creation was
+denied with `EPERM`. Live decision marking, lost mark replies, and the remaining
+record kinds and views are not established by the unit test; T-129 remains open.
+
+Inbox and notice pages now optionally include seen revisions from the same SQL
+read as the record; callers omitting the option retain their prior response
+shape. `S` explicitly marks the selected displayed revision, while unavailable
+or failed reads do not mark. Storage and keyboard-state tests cover the option,
+legacy shape and selected target. `cargo test --locked -- --test-threads=1`
+passed 71 unit and 38 integration tests; a targeted keyboard test passed again
+after a footer-only change. `tests/seen_inbox_notice_terminal.py` was prepared
+and syntax-checked, but Python socket creation returned `EPERM` before service
+startup. Live rendering, restart, lost replies, history and resurfacing, and
+T-129 remain open.
+
+Grouped resurfacing now offers the same opt-in snapshot revision metadata as
+the primary grouped queue. A storage test confirms the seen marker follows the
+displayed representative when a different original becomes due, and the
+keyboard-state test captures its displayed revision on detail opening. The full
+locked Rust suite passed 71 unit and 38 integration tests. The updated live
+`tests/resurfacing_terminal.py` is syntax-checked but stopped before startup
+because Python socket creation returned `EPERM`. History and group-member
+inspection, live terminal recovery and T-129 remain open.
+
+Grouped decision-member pages can now opt into each original's revision and
+seen marker in the same read snapshot; the legacy page shape remains unchanged
+when omitted. A keyboard-state test verifies `S` targets the selected original
+and is suppressed while disconnected. The full locked Rust suite passed 72 unit
+and 38 integration tests. The updated grouped resurfacing terminal test was
+syntax-checked but stopped before service startup at Python socket `EPERM`;
+live group display/mark, history, concurrent races and T-129 remain open.
+
+History now offers `V` to load the root record and seen metadata in one
+snapshot, with `S` to mark that revision. Disconnected, loading or failed reads
+cannot mark; after any mark result, history and grouped inspection explicitly
+reread rather than relying only on a change hint. A keyboard-state test checks
+the captured target, and a local service integration test checks a delayed
+mark after a priority change and restart. `cargo test --locked -- --test-threads=1`
+passed 73 unit and 39 integration tests. The prepared
+`tests/seen_history_terminal.py` was syntax-checked but stopped before service
+startup at Python socket `EPERM`. Live terminal behavior, concurrent races,
+remote and OS-crash evidence and T-129 remain open.
+
+The local seen-state service test now races a mark of a captured revision against
+an importance change; regardless of ordering, the final record remains changed.
+It then leaves a committed mark reply unread, changes the record, restarts the
+service and retries, and verifies that a delayed older retry cannot lower a newer
+marker. A storage fault test sets the revision to the integer limit and confirms
+an attempted visible update fails without changing priority or wrapping the
+counter. `cargo test --locked -- --test-threads=1` passed 73 unit and 39
+integration tests. These local races and process restarts do not establish
+arbitrary scheduling, remote networks or OS-crash behavior; live T-129 remains
+open.
+
+A source inspection compared the current request, message, notice, attention,
+project association and project-priority write paths with the revision trigger
+mapping. New storage tests check that explicit legacy deferral and an answer
+advance only their decision's revision, while a repeated identical deferral
+does not; an independent decision remains seen. Another test runs 100 priority
+updates concurrently with 200 record-snapshot reads and checks that each
+returned priority corresponds to its revision. `cargo test --locked --
+--test-threads=1` passed 75 unit and 39 integration tests. This is bounded
+local evidence, not exhaustive scheduling, future mutation-path coverage, or
+live terminal acceptance.
+
+See [local operator seen-state evidence](evidence/operator-seen-local.md) for the isolated increment and its limitations.

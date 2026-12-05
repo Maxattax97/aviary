@@ -3005,3 +3005,110 @@ fn peer_exchange_pages_preserve_near_limit_inherited_context() -> TestResult<()>
     std::fs::remove_dir_all(directory)?;
     Ok(())
 }
+
+#[test]
+fn operator_snapshot_and_delayed_seen_mark_survive_restart() -> TestResult<()> {
+    let listener = TcpListener::bind("127.0.0.1:0")?;
+    let address = listener.local_addr()?.to_string();
+    drop(listener);
+    let directory = std::env::temp_dir().join(format!("aviary-seen-wire-{}", std::process::id()));
+    std::fs::create_dir_all(&directory)?;
+    let path = directory.join("state.sqlite");
+    let database = path.to_str().ok_or("database path is not UTF-8")?;
+    let server = start_server(database, &address)?;
+    let id = call(&address, json!({"op":"submit","request":{"identity":"wire-seen","agent":"a","question":"Review","options":[],"importance":1}}))?["id"].as_i64().ok_or("id")?;
+    let snapshot = call(
+        &address,
+        json!({"op":"operator_record_snapshot","kind":"decision","id":id}),
+    )?;
+    assert_eq!(snapshot["state"], "unseen");
+    assert_eq!(snapshot["record"]["importance"], 1);
+    let revision = snapshot["revision"].as_i64().ok_or("revision")?;
+    call(
+        &address,
+        json!({"op":"set_importance","id":id,"importance":2}),
+    )?;
+    let mark = json!({"op":"mark_operator_seen","kind":"decision","id":id,"revision":revision});
+    let result = call(&address, mark.clone())?;
+    assert_eq!(result["state"], "changed");
+    assert_eq!(result["seen_revision"], revision);
+    drop(server);
+    let server = start_server(database, &address)?;
+    assert_eq!(call(&address, mark)?, result);
+    let current = call(
+        &address,
+        json!({"op":"operator_record_snapshot","kind":"decision","id":id}),
+    )?;
+    assert_eq!(current["state"], "changed");
+    assert_eq!(current["record"]["importance"], 2);
+    let second_revision = current["revision"].as_i64().ok_or("revision")?;
+    assert!(second_revision > revision);
+    let barrier = Arc::new(Barrier::new(2));
+    let tasks = [
+        json!({"op":"mark_operator_seen","kind":"decision","id":id,"revision":second_revision}),
+        json!({"op":"set_importance","id":id,"importance":3}),
+    ]
+    .into_iter()
+    .map(|operation| {
+        let address = address.clone();
+        let barrier = barrier.clone();
+        thread::spawn(move || {
+            barrier.wait();
+            call(&address, operation)
+        })
+    })
+    .collect();
+    for outcome in collect_results(tasks)? {
+        assert!(outcome.get("error").is_none(), "{outcome}");
+    }
+    let after_race = call(
+        &address,
+        json!({"op":"operator_record_snapshot","kind":"decision","id":id}),
+    )?;
+    assert_eq!(after_race["state"], "changed");
+    assert_eq!(after_race["seen_revision"], second_revision);
+    let third_revision = after_race["revision"].as_i64().ok_or("third revision")?;
+    let lost =
+        json!({"op":"mark_operator_seen","kind":"decision","id":id,"revision":third_revision});
+    let context = zmq::Context::new();
+    let socket = dealer(&context, &address)?;
+    send_request(&socket, "unread-mark", lost.clone())?;
+    let mut observed = false;
+    for _ in 0..100 {
+        if call(
+            &address,
+            json!({"op":"operator_seen_state","kind":"decision","id":id}),
+        )?["seen_revision"]
+            == third_revision
+        {
+            observed = true;
+            break;
+        }
+        thread::sleep(Duration::from_millis(20));
+    }
+    assert!(observed, "mark did not commit");
+    drop(socket);
+    call(
+        &address,
+        json!({"op":"set_importance","id":id,"importance":4}),
+    )?;
+    drop(server);
+    let server = start_server(database, &address)?;
+    assert_eq!(call(&address, lost.clone())?["state"], "changed");
+    let current = call(
+        &address,
+        json!({"op":"operator_record_snapshot","kind":"decision","id":id}),
+    )?;
+    let latest = current["revision"].as_i64().ok_or("latest revision")?;
+    assert_eq!(
+        call(
+            &address,
+            json!({"op":"mark_operator_seen","kind":"decision","id":id,"revision":latest})
+        )?["state"],
+        "seen"
+    );
+    assert_eq!(call(&address, lost)?["seen_revision"], latest);
+    drop(server);
+    std::fs::remove_dir_all(directory)?;
+    Ok(())
+}

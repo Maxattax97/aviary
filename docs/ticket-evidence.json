@@ -509,8 +509,8 @@
       "criteria": [],
       "blocker": "Criterion-level evidence audit required",
       "backlog_trace": "US-070; SYS-120 / T-129",
-      "backlog_state": "V2; V1-24",
-      "scope_sha256": "06d1de99291daa83aac5bb2ea17cff25cb019f6d3e5d2757aeace9aad8e9c8b1"
+      "backlog_state": "[Candidate design](operator-seen-design.md), revision/marker storage and provisional terminal controls; live terminal, race and broader verification remain open.",
+      "scope_sha256": "c68e3748ae7d41939504d477e3497e3803203010a7ba0cf62034e78e55fc900a"
     },
     {
       "id": "L-18",

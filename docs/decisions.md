@@ -1,5 +1,22 @@
 # Open product and engineering decisions
 
+L-17 has an initial schema-16 service substrate for record revisions and
+monotonic operator seen markers. It tracks record payload and answer/dismissal,
+decision attention, association and unmasked inherited project priority; it
+does not treat clock-driven age, queue movement or unrelated project metadata
+as record changes. Existing records begin unseen. The service exposes a
+snapshot-coupled record read and a revision-specific mark, alongside a
+standalone state read. The grouped decision queue can opt into state metadata
+from its record snapshot and the terminal shows its state. Opening a decision's
+full details sends a mark for that displayed revision after rendering; `S`
+explicitly marks the selected operator message or notice at its displayed
+revision. A failed or uncertain mark is not assumed successful. Resurfacing
+uses the displayed representative's own revision; group inspection shows each
+original's state and `S` marks only the selected one. History's `V` opens a
+snapshot of its root record, where `S` marks that displayed revision; a message
+root must be addressed to the operator. Live terminal verification and T-129
+remain open. Schema 16 requires an upgraded service.
+
 For L-04, peer follow-ups use a fresh retry identity and inherit the original
 two-party request's channel, context and activity. Either original label can
 send a new request linked to an existing request or response; each new request

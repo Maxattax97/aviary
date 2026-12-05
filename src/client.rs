@@ -299,13 +299,24 @@ async fn fetch_requests(address: &str, offset: usize) -> Result<RequestPage> {
     let page: RequestPage = serde_json::from_value(
         network::call_with_timeout(
             address,
-            &Operation::GroupedDecisionQueue { offset },
+            &Operation::GroupedDecisionQueue {
+                offset,
+                include_seen: true,
+            },
             READ_TIMEOUT_MS,
         )
         .await?,
     )?;
     for request in &page.requests {
         request.request.validate()?;
+        if request.operator_seen.as_ref().is_some_and(|seen| {
+            seen.revision <= 0
+                || seen
+                    .seen_revision
+                    .is_some_and(|value| value <= 0 || value > seen.revision)
+        }) {
+            return Err(crate::error::AppError::InvalidFrame);
+        }
         if request.pending_count.is_none_or(|count| count == 0) {
             return Err(crate::error::AppError::InvalidFrame);
         }
@@ -342,7 +353,10 @@ async fn fetch_resurfacing(address: &str, offset: usize) -> Result<ResurfacingPa
     let page: ResurfacingPage = serde_json::from_value(
         network::call_with_timeout(
             address,
-            &Operation::GroupedResurfacingPage { offset },
+            &Operation::GroupedResurfacingPage {
+                offset,
+                include_seen: true,
+            },
             READ_TIMEOUT_MS,
         )
         .await?,
@@ -356,6 +370,9 @@ async fn fetch_resurfacing(address: &str, offset: usize) -> Result<ResurfacingPa
     }
     for request in &page.page.requests {
         request.request.validate()?;
+        if !valid_operator_seen(request.operator_seen.as_ref()) {
+            return Err(crate::error::AppError::InvalidFrame);
+        }
         if request
             .due_count
             .zip(request.pending_count)
@@ -375,12 +392,20 @@ async fn fetch_notices(address: &str, offset: usize) -> Result<NoticePage> {
             &Operation::NoticesPage {
                 include_dismissed: false,
                 offset,
+                include_seen: true,
             },
             READ_TIMEOUT_MS,
         )
         .await?,
     )?;
     if page.next_offset.is_some_and(|next| next <= offset) {
+        return Err(crate::error::AppError::InvalidFrame);
+    }
+    if page
+        .notices
+        .iter()
+        .any(|item| !valid_operator_seen(item.operator_seen.as_ref()))
+    {
         return Err(crate::error::AppError::InvalidFrame);
     }
     Ok(page)
@@ -393,6 +418,7 @@ async fn fetch_operator_inbox(address: &str, offset: usize) -> Result<InboxPage>
             &Operation::InboxPage {
                 participant: "operator".into(),
                 offset,
+                include_seen: true,
             },
             READ_TIMEOUT_MS,
         )
@@ -401,13 +427,78 @@ async fn fetch_operator_inbox(address: &str, offset: usize) -> Result<InboxPage>
     if page.next_offset.is_some_and(|next| next <= offset) {
         return Err(crate::error::AppError::InvalidFrame);
     }
+    if page
+        .messages
+        .iter()
+        .any(|item| !valid_operator_seen(item.operator_seen.as_ref()))
+    {
+        return Err(crate::error::AppError::InvalidFrame);
+    }
     Ok(page)
+}
+
+fn valid_operator_seen(seen: Option<&crate::protocol::OperatorSeen>) -> bool {
+    seen.is_none_or(|seen| {
+        seen.revision > 0
+            && seen
+                .seen_revision
+                .is_none_or(|value| value > 0 && value <= seen.revision)
+    })
+}
+
+async fn mark_seen_checked(
+    address: &str,
+    kind: HistoryKind,
+    id: i64,
+    revision: i64,
+) -> Result<serde_json::Value> {
+    let expected_kind = match kind {
+        HistoryKind::Decision => "decision",
+        HistoryKind::Message => "message",
+        HistoryKind::Notice => "notice",
+    };
+    let response =
+        network::call(address, &Operation::MarkOperatorSeen { kind, id, revision }).await?;
+    if response.get("id").and_then(serde_json::Value::as_i64) != Some(id)
+        || response.get("kind").and_then(serde_json::Value::as_str) != Some(expected_kind)
+        || response
+            .get("seen_revision")
+            .and_then(serde_json::Value::as_i64)
+            .is_none_or(|seen| seen < revision)
+    {
+        return Err(crate::error::AppError::InvalidFrame);
+    }
+    Ok(response)
+}
+
+fn seen_label(seen: Option<&crate::protocol::OperatorSeen>, unavailable: bool) -> &'static str {
+    if unavailable {
+        return "?";
+    }
+    seen.map_or("?", |seen| match seen.seen_revision {
+        None => "unseen",
+        Some(value) if value == seen.revision => "seen",
+        Some(_) => "changed",
+    })
+}
+
+fn seen_compact_label(
+    seen: Option<&crate::protocol::OperatorSeen>,
+    unavailable: bool,
+) -> &'static str {
+    match seen_label(seen, unavailable) {
+        "unseen" => "U",
+        "seen" => "S",
+        "changed" => "C",
+        _ => "?",
+    }
 }
 
 struct HistoryResult {
     items: Vec<serde_json::Value>,
     next_offset: Option<usize>,
     audience_size: Option<u64>,
+    operator_seen: Option<crate::protocol::OperatorSeen>,
 }
 
 fn history_section(index: usize) -> (HistorySection, &'static str) {
@@ -426,6 +517,101 @@ async fn fetch_history(
     offset: usize,
     root_first: bool,
 ) -> Result<HistoryResult> {
+    if section == 4 {
+        let response = network::call_with_timeout(
+            address,
+            &Operation::OperatorRecordSnapshot { kind, id },
+            READ_TIMEOUT_MS,
+        )
+        .await?;
+        let expected_kind = match kind {
+            HistoryKind::Decision => "decision",
+            HistoryKind::Message => "message",
+            HistoryKind::Notice => "notice",
+        };
+        if response.get("id").and_then(serde_json::Value::as_i64) != Some(id)
+            || response.get("kind").and_then(serde_json::Value::as_str) != Some(expected_kind)
+        {
+            return Err(crate::error::AppError::InvalidFrame);
+        }
+        let seen = crate::protocol::OperatorSeen {
+            revision: response
+                .get("revision")
+                .and_then(serde_json::Value::as_i64)
+                .ok_or(crate::error::AppError::InvalidFrame)?,
+            seen_revision: serde_json::from_value(
+                response
+                    .get("seen_revision")
+                    .cloned()
+                    .ok_or(crate::error::AppError::InvalidFrame)?,
+            )?,
+        };
+        if !valid_operator_seen(Some(&seen)) {
+            return Err(crate::error::AppError::InvalidFrame);
+        }
+        let record = response
+            .get("record")
+            .filter(|value| value.is_object())
+            .cloned()
+            .ok_or(crate::error::AppError::InvalidFrame)?;
+        match kind {
+            HistoryKind::Decision => {
+                let request: crate::protocol::DecisionRequest = serde_json::from_value(
+                    record
+                        .get("request")
+                        .cloned()
+                        .ok_or(crate::error::AppError::InvalidFrame)?,
+                )?;
+                request.validate()?;
+                if record
+                    .get("importance")
+                    .and_then(serde_json::Value::as_u64)
+                    .is_none_or(|value| value > 5)
+                    || record
+                        .get("deferred")
+                        .and_then(serde_json::Value::as_bool)
+                        .is_none()
+                    || record.get("answer").is_none()
+                {
+                    return Err(crate::error::AppError::InvalidFrame);
+                }
+            }
+            HistoryKind::Message => {
+                let message: Message = serde_json::from_value(
+                    record
+                        .get("message")
+                        .cloned()
+                        .ok_or(crate::error::AppError::InvalidFrame)?,
+                )?;
+                if !matches!(message.target, Target::Participant { ref name } if name == "operator")
+                    && !matches!(message.target, Target::Group)
+                {
+                    return Err(crate::error::AppError::InvalidFrame);
+                }
+            }
+            HistoryKind::Notice => {
+                let _: crate::protocol::CompletionNotice = serde_json::from_value(
+                    record
+                        .get("notice")
+                        .cloned()
+                        .ok_or(crate::error::AppError::InvalidFrame)?,
+                )?;
+                if record
+                    .get("dismissed")
+                    .and_then(serde_json::Value::as_bool)
+                    .is_none()
+                {
+                    return Err(crate::error::AppError::InvalidFrame);
+                }
+            }
+        }
+        return Ok(HistoryResult {
+            items: vec![record],
+            next_offset: None,
+            audience_size: None,
+            operator_seen: Some(seen),
+        });
+    }
     if section == 3 && kind == HistoryKind::Decision {
         let response = network::call_with_timeout(
             address,
@@ -485,6 +671,7 @@ async fn fetch_history(
             items,
             next_offset,
             audience_size: None,
+            operator_seen: None,
         });
     }
     if section == 3 && kind == HistoryKind::Message {
@@ -534,6 +721,7 @@ async fn fetch_history(
             items,
             next_offset,
             audience_size: Some(audience_size),
+            operator_seen: None,
         });
     }
     let (section, field) = history_section(section);
@@ -574,6 +762,7 @@ async fn fetch_history(
         items,
         next_offset,
         audience_size: None,
+        operator_seen: None,
     })
 }
 
@@ -1193,6 +1382,8 @@ struct GroupMember {
     id: i64,
     request: crate::protocol::DecisionRequest,
     answer: Option<serde_json::Value>,
+    #[serde(default)]
+    operator_seen: Option<crate::protocol::OperatorSeen>,
 }
 
 #[derive(serde::Deserialize)]
@@ -1218,17 +1409,22 @@ async fn fetch_group(address: &str, id: i64, offset: usize) -> Result<GroupPage>
     let page: GroupPage = serde_json::from_value(
         network::call_with_timeout(
             address,
-            &Operation::DecisionGroupPage { id, offset },
+            &Operation::DecisionGroupPage {
+                id,
+                offset,
+                include_seen: true,
+            },
             READ_TIMEOUT_MS,
         )
         .await?,
     )?;
     if page.id != id
         || page.next_offset.is_some_and(|next| next <= offset)
-        || page
-            .members
-            .iter()
-            .any(|member| member.id <= 0 || member.request.validate().is_err())
+        || page.members.iter().any(|member| {
+            member.id <= 0
+                || member.request.validate().is_err()
+                || !valid_operator_seen(member.operator_seen.as_ref())
+        })
     {
         return Err(crate::error::AppError::InvalidFrame);
     }
@@ -1289,6 +1485,7 @@ struct HistoryView {
     previous: Vec<usize>,
     items: Vec<serde_json::Value>,
     audience_size: Option<u64>,
+    operator_seen: Option<crate::protocol::OperatorSeen>,
     next_offset: Option<usize>,
     scroll: Cell<usize>,
     anchor: Cell<(usize, usize, usize)>,
@@ -1310,6 +1507,7 @@ impl HistoryView {
             previous: Vec::new(),
             items: Vec::new(),
             audience_size: None,
+            operator_seen: None,
             next_offset: None,
             scroll: Cell::new(0),
             anchor: Cell::new((0, 0, 0)),
@@ -1325,6 +1523,7 @@ impl HistoryView {
         self.offset = 0;
         self.items.clear();
         self.audience_size = None;
+        self.operator_seen = None;
         self.next_offset = None;
         self.scroll.set(0);
         self.anchor.set((0, 0, 0));
@@ -2906,6 +3105,23 @@ impl View {
                 KeyCode::Char('q') | KeyCode::Esc | KeyCode::Char('H') => {
                     return Action::CloseHistory
                 }
+                KeyCode::Char('V') => {
+                    history.section = 4;
+                    history.previous.clear();
+                    history.reload();
+                    return Action::LoadHistory;
+                }
+                KeyCode::Char('S')
+                    if history.section == 4
+                        && !history.loading
+                        && history.error.is_none()
+                        && !self.connection_unavailable =>
+                {
+                    if let Some(seen) = &history.operator_seen {
+                        return Action::MarkSeen(history.kind, history.id, seen.revision);
+                    }
+                    return Action::None;
+                }
                 KeyCode::Char(c @ '1'..='3') => {
                     history.section = (c as usize) - ('1' as usize);
                     history.offset = 0;
@@ -3002,6 +3218,20 @@ impl View {
         }
         if let Some(group) = &mut self.group {
             return match key.code {
+                KeyCode::Char('S')
+                    if !group.loading && group.error.is_none() && !self.connection_unavailable =>
+                {
+                    group
+                        .page
+                        .as_ref()
+                        .and_then(|page| page.members.get(group.selected))
+                        .and_then(|member| {
+                            member.operator_seen.as_ref().map(|seen| {
+                                Action::MarkSeen(HistoryKind::Decision, member.id, seen.revision)
+                            })
+                        })
+                        .unwrap_or(Action::None)
+                }
                 KeyCode::Esc | KeyCode::Char('q') | KeyCode::Char('G') => Action::CloseGroup,
                 KeyCode::Char('R') => {
                     group.offset = 0;
@@ -3525,6 +3755,21 @@ impl View {
         }
         if self.inbox_view {
             match key.code {
+                KeyCode::Char('S') if self.inbox_loaded => {
+                    if !self.connection_unavailable && self.poll_error.is_none() {
+                        if let Some(item) = self.inbox.get(self.inbox_current) {
+                            if let Some(seen) = &item.operator_seen {
+                                return Action::MarkSeen(
+                                    HistoryKind::Message,
+                                    item.id,
+                                    seen.revision,
+                                );
+                            }
+                        }
+                    }
+                    self.status = Some("Seen state unavailable; refresh before marking".into());
+                    return Action::Redraw;
+                }
                 KeyCode::Char('i') | KeyCode::Char('q') | KeyCode::Esc => {
                     return Action::ToggleInbox
                 }
@@ -3598,6 +3843,21 @@ impl View {
         }
         if self.notice_view {
             match key.code {
+                KeyCode::Char('S') if self.notice_loaded => {
+                    if !self.connection_unavailable && self.poll_error.is_none() {
+                        if let Some(item) = self.notices.get(self.notice_current) {
+                            if let Some(seen) = &item.operator_seen {
+                                return Action::MarkSeen(
+                                    HistoryKind::Notice,
+                                    item.id,
+                                    seen.revision,
+                                );
+                            }
+                        }
+                    }
+                    self.status = Some("Seen state unavailable; refresh before marking".into());
+                    return Action::Redraw;
+                }
                 KeyCode::Char('n') | KeyCode::Char('q') | KeyCode::Esc => {
                     return Action::ToggleNotices
                 }
@@ -4032,9 +4292,17 @@ impl View {
                 Action::Submit(Operation::DeferDecision { id, identity })
             }
             KeyCode::Char('c') => {
+                let mark = if self.connection_unavailable || self.poll_error.is_some() {
+                    None
+                } else {
+                    request
+                        .operator_seen
+                        .as_ref()
+                        .map(|seen| (request.id, seen.revision))
+                };
                 self.detail_option = None;
                 self.detail_page = Some(0);
-                Action::Redraw
+                Action::OpenDecisionDetail(mark)
             }
             KeyCode::Char('o') => {
                 if let Some(index) = self
@@ -4107,6 +4375,8 @@ enum Action {
     ReloadInbox,
     ToggleNotices,
     ReloadNotices,
+    OpenDecisionDetail(Option<(i64, i64)>),
+    MarkSeen(HistoryKind, i64, i64),
     OpenHistory(HistoryKind, i64),
     CloseHistory,
     LoadHistory,
@@ -4178,10 +4448,36 @@ pub async fn terminal(address: &str, stale_after: u64) -> Result<()> {
     let mut search_task: Option<tokio::task::JoinHandle<Result<SearchPage>>> = None;
     let mut overview_task: Option<tokio::task::JoinHandle<OverviewFetch>> = None;
     let mut group_task: Option<tokio::task::JoinHandle<_>> = None;
+    let mut seen_task: Option<tokio::task::JoinHandle<Result<serde_json::Value>>> = None;
     display(&mut screen, &mut view)?;
     loop {
         let status_deadline = view.status_expires;
         tokio::select! {
+            result = async { match seen_task.as_mut() { Some(task) => task.await, None => std::future::pending().await } }, if seen_task.is_some() => {
+                seen_task = None;
+                let result = result.map_err(|error| crate::error::AppError::Task(error.to_string()))?;
+                if let Err(error) = result {
+                    view.status = Some(format!("Seen state unconfirmed: {error}; reopen details or press S to retry"));
+                    view.status_expires = None;
+                }
+                if let Some(history) = &mut view.history {
+                    if history.section == 4 && !view.connection_unavailable {
+                        generation = generation.wrapping_add(1);
+                        history.loading = true;
+                        history.needs_load = true;
+                    }
+                }
+                if let Some(group) = &mut view.group {
+                    if !view.connection_unavailable {
+                        group.epoch = group.epoch.wrapping_add(1);
+                        group.loading = true;
+                        group.needs_load = true;
+                        group_trigger.notify_one();
+                    }
+                }
+                refresh_trigger.notify_one();
+                display(&mut screen, &mut view)?;
+            }
             _ = async { if let Some(deadline) = resurfacing_deadline { time::sleep_until(deadline.into()).await } else { std::future::pending().await } }, if view.resurfacing && !view.editing && !view.help && !view.inbox_view && !view.notice_view && view.history.is_none() && view.group.is_none() && view.overview.is_none() && view.search.is_none() && view.composer.is_none() && resurfacing_deadline.is_some() => {
                 resurfacing_deadline = None;
                 generation = generation.wrapping_add(1);
@@ -4231,7 +4527,7 @@ pub async fn terminal(address: &str, stale_after: u64) -> Result<()> {
                     if state.connected { group_trigger.notify_one(); }
                 }
                 if let Some(history) = &mut view.history {
-                    if history.kind == HistoryKind::Decision && history.section == 3 {
+                    if (history.kind == HistoryKind::Decision && history.section == 3) || history.section == 4 {
                         generation = generation.wrapping_add(1);
                         history.loading = state.connected;
                         history.needs_load = state.connected;
@@ -4454,6 +4750,7 @@ pub async fn terminal(address: &str, stale_after: u64) -> Result<()> {
                                 history.items = page.items;
                                 history.next_offset = page.next_offset;
                                 history.audience_size = page.audience_size;
+                                history.operator_seen = page.operator_seen;
                                 history.error = None;
                             }
                             Err(error) => { history.error = Some(error.to_string()); }
@@ -4555,6 +4852,28 @@ pub async fn terminal(address: &str, stale_after: u64) -> Result<()> {
                 match action {
                     Action::None => {},
                     Action::Redraw => display(&mut screen, &mut view)?,
+                    Action::OpenDecisionDetail(mark) => {
+                        display(&mut screen, &mut view)?;
+                        if let Some((id, revision)) = mark {
+                            if seen_task.is_some() {
+                                view.status = Some("Seen update pending; reopen details to retry".into());
+                                view.status_expires = None;
+                            } else {
+                                let address = address.to_owned();
+                                seen_task = Some(tokio::spawn(async move { mark_seen_checked(&address, HistoryKind::Decision, id, revision).await }));
+                            }
+                        }
+                    },
+                    Action::MarkSeen(kind, id, revision) => {
+                        if seen_task.is_some() {
+                            view.status = Some("Seen update pending; press S again to retry".into());
+                            view.status_expires = None;
+                        } else {
+                            let address = address.to_owned();
+                            seen_task = Some(tokio::spawn(async move { mark_seen_checked(&address, kind, id, revision).await }));
+                        }
+                        display(&mut screen, &mut view)?;
+                    },
                     Action::CopySelection(text) => {
                         view.status = Some("Copying selection to clipboard".into());
                         view.status_expires = None;
@@ -5245,9 +5564,10 @@ i inbox; n notices; m instruction; w shared work
 Instruction: Ctrl-T recipient; Ctrl-D selects group in recipient editor
 v overview; p projects; s shared work; i independent work; a agent status
 / search retained records
-Inbox: Tab focus; arrows move; r reply; H history
-Notices: Tab focus; arrows move; d dismiss; f follow-up
-History: H selected; g lookup; 1-3 sections; 4 recipients/corrections
+Inbox: Tab focus; arrows move; S mark seen; r reply; H history
+Notices: Tab focus; arrows move; S mark seen; d dismiss; f follow-up
+History: H selected; g lookup; 1-3 sections; 4 recipients/corrections; V record; S seen
+Decision list: U unseen · S seen · C changed · ? unavailable
 Decision history: C corrects the original answer without undoing it
 ↑↓ scroll; PgUp/PgDn; R refresh; q returns
 Instruction: Enter sends; Ctrl-N newline; Shift-arrows select
@@ -5476,7 +5796,9 @@ Ctrl-G opens help anywhere; Ctrl-C quits";
         return render_with_cursor(screen, view, &output, cursor, selection);
     }
     if let Some(history) = &view.history {
-        let section = if history.section == 3 {
+        let section = if history.section == 4 {
+            "record"
+        } else if history.section == 3 {
             if history.kind == HistoryKind::Decision {
                 "corrections"
             } else {
@@ -5541,7 +5863,17 @@ Ctrl-G opens help anywhere; Ctrl-C quits";
                 } else {
                     "end"
                 };
-                let heading = if let Some(count) = history.audience_size {
+                let heading = if history.section == 4 {
+                    format!(
+                        "History | record | {} | {state}",
+                        seen_label(
+                            history.operator_seen.as_ref(),
+                            history.loading
+                                || history.error.is_some()
+                                || view.connection_unavailable
+                        )
+                    )
+                } else if let Some(count) = history.audience_size {
                     format!("History | {section} | audience {count} | {state}")
                 } else {
                     format!("History | {section} | {state}")
@@ -5588,16 +5920,18 @@ Ctrl-G opens help anywhere; Ctrl-C quits";
                         .collect::<Vec<_>>();
                     frame.render_widget(Paragraph::new(visible), regions[1]);
                 }
-                let footer = if history.preparing_correction {
+                let footer = if history.section == 4 {
+                    "↑↓ scroll · S seen · 1-3 sections · q".to_owned()
+                } else if history.preparing_correction {
                     "Loading original answer…".to_owned()
                 } else if let Some(error) = &history.correction_error {
                     format!("{} · C retry · q", safe(error))
                 } else if history.kind == HistoryKind::Decision {
-                    "↑↓ scroll · 1-4 sections · C correct · q".into()
+                    "↑↓ scroll · 1-4 sections · V record · C · q".into()
                 } else if history.kind == HistoryKind::Message {
-                    "↑↓ scroll · 1-4 sections · R refresh · q".into()
+                    "↑↓ scroll · 1-4 sections · V record · q".into()
                 } else {
-                    "↑↓ scroll · PgUp/PgDn · 1-3 sections · q".into()
+                    "↑↓ scroll · 1-3 sections · V record · q".into()
                 };
                 frame.render_widget(Paragraph::new(footer), regions[2]);
             },
@@ -5628,7 +5962,8 @@ Ctrl-G opens help anywhere; Ctrl-C quits";
                 };
                 let marker = if index == group.selected { ">" } else { " " };
                 println!(
-                    "{marker} #{} {} · {state}",
+                    "{marker} [{}] #{} {} · {state}",
+                    seen_label(member.operator_seen.as_ref(), false),
                     member.id,
                     preview(&member.request.agent)
                 );
@@ -5646,7 +5981,7 @@ Ctrl-G opens help anywhere; Ctrl-C quits";
                 println!("More requesters available.");
             }
         }
-        println!("\r\nj/k select · n/b pages · Enter history · q returns");
+        println!("\r\nj/k select · n/b pages · S seen · Enter history · q returns");
         return render(screen, view, &output);
     }
     if let Some(overview) = &view.overview {
@@ -6142,7 +6477,17 @@ fn display_queue_at<B: Backend>(
         let rows = view
             .inbox
             .iter()
-            .map(|item| format!("#{} {}", item.id, safe(&item.message.sender)))
+            .map(|item| {
+                format!(
+                    "[{}] #{} {}",
+                    seen_label(
+                        item.operator_seen.as_ref(),
+                        view.connection_unavailable || view.poll_error.is_some()
+                    ),
+                    item.id,
+                    safe(&item.message.sender)
+                )
+            })
             .collect::<Vec<_>>();
         let item = view.inbox.get(view.inbox_current);
         let detail = item
@@ -6180,7 +6525,11 @@ fn display_queue_at<B: Backend>(
             .iter()
             .map(|item| {
                 format!(
-                    "#{} [priority {}] {}",
+                    "[{}] #{} [priority {}] {}",
+                    seen_label(
+                        item.operator_seen.as_ref(),
+                        view.connection_unavailable || view.poll_error.is_some()
+                    ),
                     item.id,
                     item.notice
                         .priority
@@ -6221,8 +6570,12 @@ fn display_queue_at<B: Backend>(
             .iter()
             .map(|item| {
                 format!(
-                    "[{}] {}{}",
+                    "[{}] [{}] {}{}",
                     receipt_labels(item.received_at, now).1,
+                    seen_compact_label(
+                        item.operator_seen.as_ref(),
+                        view.connection_unavailable || view.poll_error.is_some()
+                    ),
                     safe(&item.request.question),
                     item.total_count
                         .filter(|count| *count > 1)
@@ -6638,9 +6991,9 @@ fn display_queue_at<B: Backend>(
                         .map_or_else(|| "unavailable".to_owned(), |count| count.to_string())
                 };
                 if view.notice_view {
-                    format!("Decisions: {count} · d dismiss · ?")
+                    format!("Decisions: {count} · S seen · d dismiss · ?")
                 } else {
-                    format!("Decisions: {count} · Tab · ↑↓ · ?")
+                    format!("Decisions: {count} · S seen · Tab · ?")
                 }
             } else if view.resurfacing {
                 view.current().map_or_else(
@@ -6784,6 +7137,7 @@ mod tests {
             total_count: None,
             due_count: None,
             project_id: None,
+            operator_seen: None,
             request: DecisionRequest {
                 identity: "test".into(),
                 agent: "agent".into(),
@@ -6798,6 +7152,116 @@ mod tests {
                 reason: recommendation.map(|_| "reason".into()),
             },
         }
+    }
+
+    #[test]
+    fn history_marks_only_loaded_record_snapshot() {
+        let mut view = View::new();
+        view.history = Some(HistoryView::new(HistoryKind::Notice, 12));
+        assert!(matches!(
+            view.key(key(KeyCode::Char('V'))),
+            Action::LoadHistory
+        ));
+        assert!(matches!(view.key(key(KeyCode::Char('S'))), Action::None));
+        let history = view.history.as_mut().expect("history");
+        history.loading = false;
+        history.operator_seen = Some(crate::protocol::OperatorSeen {
+            revision: 4,
+            seen_revision: Some(2),
+        });
+        assert!(matches!(
+            view.key(key(KeyCode::Char('S'))),
+            Action::MarkSeen(HistoryKind::Notice, 12, 4)
+        ));
+        view.connection_unavailable = true;
+        assert!(matches!(view.key(key(KeyCode::Char('S'))), Action::None));
+    }
+
+    #[test]
+    fn group_marks_the_selected_original_only() -> Result<()> {
+        let page: GroupPage = serde_json::from_value(serde_json::json!({"id":1,"members":[
+            {"id":1,"request":{"identity":"a","agent":"a","question":"Q","options":[]},"answer":null,"operator_seen":{"revision":2,"seen_revision":1}},
+            {"id":2,"request":{"identity":"b","agent":"b","question":"Q","options":[]},"answer":null,"operator_seen":{"revision":3,"seen_revision":null}}
+        ],"next_offset":null}))?;
+        let mut view = View::new();
+        view.group = Some(GroupView {
+            id: 1,
+            offset: 0,
+            previous: Vec::new(),
+            selected: 1,
+            page: Some(page),
+            loading: false,
+            needs_load: false,
+            epoch: 0,
+            error: None,
+        });
+        assert!(matches!(
+            view.key(key(KeyCode::Char('S'))),
+            Action::MarkSeen(HistoryKind::Decision, 2, 3)
+        ));
+        view.connection_unavailable = true;
+        assert!(matches!(view.key(key(KeyCode::Char('S'))), Action::None));
+        Ok(())
+    }
+
+    #[test]
+    fn inbox_and_notice_mark_only_selected_snapshot() -> Result<()> {
+        let mut view = View::new();
+        view.inbox_view = true;
+        view.inbox_loaded = true;
+        view.inbox.push(serde_json::from_value(serde_json::json!({"id":9,"message":{"identity":"m","channel":"team","sender":"a","target":{"kind":"participant","name":"operator"},"body":"hello"},"operator_seen":{"revision":3,"seen_revision":null}}))?);
+        assert!(matches!(
+            view.key(key(KeyCode::Char('S'))),
+            Action::MarkSeen(HistoryKind::Message, 9, 3)
+        ));
+        view.connection_unavailable = true;
+        assert!(matches!(view.key(key(KeyCode::Char('S'))), Action::Redraw));
+        view.connection_unavailable = false;
+        view.inbox_view = false;
+        view.notice_view = true;
+        view.notice_loaded = true;
+        view.notices.push(serde_json::from_value(serde_json::json!({"id":5,"notice":{"identity":"n","agent":"a","work":"work","result":"done"},"dismissed":false,"operator_seen":{"revision":2,"seen_revision":1}}))?);
+        assert!(matches!(
+            view.key(key(KeyCode::Char('S'))),
+            Action::MarkSeen(HistoryKind::Notice, 5, 2)
+        ));
+        Ok(())
+    }
+
+    #[test]
+    fn opening_decision_marks_only_the_displayed_revision() {
+        let mut view = View::new();
+        let mut item = request(None, 1);
+        item.operator_seen = Some(crate::protocol::OperatorSeen {
+            revision: 7,
+            seen_revision: None,
+        });
+        view.update(vec![item]);
+        view.request_loaded = true;
+        assert!(matches!(
+            view.key(key(KeyCode::Char('c'))),
+            Action::OpenDecisionDetail(Some((42, 7)))
+        ));
+        view.detail_page = None;
+        view.resurfacing = true;
+        assert!(matches!(
+            view.key(key(KeyCode::Char('c'))),
+            Action::OpenDecisionDetail(Some((42, 7)))
+        ));
+        view.resurfacing = false;
+        view.detail_page = None;
+        view.connection_unavailable = true;
+        assert!(matches!(
+            view.key(key(KeyCode::Char('c'))),
+            Action::OpenDecisionDetail(None)
+        ));
+        view.detail_page = None;
+        view.connection_unavailable = false;
+        view.poll_error = Some("unavailable".into());
+        assert!(matches!(
+            view.key(key(KeyCode::Char('c'))),
+            Action::OpenDecisionDetail(None)
+        ));
     }
 
     #[test]
@@ -7153,6 +7617,10 @@ mod tests {
         let mut screen = Terminal::new(TestBackend::new(100, 24))?;
         let mut view = View::new();
         let mut first = request(None, 0);
+        first.operator_seen = Some(crate::protocol::OperatorSeen {
+            revision: 2,
+            seen_revision: Some(1),
+        });
         first.received_at = Some(100);
         first.request.question = "First decision".into();
         first.request.action_detail = Some("echo hi\nnext".into());
@@ -7174,13 +7642,13 @@ mod tests {
         };
         display_queue_at(&mut screen, &mut view, Some(105))?;
         let before = rendered(&screen);
-        assert!(before.contains("[5s] First decision"));
+        assert!(before.contains("[5s] [C] First decision"));
         assert!(before.contains("Received: Unix 100"));
         assert!(before.contains("Age: 5s"));
         assert!(before.contains("Action details (escaped): echo hi\\nnext"));
         display_queue_at(&mut screen, &mut view, Some(112))?;
         let after = rendered(&screen);
-        assert!(after.contains("[12s] First decision"));
+        assert!(after.contains("[12s] [C] First decision"));
         assert!(after.contains("Age: 12s"));
         assert!(after.find("First decision") < after.find("Second decision"));
         assert_eq!(
@@ -7408,6 +7876,49 @@ mod tests {
                     && matches!(message.target, Target::Group) && message.body == "Do work?")
             );
         }
+    }
+
+    #[test]
+    fn correction_retry_preserves_target_identity_and_text() {
+        let mut view = View::new();
+        view.composer = Some(
+            Composer::correction(CorrectionTarget {
+                decision_id: 42,
+                recipient: "agent-a".into(),
+                original: "yes".into(),
+            })
+            .expect("random identity"),
+        );
+        assert!(matches!(view.key(key(KeyCode::Enter)), Action::Redraw));
+        for c in "revised".chars() {
+            view.key(key(KeyCode::Char(c)));
+        }
+        let composer = view.composer.as_mut().expect("composer");
+        let identity = composer.fields[0].clone();
+        composer.error = Some("Unconfirmed".into());
+        view.key(key(KeyCode::Char('x')));
+        for _ in 0..2 {
+            assert!(matches!(view.key(key(KeyCode::Enter)),
+                Action::SendCorrection(Operation::SubmitCorrection { identity: ref actual, decision_id: 42, ref text })
+                    if *actual == identity && text == "revised"));
+        }
+    }
+
+    #[test]
+    fn correction_history_distinguishes_receipt_and_sanitizes_content() {
+        let mut item = serde_json::json!({
+            "id": 7, "recipient": "agent\u{1b}[2J", "text": "new\u{1b}[1m",
+            "original_answer": {"value": "old"}, "acknowledged_at": null
+        });
+        let pending = correction_history_text(&item);
+        assert!(pending.contains("unacknowledged (no receipt recorded)"));
+        assert!(pending.contains("Original: old"));
+        assert!(pending.contains("Correction: new [1m"));
+        assert!(!pending.contains('\u{1b}'));
+        item["acknowledged_at"] = serde_json::json!(123);
+        let acknowledged = correction_history_text(&item);
+        assert!(acknowledged.contains("acknowledged at Unix 123"));
+        assert!(!acknowledged.contains("unacknowledged"));
     }
 
     #[test]
@@ -7919,49 +8430,6 @@ mod tests {
         assert_eq!(view.composer.as_ref().map(|item| item.review_page), Some(5));
         assert_eq!(view.history.as_ref().map(|item| item.scroll.get()), Some(3));
         assert_eq!((view.inbox_page, view.notice_page), (5, 5));
-    }
-
-    #[test]
-    fn correction_retry_preserves_target_identity_and_text() {
-        let mut view = View::new();
-        view.composer = Some(
-            Composer::correction(CorrectionTarget {
-                decision_id: 42,
-                recipient: "agent-a".into(),
-                original: "yes".into(),
-            })
-            .expect("random identity"),
-        );
-        assert!(matches!(view.key(key(KeyCode::Enter)), Action::Redraw));
-        for c in "revised".chars() {
-            view.key(key(KeyCode::Char(c)));
-        }
-        let composer = view.composer.as_mut().expect("composer");
-        let identity = composer.fields[0].clone();
-        composer.error = Some("Unconfirmed".into());
-        view.key(key(KeyCode::Char('x')));
-        for _ in 0..2 {
-            assert!(matches!(view.key(key(KeyCode::Enter)),
-                Action::SendCorrection(Operation::SubmitCorrection { identity: ref actual, decision_id: 42, ref text })
-                    if *actual == identity && text == "revised"));
-        }
-    }
-
-    #[test]
-    fn correction_history_distinguishes_receipt_and_sanitizes_content() {
-        let mut item = serde_json::json!({
-            "id": 7, "recipient": "agent\u{1b}[2J", "text": "new\u{1b}[1m",
-            "original_answer": {"value": "old"}, "acknowledged_at": null
-        });
-        let pending = correction_history_text(&item);
-        assert!(pending.contains("unacknowledged (no receipt recorded)"));
-        assert!(pending.contains("Original: old"));
-        assert!(pending.contains("Correction: new [1m"));
-        assert!(!pending.contains('\u{1b}'));
-        item["acknowledged_at"] = serde_json::json!(123);
-        let acknowledged = correction_history_text(&item);
-        assert!(acknowledged.contains("acknowledged at Unix 123"));
-        assert!(!acknowledged.contains("unacknowledged"));
     }
 
     #[test]

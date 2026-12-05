@@ -93,7 +93,7 @@ These are later-release discovery and implementation outlines. See [traceability
 | L-14 | P1 | L-13 | Design and test per-communication authorization and impersonation resistance for agents and groups. | SYS-035 / T-035; US-020, US-021, US-045, US-054 | V3; L-13; separate security design |
 | L-15 | P1 | L-14 | Design and test multi-user isolation across listing, retrieval and modification, including direct identifiers. | SYS-037 / T-037; US-055 | V3; L-13, L-14; account and sharing design open |
 | L-16 | P2 | P-10.3 | Design per-message overrides for the generated compose identity, channel and recipient, preserving safe retries and clear routing. | US-057; SYS-119 / T-128 | V2; V1-09 |
-| L-17 | P1 | V1-24 | Define seen/new/changed semantics, persistence and operator controls without confusing arrivals with unread state. | US-070; SYS-120 / T-129 | V2; V1-24 |
+| L-17 | P1 | V1-24 | Define seen/new/changed semantics, persistence and operator controls without confusing arrivals with unread state. | US-070; SYS-120 / T-129 | [Candidate design](operator-seen-design.md), revision/marker storage and provisional terminal controls; live terminal, race and broader verification remain open. |
 | L-18 | P3 | V1-30 | Design preferred-editor integration for substantial text, including failure and unsent-draft handling. | US-071; SYS-121 / T-130 | V3; V1-09, V1-30 |
 
 ## Workflow follow-up

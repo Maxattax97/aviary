@@ -57,6 +57,19 @@ impl DecisionRequest {
 pub enum Operation {
     SubscribeChanges,
     ServiceInfo,
+    OperatorSeenState {
+        kind: HistoryKind,
+        id: i64,
+    },
+    OperatorRecordSnapshot {
+        kind: HistoryKind,
+        id: i64,
+    },
+    MarkOperatorSeen {
+        kind: HistoryKind,
+        id: i64,
+        revision: i64,
+    },
     Overview,
     DecisionCount,
     ResurfacingPolicy,
@@ -71,6 +84,8 @@ pub enum Operation {
     GroupedResurfacingPage {
         #[serde(default)]
         offset: usize,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        include_seen: bool,
     },
     AcknowledgeResurfacing {
         id: i64,
@@ -144,11 +159,15 @@ pub enum Operation {
     GroupedDecisionQueue {
         #[serde(default)]
         offset: usize,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        include_seen: bool,
     },
     DecisionGroupPage {
         id: i64,
         #[serde(default)]
         offset: usize,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        include_seen: bool,
     },
     DeferDecision {
         id: i64,
@@ -176,6 +195,8 @@ pub enum Operation {
         include_dismissed: bool,
         #[serde(default)]
         offset: usize,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        include_seen: bool,
     },
     SetImportance {
         id: i64,
@@ -343,6 +364,8 @@ pub enum Operation {
         participant: String,
         #[serde(default)]
         offset: usize,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        include_seen: bool,
     },
     SearchMessages {
         query: String,
@@ -412,6 +435,14 @@ pub struct PendingRequest {
     pub due_count: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub project_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub operator_seen: Option<OperatorSeen>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct OperatorSeen {
+    pub revision: i64,
+    pub seen_revision: Option<i64>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -492,6 +523,8 @@ pub struct CompletionNotice {
 pub struct InboxItem {
     pub id: i64,
     pub message: Message,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub operator_seen: Option<OperatorSeen>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -507,6 +540,8 @@ pub struct NoticeItem {
     pub received_at: Option<i64>,
     pub notice: CompletionNotice,
     pub dismissed: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub operator_seen: Option<OperatorSeen>,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]

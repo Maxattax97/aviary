@@ -71,6 +71,7 @@ An answered decision can receive a separate linked correction through the [CLI o
 | `1`–`9`, Enter | Select one of the first nine choices; confirm the selection |
 | `c` / `o` | Open request context / selected answer detail |
 | `H` / `g` | Open history for the current request or inbox message / look up history by kind and ID |
+| `V` / `S` | In history, inspect the root record snapshot / mark that revision seen; `S` also marks the selected inbox, notice or group member |
 | `G` | Inspect the original requesters and answer states in the selected decision group |
 | `/` | Search retained records; Enter opens the selected result |
 | `v` | Show the operator overview; press `p` for in-flight projects or `a` for reported agent statuses |
@@ -83,6 +84,8 @@ An answered decision can receive a separate linked correction through the [CLI o
 The focused region is labeled and the selected item is marked with `>`. The list and details appear side by side in wider terminals and stack in narrower panes. The interface asks for at least 40 × 12; other size and terminal support remains under verification. Details scroll by visible lines, and the selected answer follows navigation. On resize, the interface maps the first visible text position into the newly wrapped details; a wider pane can show earlier text, and grapheme clusters are kept together, but terminal-specific widths need broader verification. Importance defaults to 0; higher values appear first and ties begin in submission order. Deferring keeps the decision pending, moves it to the bottom of its priority, and records a notice retrievable by the requesting agent. An agent can swap two decisions at equal importance using the documented queue operation. The list abbreviates long questions; `c` pages through the full question and context, and `o` pages through the selected answer and recommendation reason. Optional exact action details are displayed with control characters escaped; Aviary never executes them. Other terminal control characters are rendered as spaces.
 
 The decision queue groups requests only when their decision content matches exactly, including supplied context and activity. It shows the number pending and total originals, and `G` opens a paged list of requesters and their answer states; Enter opens the selected original's history. The displayed decision ID is the individual target: confirming an answer affects that request only, and other requesters remain pending. The highest-priority pending member determines a group's queue position. Decision counts report original pending requests, so they can exceed the number of displayed groups. Upgrade the service before using a terminal with grouped decisions; the individual CLI queue remains available.
+
+Decision-list seen cues are `U` for unseen, `S` for seen, `C` for changed and `?` for unavailable; `?` help also lists these meanings. Seen records that an operator opened or explicitly marked a particular version, not that it was understood or acted upon.
 
 Click the list or detail pane to focus it, click a list row to select it, or click the inbox and notices labels to navigate. Mouse clicks do not submit actions.
 

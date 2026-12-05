@@ -125,7 +125,7 @@
 | SYS-117 | US-050 | V2 | T-126 | L-06 | Planned / not run |
 | SYS-118 | US-052 | V2 | T-127 | L-07 | Planned / not run |
 | SYS-119 | US-057 | V2 | T-128 | L-16 | Planned / not run |
-| SYS-120 | US-070 | V2 | T-129 | L-17 | Planned / not run |
+| SYS-120 | US-070 | V2 | T-129 | L-17 | Storage and service prototype locally exercised; live terminal and broader acceptance open |
 | SYS-121 | US-071 | V3 | T-130 | L-18 | Planned / not run |
 | SYS-122 | US-100 | V2 | T-131 | L-19 | Planned / not run |
 | SYS-123 | US-106 | V2 | T-132 | L-20.1 | Recipient states and history view locally exercised; broader acceptance open |

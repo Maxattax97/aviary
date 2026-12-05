@@ -2,6 +2,7 @@ mod corrections;
 mod multi;
 mod peer_exchange;
 mod queue;
+mod seen;
 
 use std::time::Duration;
 
@@ -108,7 +109,7 @@ impl Storage {
     }
 
     async fn migrate(pool: &SqlitePool) -> Result<()> {
-        const CURRENT_SCHEMA_VERSION: i64 = 15;
+        const CURRENT_SCHEMA_VERSION: i64 = 16;
         let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
         let version: i64 = sqlx::query_scalar("PRAGMA user_version")
             .fetch_one(&mut *tx)
@@ -290,6 +291,12 @@ impl Storage {
                 .execute(&mut *tx)
                 .await?;
         }
+        if version < 16 {
+            seen::migrate(&mut tx).await?;
+            sqlx::query("PRAGMA user_version = 16")
+                .execute(&mut *tx)
+                .await?;
+        }
         tx.commit().await?;
         Ok(())
     }
@@ -298,6 +305,13 @@ impl Storage {
         match operation {
             Operation::SubscribeChanges => Err(AppError::InvalidRequest),
             Operation::ServiceInfo => Err(AppError::InvalidRequest),
+            Operation::OperatorSeenState { kind, id } => self.operator_seen_state(kind, id).await,
+            Operation::OperatorRecordSnapshot { kind, id } => {
+                self.operator_record_snapshot(kind, id).await
+            }
+            Operation::MarkOperatorSeen { kind, id, revision } => {
+                self.mark_operator_seen(kind, id, revision).await
+            }
             Operation::Overview => self.overview().await,
             Operation::ResurfacingPolicy => self.resurfacing_policy().await,
             Operation::SetResurfacingPolicy {
@@ -308,8 +322,12 @@ impl Storage {
                     .await
             }
             Operation::ResurfacingPage { offset } => self.resurfacing_page(offset, None).await,
-            Operation::GroupedResurfacingPage { offset } => {
-                self.grouped_resurfacing_page(offset, None).await
+            Operation::GroupedResurfacingPage {
+                offset,
+                include_seen,
+            } => {
+                self.grouped_resurfacing_page(offset, None, include_seen)
+                    .await
             }
             Operation::AcknowledgeResurfacing { id, identity } => {
                 self.acknowledge_resurfacing(id, identity).await
@@ -409,10 +427,15 @@ impl Storage {
                 include_newest,
             } => self.list_page(deferred, offset, include_newest).await,
             Operation::DecisionQueue { offset } => self.decision_queue(offset).await,
-            Operation::GroupedDecisionQueue { offset } => self.grouped_decision_queue(offset).await,
-            Operation::DecisionGroupPage { id, offset } => {
-                self.decision_group_page(id, offset).await
-            }
+            Operation::GroupedDecisionQueue {
+                offset,
+                include_seen,
+            } => self.grouped_decision_queue(offset, include_seen).await,
+            Operation::DecisionGroupPage {
+                id,
+                offset,
+                include_seen,
+            } => self.decision_group_page(id, offset, include_seen).await,
             Operation::DeferDecision { id, identity } => self.defer_decision(id, identity).await,
             Operation::SwapDecisions {
                 first,
@@ -429,7 +452,11 @@ impl Storage {
             Operation::NoticesPage {
                 include_dismissed,
                 offset,
-            } => self.notices_page(include_dismissed, offset).await,
+                include_seen,
+            } => {
+                self.notices_page(include_dismissed, offset, include_seen)
+                    .await
+            }
             Operation::SetImportance { id, importance } => {
                 self.set_importance(id, importance).await
             }
@@ -539,7 +566,8 @@ impl Storage {
             Operation::InboxPage {
                 participant,
                 offset,
-            } => self.inbox_page(participant, offset).await,
+                include_seen,
+            } => self.inbox_page(participant, offset, include_seen).await,
             Operation::SearchMessages { query, after } => self.search_messages(query, after).await,
             Operation::SearchRecords { query, after } => self.search_records(query, after).await,
             Operation::ReplyMessage { reply } => self.reply_message(reply).await,
@@ -1993,7 +2021,12 @@ impl Storage {
         Ok(json!({"message": message}))
     }
 
-    async fn inbox_page(&self, participant: String, offset: usize) -> Result<Value> {
+    async fn inbox_page(
+        &self,
+        participant: String,
+        offset: usize,
+        include_seen: bool,
+    ) -> Result<Value> {
         if participant.is_empty() {
             return Err(AppError::InvalidRequest);
         }
@@ -2001,10 +2034,14 @@ impl Storage {
         let Ok(sql_offset) = i64::try_from(offset) else {
             return Ok(page.finish("messages", false));
         };
-        let mut rows = sqlx::query_as::<_, (i64, String)>("SELECT m.id, m.payload FROM messages m JOIN message_recipients r ON r.message_id = m.id WHERE r.participant = ? ORDER BY m.id LIMIT -1 OFFSET ?")
+        let show_seen = include_seen && participant == "operator";
+        let mut rows = sqlx::query_as::<_, (i64, String, i64, Option<i64>)>("SELECT m.id, m.payload, s.revision, s.seen_revision FROM messages m JOIN message_recipients r ON r.message_id = m.id JOIN operator_record_revisions s ON s.kind='message' AND s.record_id=m.id WHERE r.participant = ? ORDER BY m.id LIMIT -1 OFFSET ?")
             .bind(participant).bind(sql_offset).fetch(&self.pool);
-        while let Some((id, payload)) = rows.try_next().await? {
-            let item = json!({"id":id, "message":serde_json::from_str::<Message>(&payload)?});
+        while let Some((id, payload, revision, seen_revision)) = rows.try_next().await? {
+            let mut item = json!({"id":id, "message":serde_json::from_str::<Message>(&payload)?});
+            if show_seen {
+                item["operator_seen"] = json!({"revision":revision,"seen_revision":seen_revision});
+            }
             if !page.push(item)? {
                 return Ok(page.finish("messages", true));
             }
@@ -2120,15 +2157,25 @@ impl Storage {
         Ok(json!({"messages": items, "next_after": next_after}))
     }
 
-    async fn notices_page(&self, include_dismissed: bool, offset: usize) -> Result<Value> {
+    async fn notices_page(
+        &self,
+        include_dismissed: bool,
+        offset: usize,
+        include_seen: bool,
+    ) -> Result<Value> {
         let mut page = PageBuilder::new(offset);
         let Ok(sql_offset) = i64::try_from(offset) else {
             return Ok(page.finish("notices", false));
         };
-        let mut rows = sqlx::query_as::<_, (i64, String, bool, Option<i64>)>("SELECT id, payload, dismissed, received_at FROM completion_notices WHERE ? OR dismissed = 0 ORDER BY id LIMIT -1 OFFSET ?")
+        let mut rows = sqlx::query_as::<_, (i64, String, bool, Option<i64>, i64, Option<i64>)>("SELECT n.id, n.payload, n.dismissed, n.received_at, s.revision, s.seen_revision FROM completion_notices n JOIN operator_record_revisions s ON s.kind='notice' AND s.record_id=n.id WHERE ? OR n.dismissed = 0 ORDER BY n.id LIMIT -1 OFFSET ?")
             .bind(include_dismissed).bind(sql_offset).fetch(&self.pool);
-        while let Some((id, payload, dismissed, received_at)) = rows.try_next().await? {
-            let item = json!({"id":id, "notice":serde_json::from_str::<CompletionNotice>(&payload)?, "dismissed":dismissed, "received_at":received_at});
+        while let Some((id, payload, dismissed, received_at, revision, seen_revision)) =
+            rows.try_next().await?
+        {
+            let mut item = json!({"id":id, "notice":serde_json::from_str::<CompletionNotice>(&payload)?, "dismissed":dismissed, "received_at":received_at});
+            if include_seen {
+                item["operator_seen"] = json!({"revision":revision,"seen_revision":seen_revision});
+            }
             if !page.push(item)? {
                 return Ok(page.finish("notices", true));
             }
@@ -2180,6 +2227,7 @@ impl Storage {
                     total_count: None,
                     due_count: None,
                     project_id,
+                    operator_seen: None,
                 })?;
                 if !page.push(item)? {
                     more = true;
@@ -2244,6 +2292,7 @@ impl Storage {
                         total_count: None,
                         due_count: None,
                         project_id,
+                        operator_seen: None,
                     })
                 },
             )
@@ -2747,6 +2796,7 @@ mod tests {
         sqlx::query("DROP TABLE resurfacing_policy")
             .execute(&storage.pool)
             .await?;
+        seen::remove_for_legacy_fixture(&storage.pool).await?;
         sqlx::query("DROP TABLE peer_followups")
             .execute(&storage.pool)
             .await?;
@@ -2801,6 +2851,7 @@ mod tests {
         sqlx::query("DROP TABLE resurfacing_policy")
             .execute(&storage.pool)
             .await?;
+        seen::remove_for_legacy_fixture(&storage.pool).await?;
         sqlx::query("DROP TABLE peer_followups")
             .execute(&storage.pool)
             .await?;
@@ -3078,8 +3129,24 @@ mod tests {
         let answered = *ids.get(3).ok_or("missing answered")?;
         storage.answer_custom(answered, "done".into()).await?;
         storage.set_resurfacing_policy(Some(60), 0).await?;
-        let page = storage.grouped_resurfacing_page(0, Some(160)).await?;
+        let page = storage
+            .grouped_resurfacing_page(0, Some(160), false)
+            .await?;
         assert_eq!(page["requests"][0]["id"], first);
+        assert!(page["requests"][0].get("operator_seen").is_none());
+        let revision = storage
+            .operator_seen_state(HistoryKind::Decision, first)
+            .await?["revision"]
+            .as_i64()
+            .ok_or("revision")?;
+        storage
+            .mark_operator_seen(HistoryKind::Decision, first, revision)
+            .await?;
+        let seen_page = storage.grouped_resurfacing_page(0, Some(160), true).await?;
+        assert_eq!(
+            seen_page["requests"][0]["operator_seen"]["seen_revision"],
+            revision
+        );
         assert_eq!(
             (
                 page["requests"][0]["due_count"].as_i64(),
@@ -3089,7 +3156,9 @@ mod tests {
             (Some(1), Some(3), Some(4))
         );
         assert_eq!(page["next_due_seconds"], 20);
-        let due = storage.grouped_resurfacing_page(0, Some(180)).await?;
+        let due = storage
+            .grouped_resurfacing_page(0, Some(180), false)
+            .await?;
         assert_eq!(due["requests"][0]["due_count"], 2);
         assert_eq!(
             storage.resurfacing_page(0, Some(180)).await?["requests"]
@@ -3104,14 +3173,21 @@ mod tests {
         storage
             .acknowledge_resurfacing(first, "group-resurface-ack".into())
             .await?;
-        let remaining = storage.grouped_resurfacing_page(0, Some(180)).await?;
+        let remaining = storage
+            .grouped_resurfacing_page(0, Some(180), false)
+            .await?;
         assert_eq!(remaining["requests"][0]["id"], second);
+        let remaining_seen = storage.grouped_resurfacing_page(0, Some(180), true).await?;
+        assert_eq!(remaining_seen["requests"][0]["id"], second);
+        assert!(remaining_seen["requests"][0]["operator_seen"]["seen_revision"].is_null());
         assert_eq!(remaining["requests"][0]["due_count"], 1);
         assert!(storage.get(first).await?["answer"].is_null());
         assert!(storage.get(second).await?["answer"].is_null());
         storage.pool.close().await;
         let storage = Storage::open(database).await?;
-        let restored = storage.grouped_resurfacing_page(0, Some(180)).await?;
+        let restored = storage
+            .grouped_resurfacing_page(0, Some(180), false)
+            .await?;
         assert_eq!(restored["requests"][0]["id"], second);
         assert_eq!(restored["requests"][0]["due_count"], 1);
         storage.pool.close().await;
@@ -3141,7 +3217,9 @@ mod tests {
                 .await?;
         }
         storage.set_resurfacing_policy(Some(60), 0).await?;
-        let first = storage.grouped_resurfacing_page(0, Some(160)).await?;
+        let first = storage
+            .grouped_resurfacing_page(0, Some(160), false)
+            .await?;
         assert_eq!(
             first["requests"]
                 .as_array()
@@ -3150,7 +3228,9 @@ mod tests {
             2
         );
         assert_eq!(first["next_offset"], 2);
-        let second = storage.grouped_resurfacing_page(2, Some(160)).await?;
+        let second = storage
+            .grouped_resurfacing_page(2, Some(160), false)
+            .await?;
         assert_eq!(
             second["requests"]
                 .as_array()
@@ -3184,6 +3264,7 @@ mod tests {
         sqlx::query("DROP TABLE decision_corrections")
             .execute(&storage.pool)
             .await?;
+        seen::remove_for_legacy_fixture(&storage.pool).await?;
         sqlx::query("DROP TABLE peer_followups")
             .execute(&storage.pool)
             .await?;
@@ -3260,7 +3341,7 @@ mod tests {
             100
         );
         assert_eq!(
-            storage.notices_page(false, 0).await?["notices"][0]["received_at"],
+            storage.notices_page(false, 0, false).await?["notices"][0]["received_at"],
             101
         );
         storage.pool.close().await;
@@ -3286,6 +3367,7 @@ mod tests {
         storage.submit(decision).await?;
         storage.submit_notice(notice).await?;
         // Construct the immediately preceding schema, including its real data.
+        seen::remove_for_legacy_fixture(&storage.pool).await?;
         sqlx::query("ALTER TABLE requests DROP COLUMN received_at")
             .execute(&storage.pool)
             .await?;
@@ -3316,7 +3398,7 @@ mod tests {
         storage.pool.close().await;
         let upgraded = Storage::open(database).await?;
         let decisions = upgraded.list_page(false, 0, false).await?;
-        let notices = upgraded.notices_page(false, 0).await?;
+        let notices = upgraded.notices_page(false, 0, false).await?;
         assert_eq!(decisions["requests"][0]["request"]["identity"], "v9-d");
         assert!(decisions["requests"][0]["received_at"].is_null());
         assert_eq!(notices["notices"][0]["notice"]["identity"], "v9-n");
@@ -3340,6 +3422,7 @@ mod tests {
         )?;
         storage.submit(decision).await?;
         // Leave the notice column in place so the second ALTER fails.
+        seen::remove_for_legacy_fixture(&storage.pool).await?;
         sqlx::query("ALTER TABLE requests DROP COLUMN received_at")
             .execute(&storage.pool)
             .await?;
@@ -3472,7 +3555,7 @@ mod tests {
         let requests = storage.handle(Operation::List).await?;
         assert_eq!(requests["requests"][0]["id"], 7);
         assert!(requests["requests"][0]["received_at"].is_null());
-        let notices = storage.notices_page(false, 0).await?;
+        let notices = storage.notices_page(false, 0, false).await?;
         assert!(notices["notices"][0]["received_at"].is_null());
         storage
             .handle(Operation::Answer { id: 7, index: 0 })
@@ -3527,7 +3610,7 @@ mod tests {
         )
         .fetch_one(&second.pool)
         .await?;
-        assert_eq!(version, 15);
+        assert_eq!(version, 16);
         assert_eq!(keys, 1);
         assert_eq!(positions, 1);
         first.pool.close().await;

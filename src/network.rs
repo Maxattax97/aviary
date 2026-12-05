@@ -335,6 +335,7 @@ pub async fn serve(database_path: &str, address: &str, ready: bool) -> Result<()
                 | Operation::SendMessage { .. }
                 | Operation::SendFollowup { .. }
                 | Operation::SendPeerFollowup { .. }
+                | Operation::MarkOperatorSeen { .. }
                 | Operation::SetMessageState { .. }
                 | Operation::HandleMessage { .. }
                 | Operation::SubmitWork { .. }

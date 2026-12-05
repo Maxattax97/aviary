@@ -17,6 +17,10 @@ def main():
             terminal.send("G")
             terminal.expect("agent-a · pending")
             terminal.expect("agent-b · pending")
+            terminal.send("jS")
+            service.wait_for(lambda: service.call({"op": "operator_seen_state", "kind": "decision", "id": ids[1]})["state"] == "seen", "second original seen")
+            assert service.call({"op": "operator_seen_state", "kind": "decision", "id": ids[0]})["state"] == "unseen"
+            terminal.expect("[seen]")
             terminal.send("q")
             terminal.expect("2 due/2 pending")
             terminal.send("a")

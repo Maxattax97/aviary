@@ -198,6 +198,7 @@ mod tests {
             .as_i64()
             .ok_or("answer")?;
         // Recreate the immediately preceding schema with retained V1 records.
+        super::super::seen::remove_for_legacy_fixture(&db.pool).await?;
         sqlx::query("DROP TABLE peer_followups")
             .execute(&db.pool)
             .await?;

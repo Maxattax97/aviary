@@ -32,6 +32,19 @@ Direct change subscriptions require a fresh dedicated connection: the service re
 
 ## Operation shapes
 
+The provisional `operator_record_snapshot` (`kind`, `id`) returns a record,
+revision, seen revision and state from one database snapshot.
+`mark_operator_seen` takes the same kind and ID plus the revision actually
+displayed; it never lowers a newer marker. `operator_seen_state` reads state
+alone and cannot establish which version an operator saw. Terminal
+live terminal verification remains open. The grouped decision and resurfacing queues,
+group-member pages,
+operator inbox page and notice page accept `include_seen: true` to return
+snapshot-consistent `operator_seen` metadata; omitting it preserves the prior
+shape. Inbox metadata is supplied only for the operator recipient. `kind` is `decision`,
+`message` or `notice`; message state is limited to the operator's addressed
+inbox and is distinct from recipient read/handled state.
+
 ### Shared work (separate from channel messages)
 
 Use `aviary call ADDRESS JSON` with these operations. `submit_work` accepts `{"op":"submit_work","work":{"identity":"unique-work-id","body":"Build the artifact","context":"optional context","activity":"optional-reference"}}` and returns `{"id":ID}` after durable commit. Retry the exact operation with the same identity after an unknown result. `work_page` accepts an offset (default 0) and returns active `items` with ID, identity, bounded body preview, `available`/`claimed` status, claimant and generation, plus `next_offset`; pages contain at most 100 entries and are separate snapshots. `get_work` returns the retained item and its current state, including resolved result.
