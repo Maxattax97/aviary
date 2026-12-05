@@ -1,0 +1,1137 @@
+{
+  "snapshot_date": "2026-12-05",
+  "denominator_change": "Initial baseline at 0f7e6fd; 111 countable tickets. V1-32 excluded pending baseline approval.",
+  "tickets": [
+    {
+      "id": "SL-01",
+      "release": "V1",
+      "criteria_reviewed": false,
+      "criteria": [],
+      "blocker": "Criterion-level evidence audit required",
+      "backlog_trace": "SYS-025, 026, 041, 042; T-025, 026, 041, 042",
+      "backlog_state": "Implemented; local process-kill test passes, full crash scope pending",
+      "scope_sha256": "ea17f4fb85930cb4dbba6e6cfee9969e90e177dab749b46a6d16400ad0dacadf"
+    },
+    {
+      "id": "SL-02",
+      "release": "V1",
+      "criteria_reviewed": false,
+      "criteria": [],
+      "blocker": "Criterion-level evidence audit required",
+      "backlog_trace": "SYS-011, 016, 023, 036, 043, 044; T-011, 016, 023, 036, 043, 044",
+      "backlog_state": "Prototype implemented; complete acceptance and remote test pending",
+      "scope_sha256": "719127af010a4123f891a148d600411d95daef827d5e1f2c816c8f165bb62d8d"
+    },
+    {
+      "id": "SL-03",
+      "release": "V1",
+      "criteria_reviewed": false,
+      "criteria": [],
+      "blocker": "Criterion-level evidence audit required",
+      "backlog_trace": "SYS-001, 007, 008, 021, 028; T-001, 007, 008, 021, 028",
+      "backlog_state": "Prototype implemented; interactive terminal verification pending",
+      "scope_sha256": "0ebe6746503ec849911dac2a87b31b5316a5931a6977a4f01c19406eabdc1234"
+    },
+    {
+      "id": "SL-04",
+      "release": "V1",
+      "criteria_reviewed": false,
+      "criteria": [],
+      "blocker": "Criterion-level evidence audit required",
+      "backlog_trace": "SYS-011, 015, 016; T-011, 015, 016",
+      "backlog_state": "Prototype implemented; end-to-end acceptance pending",
+      "scope_sha256": "d1ffe82d23ebcb5ab1d3e6fcb60dc2f7aca20ee72b372db37f94d3c352b890d4"
+    },
+    {
+      "id": "SL-05",
+      "release": "V1",
+      "criteria_reviewed": false,
+      "criteria": [],
+      "blocker": "Criterion-level evidence audit required",
+      "backlog_trace": "SYS-015, 016, 025, 026, 028, 030, 043, 044; T-015, 016, 025, 026, 028, 030, 043, 044",
+      "backlog_state": "Not run; requires second machine and trusted test network",
+      "scope_sha256": "ca0de9f60286bec9b382b58a730822eb2e873607690696c7a6c86e41bdb1505d"
+    },
+    {
+      "id": "ZM-01",
+      "release": "V1",
+      "criteria_reviewed": false,
+      "criteria": [],
+      "blocker": "Criterion-level evidence audit required",
+      "backlog_trace": "SYS-011, SYS-015, SYS-016, SYS-023, SYS-025, SYS-026, SYS-036, SYS-041–044 / T-011, T-015, T-016, T-023, T-025, T-026, T-036, T-041–044",
+      "backlog_state": "Local Rust and Python/system-libzmq clients exercise the versioned envelope, pipelining, retry and restart; transport resource limits and cross-machine interoperability need further verification.",
+      "scope_sha256": "cdb0e232688e88889e48bf15983ac23f19b5a82ba3a05ad8280679e65b8bd258"
+    },
+    {
+      "id": "ZM-02",
+      "release": "V1",
+      "criteria_reviewed": false,
+      "criteria": [],
+      "blocker": "Criterion-level evidence audit required",
+      "backlog_trace": "SYS-015, SYS-016, SYS-025, SYS-026, SYS-028, SYS-030, SYS-033, SYS-036, SYS-041–044 / T-015, T-016, T-025, T-026, T-028, T-030, T-033, T-036, T-041–044",
+      "backlog_state": "Local process-kill, retry, concurrent-client, correlation, unread-reply retry and reconnect tests pass; Unavailable-service timeout and a bounded local DEALER queue under a stopped peer are also exercised; idle SIGINT/SIGTERM shutdown and acknowledged-record restart are locally exercised; a locked in-flight write survives SIGTERM locally; the terminal locally survives polling failure and restart; malformed multipart input and response handling are locally exercised; a bounded slow-peer test observed a full service reply queue and another client completing; broader saturation, terminal and two-machine tests remain. Full channel/reconnect acceptance also depends on V1-07, V1-08 and V1-21.",
+      "scope_sha256": "7ef761e275d056fe13a706d769b72b7b8472ca892e9fd74846d6302fb88f8af7"
+    },
+    {
+      "id": "V1-01",
+      "release": "V1",
+      "criteria_reviewed": false,
+      "criteria": [],
+      "blocker": "Criterion-level evidence audit required",
+      "backlog_trace": "SYS-001 / T-001",
+      "backlog_state": "Explicit decision, message and completion-notice classification and mixed input from two agents exercised locally; representative validation of attention quality remains open.",
+      "scope_sha256": "e8dd42597ad82150bc7f82b7faffbd9928f5a1521005d7f0e72190024128ed01"
+    },
+    {
+      "id": "V1-02",
+      "release": "V1",
+      "criteria_reviewed": false,
+      "criteria": [],
+      "blocker": "Criterion-level evidence audit required",
+      "backlog_trace": "SYS-002, SYS-038 / T-002, T-038",
+      "backlog_state": "Importance 0–5, ordering and persistent overrides locally exercised; full attention policy remains open.",
+      "scope_sha256": "e7f464008ff57f8b7a6d99dafc4eb7ee0392de41cb668883fe905031e32a75f6"
+    },
+    {
+      "id": "V1-03",
+      "release": "V1",
+      "criteria_reviewed": false,
+      "criteria": [],
+      "blocker": "Criterion-level evidence audit required",
+      "backlog_trace": "SYS-003, SYS-004 / T-003, T-004",
+      "backlog_state": "Explanation and dimension-aware detail paging locally exercised, including 40×12 tmux; full layout and broader terminal acceptance remain open.",
+      "scope_sha256": "cf4e3211290550179bde07ccba6014618405a8660411aa44c9264e972bed74a6"
+    },
+    {
+      "id": "V1-04",
+      "release": "V1",
+      "criteria_reviewed": false,
+      "criteria": [],
+      "blocker": "Criterion-level evidence audit required",
+      "backlog_trace": "SYS-005 / T-005",
+      "backlog_state": "Persistent deferral, separate view and restoration exercised locally, including interface restart.",
+      "scope_sha256": "6fa7fa07c397018afab9bc4c6c230bdcc912471a00609ecd46198d17355c7a7c"
+    },
+    {
+      "id": "V1-05",
+      "release": "V1",
+      "criteria_reviewed": false,
+      "criteria": [],
+      "blocker": "Criterion-level evidence audit required",
+      "backlog_trace": "SYS-006, SYS-007 / T-006, T-007",
+      "backlog_state": "Zero, two and many suggestions accepted; optional recommendation requires a nonempty reason. Standalone nonempty reason/context is accepted and retained; full decision details display it. Targeted local tests cover accepted and rejected shapes.",
+      "scope_sha256": "15198b651593c31420349810f6ae3609228c8c703e64fd181137c99b28c6eed8"
+    },
+    {
+      "id": "V1-06",
+      "release": "V1",
+      "criteria_reviewed": false,
+      "criteria": [],
+      "blocker": "Criterion-level evidence audit required",
+      "backlog_trace": "SYS-008–011 / T-008–011",
+      "backlog_state": "Local keyboard-state, pseudo-terminal and resized tmux exercises cover recommendation, alternative, and custom answers including a long choice list and paged custom draft review; wrapped text, broader terminal and operator acceptance remain open.",
+      "scope_sha256": "3e93ff0d9e80e59885b0865a23667b878c1407d79137904e26f8ceaababf3715"
+    },
+    {
+      "id": "V1-07",
+      "release": "V1",
+      "criteria_reviewed": false,
+      "criteria": [],
+      "blocker": "Criterion-level evidence audit required",
+      "backlog_trace": "SYS-040 / T-040",
+      "backlog_state": "Initial immutable membership and recipient-snapshot routing implemented and locally exercised; broader acceptance remains open.",
+      "scope_sha256": "a7a6186a4d38b1dcf86500c62ee0c9904a1eb006c9632b9c599991c7fbe2ebdd"
+    },
+    {
+      "id": "V1-08",
+      "release": "V1",
+      "criteria_reviewed": false,
+      "criteria": [],
+      "blocker": "Criterion-level evidence audit required",
+      "backlog_trace": "SYS-013, SYS-014 / T-013, T-014",
+      "backlog_state": "Initial direct and group routing locally exercised, including unrelated inbox and restart; broader acceptance remains open.",
+      "scope_sha256": "544e5c3188d926dec96c4e24fa24fa0bf602b719480ca4f06a6e3d40bf9021c7"
+    },
+    {
+      "id": "V1-09",
+      "release": "V1",
+      "criteria_reviewed": false,
+      "criteria": [],
+      "blocker": "Criterion-level evidence audit required",
+      "backlog_trace": "SYS-012, SYS-045, SYS-026, SYS-041, SYS-042 / T-012, T-045, T-026, T-041, T-042",
+      "backlog_state": "Implemented and locally exercised, including a dropped acknowledgment and identical retry. Channel provisioning remains explicit; broader operator and cross-machine validation remain open.",
+      "scope_sha256": "4ff4bd7cfadcef567953f5eecc9180ed586710ec3ec21aff8bfb5e32440db10f"
+    },
+    {
+      "id": "V1-10",
+      "release": "V1",
+      "criteria_reviewed": false,
+      "criteria": [],
+      "blocker": "Criterion-level evidence audit required",
+      "backlog_trace": "SYS-015, SYS-016 / T-015, T-016",
+      "backlog_state": "Direct request/reply, live wait and restart retrieval locally exercised; the operator inbox also sends a correlated reply with identical retry. Cross-machine and full acceptance remain open.",
+      "scope_sha256": "061207362ae69ed2ac1bfbe10f0c4719d4fbb22d78d3affb02e731268b5e390f"
+    },
+    {
+      "id": "V1-11",
+      "release": "V1",
+      "criteria_reviewed": false,
+      "criteria": [],
+      "blocker": "Criterion-level evidence audit required",
+      "backlog_trace": "SYS-017, SYS-018 / T-017, T-018",
+      "backlog_state": "Explicit completion notices, durable dismissal and work/result display locally exercised; terminal loads notice pages on demand and recovers from an empty shifted page. Broader operator validation remains open.",
+      "scope_sha256": "0381745c493447db05f3b737700c56f235001b67475c4b45877f99155a80a9dc"
+    },
+    {
+      "id": "V1-12",
+      "release": "V1",
+      "criteria_reviewed": false,
+      "criteria": [],
+      "blocker": "Criterion-level evidence audit required",
+      "backlog_trace": "SYS-019, SYS-020, SYS-022, SYS-046 / T-019, T-020, T-022, T-046",
+      "backlog_state": "On-demand help and draft preservation are locally exercised. Full navigation and the terminal support matrix remain open.",
+      "scope_sha256": "3e16599a8adf72c25b7ea94ff49f9c49f32e5782d91db9321cfeacd742bda615"
+    },
+    {
+      "id": "V1-13",
+      "release": "V1",
+      "criteria_reviewed": false,
+      "criteria": [],
+      "blocker": "Criterion-level evidence audit required",
+      "backlog_trace": "SYS-021 / T-021",
+      "backlog_state": "A local terminal observed a request submitted while open without manual refresh; no maximum latency is claimed.",
+      "scope_sha256": "a9504bc95ca8325d5488fdcdcb65c7cb6edb690ef5578aa4448556d083702522"
+    },
+    {
+      "id": "V1-14",
+      "release": "V1",
+      "criteria_reviewed": false,
+      "criteria": [],
+      "blocker": "Criterion-level evidence audit required",
+      "backlog_trace": "SYS-023, SYS-024 / T-023, T-024",
+      "backlog_state": "Portable skill and CLI operation reference with an executable full workflow exercised locally without MCP; compatibility is provisional and broader agent/platform validation remains open.",
+      "scope_sha256": "2db337fe150447844bd25b6d168945340fdb930491098a35ee5f4a5a9e7dd0a5"
+    },
+    {
+      "id": "V1-15",
+      "release": "V1",
+      "criteria_reviewed": false,
+      "criteria": [],
+      "blocker": "Criterion-level evidence audit required",
+      "backlog_trace": "SYS-025, SYS-026, SYS-041, SYS-042 / T-025, T-026, T-041, T-042",
+      "backlog_state": "Message and reply lost-ack retries, identity conflicts, and retained inbox contents exercised after local process kills; validate OS-crash scope separately.",
+      "scope_sha256": "fa06bb1c9accea2d2d7a9b83fb79f7b211ff0d4f8a64df46b8e775710cd36580"
+    },
+    {
+      "id": "V1-16",
+      "release": "V1",
+      "criteria_reviewed": false,
+      "criteria": [],
+      "blocker": "Criterion-level evidence audit required",
+      "backlog_trace": "SYS-036 / T-036",
+      "backlog_state": "Local concurrent suggested and custom submissions produce one winner and seven errors; the winning value survives a service restart and an identical answer retry is rejected. Remote and OS-crash acceptance remain open.",
+      "scope_sha256": "fc509b6fcfe18ba98a5719d1386a1e8840192a574e7278f94edf62d647d8ea19"
+    },
+    {
+      "id": "V1-17",
+      "release": "V1",
+      "criteria_reviewed": false,
+      "criteria": [],
+      "blocker": "Criterion-level evidence audit required",
+      "backlog_trace": "SYS-027 / T-027",
+      "backlog_state": "Activity-linked decisions, messages, replies and outcomes locally exercised; terminal history can inspect current or ID-selected roots and traverse section pages. Concurrent traversal, remote and broader operator acceptance remain open.",
+      "scope_sha256": "a6dea8492e66396ae86a5ddd78135efd30f8b4f9fd94e00c8e4bd6c8d0ec7048"
+    },
+    {
+      "id": "V1-18",
+      "release": "V1",
+      "criteria_reviewed": false,
+      "criteria": [],
+      "blocker": "Criterion-level evidence audit required",
+      "backlog_trace": "SYS-028, SYS-029, SYS-047 / T-028, T-029, T-047",
+      "backlog_state": "Local automatic startup, concurrent reuse, duplicate-database rejection, conflicts, restart, terminal hangup and explicit endpoint behavior exercised on isolated loopback ports; default port was occupied and left untouched. Clean OS, broader platform and operator acceptance remain open.",
+      "scope_sha256": "4b4e47c844c88daf3e509f0f7139a1b2480a9d2f45a32442a5735c89a1920ce3"
+    },
+    {
+      "id": "V1-19",
+      "release": "V1",
+      "criteria_reviewed": false,
+      "criteria": [],
+      "blocker": "Criterion-level evidence audit required",
+      "backlog_trace": "SYS-030, SYS-043, SYS-044 / T-030, T-043, T-044",
+      "backlog_state": "Linux procfs inspection found the default process listening only on IPv4 loopback; coordinated exchange rehearsed locally. Actual trusted second machine, remote reachability and explicit non-loopback listener checks remain required.",
+      "scope_sha256": "a284e53244706ee1af06ddaf7ddbd4a2735c97bb5331c86747debbf81f5410cc"
+    },
+    {
+      "id": "V1-20",
+      "release": "V1",
+      "criteria_reviewed": false,
+      "criteria": [],
+      "blocker": "Criterion-level evidence audit required",
+      "backlog_trace": "SYS-031, SYS-032 / T-031, T-032",
+      "backlog_state": "Operator inbox displays sender, work context, body and activity; local tests exercise a retained reply and live message with shared activity. Broader operator and remote acceptance remain open.",
+      "scope_sha256": "86b8c363ed4713d59c3025d77bb3b83423552066e4a5150a8ad0d5f75d8b120a"
+    },
+    {
+      "id": "V1-21",
+      "release": "V1",
+      "criteria_reviewed": false,
+      "criteria": [],
+      "blocker": "Criterion-level evidence audit required",
+      "backlog_trace": "SYS-033 / T-033",
+      "backlog_state": "Non-destructive retained inbox and local recipient disconnect/reconnect test exercised; cross-machine and broader acceptance remain open.",
+      "scope_sha256": "0afa2a30762b51c7557a0adeada505649565d3c18ebf7128447281c2064e2ad9"
+    },
+    {
+      "id": "V1-22",
+      "release": "V1",
+      "criteria_reviewed": false,
+      "criteria": [],
+      "blocker": "Criterion-level evidence audit required",
+      "backlog_trace": "SYS-039, SYS-022, SYS-048, SYS-049 / T-039, T-022, T-048, T-049",
+      "backlog_state": "Local basic-color and monochrome direct/tmux workflows and two xterm palettes exercised; a [verification matrix](terminal-support.md) records actual versions and limits. Cross-platform installation, accessibility and operator agreement remain open.",
+      "scope_sha256": "66fe4d797e37cfa7a37cec31a25aa544815f5357dfaa45d04ec521ddd0209abf"
+    },
+    {
+      "id": "V1-23",
+      "release": "V1",
+      "criteria_reviewed": false,
+      "criteria": [],
+      "blocker": "Criterion-level evidence audit required",
+      "backlog_trace": "Validation plan and US-001–006, US-013, US-023",
+      "backlog_state": "[Proposed operator session](operator-validation.md) prepared; representative operator, agreed thresholds and actual results remain required.",
+      "scope_sha256": "6298dd0868378b08ebaf8985219b37fc3e9ef4e02f0566cb4e99ba2385b9372a"
+    },
+    {
+      "id": "V1-24",
+      "release": "V1",
+      "criteria_reviewed": false,
+      "criteria": [],
+      "blocker": "Criterion-level evidence audit required",
+      "backlog_trace": "SYS-050 / T-050",
+      "backlog_state": "Locally implemented with one-snapshot counts for pending decisions, retained operator messages and open notices; paginated inbox, live updates, database failure and restart exercised. Unread semantics and broader operator validation remain open.",
+      "scope_sha256": "0b546a65e182742f694eeae10863e841574e3cedb81679d86501395d25fa34af"
+    },
+    {
+      "id": "V1-25",
+      "release": "V1",
+      "criteria_reviewed": false,
+      "criteria": [],
+      "blocker": "Criterion-level evidence audit required",
+      "backlog_trace": "SYS-051 / T-051",
+      "backlog_state": "Locally implemented and exercised for retained decisions, messages and notices: text, agent, context and activity search, cross-kind cursor paging, selected-result history, no-match and retry. Broader operator, large-store and remote validation remain open.",
+      "scope_sha256": "a23afc034c781a0d1d49531d36bd3d35f73e05c94badc554cd0db5e01e459c9d"
+    },
+    {
+      "id": "V1-26",
+      "release": "V1",
+      "criteria_reviewed": false,
+      "criteria": [],
+      "blocker": "Criterion-level evidence audit required",
+      "backlog_trace": "SYS-052 / T-052",
+      "backlog_state": "Local tmux checks cover selection and previews in wide and narrow panes, all three categories, context access and no mutation; broader operator and terminal validation remain open.",
+      "scope_sha256": "97eb63805a2d96eeaff6c557a9fa96839cf33c4d7ac364b76b376f5de91691ec"
+    },
+    {
+      "id": "V1-27",
+      "release": "V1",
+      "criteria_reviewed": false,
+      "criteria": [],
+      "blocker": "Criterion-level evidence audit required",
+      "backlog_trace": "SYS-053 / T-053",
+      "backlog_state": "View and selected record context implemented; local screen checks cover decision, inbox and notice views. Broader terminal validation remains open.",
+      "scope_sha256": "c1b7e16aff0c4c4cbbfecaff721997789b9bea792b6652e8251ba3658802f187"
+    },
+    {
+      "id": "V1-28",
+      "release": "V1",
+      "criteria_reviewed": false,
+      "criteria": [],
+      "blocker": "Criterion-level evidence audit required",
+      "backlog_trace": "SYS-054 / T-054",
+      "backlog_state": "Implemented for terminal submissions with checked acknowledgments and conservative unknown outcomes; local lost-response and concurrent-answer tests cover representative cases.",
+      "scope_sha256": "3c5b3107e7f38ab501e4edf835cf57dfa68a84afb26674a2c7aff8e46a45a857"
+    },
+    {
+      "id": "V1-29",
+      "release": "V1",
+      "criteria_reviewed": false,
+      "criteria": [],
+      "blocker": "Criterion-level evidence audit required",
+      "backlog_trace": "SYS-055 / T-055",
+      "backlog_state": "Local queue, detail and history resize checks cover visible-line wrapping and Unicode at 40×12 and wider. The long-option regression checks selected styling across wrapped Unicode rows and selection changes in a 42×14 tmux pane; broader terminal and operator validation remain open.",
+      "scope_sha256": "72b071788f89cad4a54a21239ff66c3001a09fb7f3bcd698e935049e146d85f9"
+    },
+    {
+      "id": "V1-30",
+      "release": "V1",
+      "criteria_reviewed": false,
+      "criteria": [],
+      "blocker": "Criterion-level evidence audit required",
+      "backlog_trace": "SYS-056 / T-056",
+      "backlog_state": "Local checks cover suspended instruction and custom-answer drafts, help and view navigation, interruption, and removed decisions; a real terminal test verifies an exact draft and original target after a concurrent queue page shift. Broader navigation, terminal and operator validation remain open.",
+      "scope_sha256": "91c02f5c70c17ff097137402ce4e84d1d0f789b67956fd024cc5a795158d0b15"
+    },
+    {
+      "id": "V1-31",
+      "release": "V1",
+      "criteria_reviewed": false,
+      "criteria": [],
+      "blocker": "Criterion-level evidence audit required",
+      "backlog_trace": "SYS-057 / T-057",
+      "backlog_state": "Targets and effects shown in the exercised decision, instruction and queue views; concurrent decision rejection is locally tested. Broader operator validation remains open.",
+      "scope_sha256": "c70061797a657075a9c540e76b6911569b55d83daa23558707ddb52d07acddc8"
+    },
+    {
+      "id": "L-02",
+      "release": "V2",
+      "criteria_reviewed": false,
+      "criteria": [],
+      "blocker": "Criterion-level evidence audit required",
+      "backlog_trace": "US-017; SYS-111 / T-120",
+      "backlog_state": "V2; request history",
+      "scope_sha256": "0514f6b00e7f752e9bc0f5b5735c875e691e18c64ad67f7aa3f739b761b19131"
+    },
+    {
+      "id": "L-03",
+      "release": "V2",
+      "criteria_reviewed": false,
+      "criteria": [],
+      "blocker": "Criterion-level evidence audit required",
+      "backlog_trace": "US-018; SYS-112 / T-121",
+      "backlog_state": "[Feasibility assessment](correction-feasibility.md) and decision-answer correction service prototype; terminal creation/history and broader acceptance remain open.",
+      "scope_sha256": "d656513bf06b29d19d86306eb898d09ea8abac84cc85e4761ea510382a72c24f"
+    },
+    {
+      "id": "L-04",
+      "release": "V2",
+      "criteria_reviewed": false,
+      "criteria": [],
+      "blocker": "Criterion-level evidence audit required",
+      "backlog_trace": "US-026; SYS-113 / T-122",
+      "backlog_state": "V2; V1-10",
+      "scope_sha256": "fd0fef441bd7ea4854dfb9e4c0401cd72c4f291dc224988d24c9d1bd68ded080"
+    },
+    {
+      "id": "L-06",
+      "release": "V2",
+      "criteria_reviewed": false,
+      "criteria": [],
+      "blocker": "Criterion-level evidence audit required",
+      "backlog_trace": "US-050; SYS-117 / T-126",
+      "backlog_state": "V2; environment and safety decisions",
+      "scope_sha256": "e0a7489d36f6bcab6785db77f06eeac02300a5aed9a05b4632c84bca4066936e"
+    },
+    {
+      "id": "L-07",
+      "release": "V2",
+      "criteria_reviewed": false,
+      "criteria": [],
+      "blocker": "Criterion-level evidence audit required",
+      "backlog_trace": "US-052; SYS-118 / T-127",
+      "backlog_state": "V2; V1-17, V1-20",
+      "scope_sha256": "f4ef2a879d7405db951dce2a8c694991b4e62dc71f6aa6dc8d41fefc1d297c31"
+    },
+    {
+      "id": "L-08",
+      "release": "V2",
+      "criteria_reviewed": false,
+      "criteria": [],
+      "blocker": "Criterion-level evidence audit required",
+      "backlog_trace": "Retention decision; no SYS/T yet",
+      "backlog_state": "[Design questions](retention-design.md) prepared; V2 policy and acceptance require review; V1-15, V1-17.",
+      "scope_sha256": "6fb62eb0b6045c50f19ec1a50a1b8d8088ff36b9ad09042d4819ba57f47d4fb8"
+    },
+    {
+      "id": "L-11",
+      "release": "V3",
+      "criteria_reviewed": false,
+      "criteria": [],
+      "blocker": "Criterion-level evidence audit required",
+      "backlog_trace": "US-047; SYS-133 / T-142",
+      "backlog_state": "V3; V1-21",
+      "scope_sha256": "9baa2e39ae5423170a2376febc10f3c90bb5132ac46e661218445dd0afaa0824"
+    },
+    {
+      "id": "L-12",
+      "release": "V3",
+      "criteria_reviewed": false,
+      "criteria": [],
+      "blocker": "Criterion-level evidence audit required",
+      "backlog_trace": "US-048; SYS-134 / T-143",
+      "backlog_state": "V3; protocol contract",
+      "scope_sha256": "8197412c289556d5054c4986fa65e5d1d0a47fe588d71b13db549d70f6540f3e"
+    },
+    {
+      "id": "L-13",
+      "release": "V3",
+      "criteria_reviewed": false,
+      "criteria": [],
+      "blocker": "Criterion-level evidence audit required",
+      "backlog_trace": "SYS-034 / T-034; US-054",
+      "backlog_state": "[Threat model and candidate boundary](network-auth-threat-model.md) prepared; future credential and transport design require review.",
+      "scope_sha256": "1b8278e1936702902762fa4d0e93e0de319d85e631aef4b36a339305cb032d4e"
+    },
+    {
+      "id": "L-14",
+      "release": "V3",
+      "criteria_reviewed": false,
+      "criteria": [],
+      "blocker": "Criterion-level evidence audit required",
+      "backlog_trace": "SYS-035 / T-035; US-020, US-021, US-045, US-054",
+      "backlog_state": "V3; L-13; separate security design",
+      "scope_sha256": "8a75afeb3ece3a6e6dd292335cf69feffae51ccd3926f99f30a37a1fa02369dd"
+    },
+    {
+      "id": "L-15",
+      "release": "V3",
+      "criteria_reviewed": false,
+      "criteria": [],
+      "blocker": "Criterion-level evidence audit required",
+      "backlog_trace": "SYS-037 / T-037; US-055",
+      "backlog_state": "V3; L-13, L-14; account and sharing design open",
+      "scope_sha256": "85969fc3b247f2c7eed328fa46aedc207abc757e3409fd71e366d557eebd13ff"
+    },
+    {
+      "id": "L-16",
+      "release": "V2",
+      "criteria_reviewed": false,
+      "criteria": [],
+      "blocker": "Criterion-level evidence audit required",
+      "backlog_trace": "US-057; SYS-119 / T-128",
+      "backlog_state": "V2; V1-09",
+      "scope_sha256": "d64cfcfddf560564b09f43288f618dbefa1697ff2758886bc45d3329c1983c95"
+    },
+    {
+      "id": "L-17",
+      "release": "V2",
+      "criteria_reviewed": false,
+      "criteria": [],
+      "blocker": "Criterion-level evidence audit required",
+      "backlog_trace": "US-070; SYS-120 / T-129",
+      "backlog_state": "V2; V1-24",
+      "scope_sha256": "06d1de99291daa83aac5bb2ea17cff25cb019f6d3e5d2757aeace9aad8e9c8b1"
+    },
+    {
+      "id": "L-18",
+      "release": "V3",
+      "criteria_reviewed": false,
+      "criteria": [],
+      "blocker": "Criterion-level evidence audit required",
+      "backlog_trace": "US-071; SYS-121 / T-130",
+      "backlog_state": "V3; V1-09, V1-30",
+      "scope_sha256": "32d35313bc7d312b49becae920993078028e1f1ef051568da7fcffde5673e8d8"
+    },
+    {
+      "id": "P-01",
+      "release": "V1",
+      "criteria_reviewed": false,
+      "criteria": [],
+      "blocker": "Criterion-level evidence audit required",
+      "backlog_trace": "US-072–073; SYS-058–060, SYS-069; T-058–060, T-069",
+      "backlog_state": "Implemented locally with persistent ordering, same-priority version-checked swaps, bounded pages and identical-action retry. Competing swaps, swap-versus-deferral and intervening insertion locally exercised; broader races and operator validation remain open.",
+      "scope_sha256": "f5018046a775d8d32fc07960e941ac798c13f4fd8ab981a0e88a2336c23989dc"
+    },
+    {
+      "id": "P-02",
+      "release": "V1",
+      "criteria_reviewed": false,
+      "criteria": [],
+      "blocker": "Criterion-level evidence audit required",
+      "backlog_trace": "US-006, US-074; revised SYS-005, SYS-068; T-005, T-068",
+      "backlog_state": "Implemented locally: deferral appends within effective importance and creates a retained requester event atomically; waiter exposes it. Legacy queue operations remain for compatibility. Duplicate deferral and answer-versus-deferral races locally exercised; broader concurrency and remote tests remain open.",
+      "scope_sha256": "84c196a21282d22c702a5292b4f057003b6bdddc13b27f4b1aae607cb1837de4"
+    },
+    {
+      "id": "P-03",
+      "release": "V1",
+      "criteria_reviewed": false,
+      "criteria": [],
+      "blocker": "Criterion-level evidence audit required",
+      "backlog_trace": "US-056, US-075–076; SYS-061–063, revised SYS-045; T-061–063",
+      "backlog_state": "Implemented locally: additive shared-work schema and distinct operations support durable submit, bounded active list/detail, single claims, explicit release/recovery, fenced resolution and idempotent action identities. Restart, group-channel coexistence and explicit terminal submission are exercised; remote and OS-crash validation remain open.",
+      "scope_sha256": "868df215222f3f257d79fb488fdfb9c4448d517d8991c54880773bbf02a7e417"
+    },
+    {
+      "id": "P-04",
+      "release": "V1",
+      "criteria_reviewed": false,
+      "criteria": [],
+      "blocker": "Criterion-level evidence audit required",
+      "backlog_trace": "US-077–078; SYS-048–049, SYS-064–065; T-048–049, T-064–065",
+      "backlog_state": "Reviewed mockup and local implementation; terminal, tmux, focus, fetch-boundary, resize and basic-color checks exercised. Broader scheme, Unicode and operator validation remain; coordinate V1-22, V1-26 and V1-29.",
+      "scope_sha256": "60659ab0ff3fcef830df99624ebf8d91f6640b40b8e2721809ee2acda2b00041"
+    },
+    {
+      "id": "P-05",
+      "release": "V1",
+      "criteria_reviewed": false,
+      "criteria": [],
+      "blocker": "Criterion-level evidence audit required",
+      "backlog_trace": "US-056, US-066, US-069, US-079; SYS-054, SYS-057, SYS-066–067; T-054, T-057, T-066–067",
+      "backlog_state": "Implemented locally with explicit direct send and transient feedback; lost-acknowledgment retry and narrow-pane discard confirmation exercised. Broader operator validation remains; coordinate with P-03 and existing action safety.",
+      "scope_sha256": "bf1b5facb362bc1279e0fa7ce42e0f6d175c858c2f9913b3676dd272b8d17268"
+    },
+    {
+      "id": "P-06",
+      "release": "V1",
+      "criteria_reviewed": false,
+      "criteria": [],
+      "blocker": "Criterion-level evidence audit required",
+      "backlog_trace": "US-030, US-053, US-080–081; SYS-070–071; T-070–071",
+      "backlog_state": "Locally implemented over bounded ZeroMQ subscriptions with coalesced hints and durable-state reconciliation on connection and change. Idle clients, local service restart, deferral wakeup, the 256-subscriber limit and slot reclamation exercised; dedicated connections are enforced; in-memory and local TCP slow-subscriber saturation and durable reconciliation exercised. A disconnected subscriber reconciled missed multi-page decisions, messages, deferral and answer after restart, including duplicate hints. A local page-shift test demonstrates that traversal must restart after a change hint; atomic snapshots, remote partitions, total-memory bounds and broader acceptance remain open.",
+      "scope_sha256": "3952d8f2a2ca446e8101a0d8ca65d9078ee0d3fcac6391fdad76799ce8b3cd12"
+    },
+    {
+      "id": "P-07",
+      "release": "V1",
+      "criteria_reviewed": false,
+      "criteria": [],
+      "blocker": "Criterion-level evidence audit required",
+      "backlog_trace": "US-077–078; SYS-019, SYS-027, SYS-064–065",
+      "backlog_state": "Implemented locally; mouse navigation, bounded history traversal and keyboard behavior exercised. Broader operator and terminal validation remain open.",
+      "scope_sha256": "980837046206550c86bf1af19bf171803677b9002eb9f56db2622c6fec0728ec"
+    },
+    {
+      "id": "P-08",
+      "release": "V1",
+      "criteria_reviewed": false,
+      "criteria": [],
+      "blocker": "Criterion-level evidence audit required",
+      "backlog_trace": "SYS-072–074",
+      "backlog_state": "Implemented locally with schema v2 and documented JSON operations; inheritance, reprioritization, explicit override, association and listing behavior pass `project_priority_inheritance_and_decision_override`. Terminal provides an in-flight project subview from the existing overview, refreshed on change hints and keyboard navigable; `tests/overview_terminal.py` covers display and return navigation. Broader operator validation remains open.",
+      "scope_sha256": "36808cd42a94302a68cc747587aecb5d2d284df60c04064201f51a6bb90289f8"
+    },
+    {
+      "id": "L-19",
+      "release": "V2",
+      "criteria_reviewed": false,
+      "criteria": [],
+      "blocker": "Criterion-level evidence audit required",
+      "backlog_trace": "SYS-122 / T-131",
+      "backlog_state": "Planned",
+      "scope_sha256": "482f0f0aa8d2388d26ecd940103aedec9c307c2b37e8fedd94b4c046f6b341e6"
+    },
+    {
+      "id": "P-09.1",
+      "release": "V1",
+      "criteria_reviewed": false,
+      "criteria": [],
+      "blocker": "Criterion-level evidence audit required",
+      "backlog_trace": "SYS-055",
+      "backlog_state": "Multiline drafts, bracketed paste and decision paragraph/resize rendering locally exercised; primary, reply, recipient, search and lookup editing locally exercised; broader terminal and operator acceptance remain open. SYS-075, SYS-076 / T-083, T-084",
+      "scope_sha256": "3317cbcb48e8f68812a0b1d23268ae022a4f9a6e9dbd89def5d824a4c7559d8d"
+    },
+    {
+      "id": "P-09.2",
+      "release": "V1",
+      "criteria_reviewed": false,
+      "criteria": [],
+      "blocker": "Criterion-level evidence audit required",
+      "backlog_trace": "—",
+      "backlog_state": "Local renderer check prevents supplied `>` text from receiving selection style; original styling fixture and narrow-pane property acceptance remain open. SYS-077, SYS-082 / T-085, T-090",
+      "scope_sha256": "92e220c974e649ee061bef771f9247c6d510a09d6345e6a3afcb4ad0f457275a"
+    },
+    {
+      "id": "P-09.3",
+      "release": "V1",
+      "criteria_reviewed": false,
+      "criteria": [],
+      "blocker": "Criterion-level evidence audit required",
+      "backlog_trace": "SYS-008, SYS-009",
+      "backlog_state": "Fallback selection and recommendation labels exercised in a live terminal; representative guidance review remains open. SYS-078, SYS-080 / T-086, T-088",
+      "scope_sha256": "a1db3db789f78e1b4915b0131755fc1e66021713a7b1b0b07d67765b502e91ab"
+    },
+    {
+      "id": "P-09.4",
+      "release": "V1",
+      "criteria_reviewed": false,
+      "criteria": [],
+      "blocker": "Criterion-level evidence audit required",
+      "backlog_trace": "—",
+      "backlog_state": "Mixed-attention terminal dismissal and both standalone and recommendation rationale exercised locally; representative operator and broader platform acceptance remain open. SYS-079, SYS-083 / T-087, T-091",
+      "scope_sha256": "9af18e0904b4e37991f1142065cd5263f4cdd4008eb2fffc975e8327ec86230d"
+    },
+    {
+      "id": "P-09.5",
+      "release": "V1",
+      "criteria_reviewed": false,
+      "criteria": [],
+      "blocker": "Criterion-level evidence audit required",
+      "backlog_trace": "open latency and workload decision",
+      "backlog_state": "Measure commit-to-notification and commit-to-display delay under the agreed profile. Record the approved bound before evaluating acceptance. SYS-081 / T-089",
+      "scope_sha256": "bc0cfbbefc635d68e749bcb43bb0bd866352a18402689d5b33186e1b028fe870"
+    },
+    {
+      "id": "P-09.6",
+      "release": "V1",
+      "criteria_reviewed": false,
+      "criteria": [],
+      "blocker": "Criterion-level evidence audit required",
+      "backlog_trace": "explicit immutable membership",
+      "backlog_state": "Clean setup, identical retry, conflicting membership and default-composer fan-out exercised locally; operator review remains open. SYS-084 / T-093",
+      "scope_sha256": "388864caf07373813a0d9339d306af7fb4eebd510146fd3051a09832f1cfde9b"
+    },
+    {
+      "id": "P-10.1",
+      "release": "V1",
+      "criteria_reviewed": false,
+      "criteria": [
+        {
+          "description": "A waiting participant receives applicable direct and group arrivals; unrelated traffic does not complete the wait.",
+          "requirements": [
+            "SYS-087"
+          ],
+          "tests": [
+            "T-096"
+          ],
+          "evidence": []
+        },
+        {
+          "description": "An idle connected waiter does not periodically read the inbox.",
+          "requirements": [
+            "SYS-087"
+          ],
+          "tests": [
+            "T-096"
+          ],
+          "evidence": []
+        }
+      ],
+      "blocker": "Record revision-bound direct/group and idle-read evidence; assess broader and remote acceptance",
+      "backlog_trace": "SYS-014, SYS-070",
+      "backlog_state": "Direct and group arrivals, unrelated traffic, and idle read counts exercised locally; remote and broader acceptance remain open. SYS-087 / T-096",
+      "scope_sha256": "cae5def25d32b620572adb2feb3ea50c5a0351fb598f04f0c2bf8569fe4f34b5"
+    },
+    {
+      "id": "P-10.2",
+      "release": "V1",
+      "criteria_reviewed": false,
+      "criteria": [],
+      "blocker": "Criterion-level evidence audit required",
+      "backlog_trace": "initial message cursor contract",
+      "backlog_state": "Ordered replay, forced initial-read/subscription boundary, disconnected waiter, service restart, and version-1 inbox compatibility locally exercised; broader failure and remote acceptance remain open. SYS-088 / T-097",
+      "scope_sha256": "e1a33d0d39d40f2c243d99e943190e26f140e3cd8e34058a59dbfe1f4ea1c0a5"
+    },
+    {
+      "id": "P-10.3",
+      "release": "V1",
+      "criteria_reviewed": false,
+      "criteria": [],
+      "blocker": "Criterion-level evidence audit required",
+      "backlog_trace": "SYS-045, SYS-057",
+      "backlog_state": "Group default, displayed named destination, exact audience and invalid-recipient rejection exercised in local PTY. Broader operator and terminal validation remains open. SYS-086 / T-095",
+      "scope_sha256": "45bbdd65c393c4271d14edd4d4022c29b0376c0515022b4337a97e56fab53c05"
+    },
+    {
+      "id": "P-10.4",
+      "release": "V1",
+      "criteria_reviewed": false,
+      "criteria": [],
+      "blocker": "Criterion-level evidence audit required",
+      "backlog_trace": "—",
+      "backlog_state": "Portable fresh-session recovery example and directed terminal send to a resumed waiter exercised locally; broader agent, operator and cross-machine acceptance remain open. SYS-089 / T-098",
+      "scope_sha256": "10723420815c7e98989b90ab112917c14e6c70be06cd6472507233def9e18964"
+    },
+    {
+      "id": "P-11.1",
+      "release": "V1",
+      "criteria_reviewed": false,
+      "criteria": [],
+      "blocker": "Criterion-level evidence audit required",
+      "backlog_trace": "—",
+      "backlog_state": "Local two-recipient transition, repeat, pending discovery, restart and version-5 upgrade exercised; remote and broader acceptance remain open. SYS-090 / T-099",
+      "scope_sha256": "a44683791e0dee0e65b464c3705047b3425f41a767189af949a03a5e8a58b931"
+    },
+    {
+      "id": "P-11.2",
+      "release": "V1",
+      "criteria_reviewed": false,
+      "criteria": [],
+      "blocker": "Criterion-level evidence audit required",
+      "backlog_trace": "—",
+      "backlog_state": "Local no-reply, group and direct reply, linked history, lost receipt, rollback and restart exercised; remote and broader agent acceptance remain open. SYS-091 / T-100",
+      "scope_sha256": "21a2aed1989864dc2323468e8807de853a3eb06aeeda31ecad58d795273a8228"
+    },
+    {
+      "id": "P-11.3",
+      "release": "V1",
+      "criteria_reviewed": false,
+      "criteria": [],
+      "blocker": "Criterion-level evidence audit required",
+      "backlog_trace": "SYS-027",
+      "backlog_state": "Local PTY exercises both sources, named routing, unavailable route, retry and retained source links; broader operator, remote and OS-crash acceptance remain open. SYS-092 / T-101",
+      "scope_sha256": "bef3b860cd588d2754be78589654d7982bb8d910cb722531a65e5958ec04dd35"
+    },
+    {
+      "id": "P-12.1",
+      "release": "V1",
+      "criteria_reviewed": false,
+      "criteria": [],
+      "blocker": "Criterion-level evidence audit required",
+      "backlog_trace": "policy snapshot proposal, SYS-063",
+      "backlog_state": "Local competing claims, policy change with active claims and legacy compatibility exercised; operator and remote acceptance open. SYS-093 / T-102",
+      "scope_sha256": "92f4f92be1fff39d2ff5a69987bd55319883bd276be56c0adf977e6c425f38ca"
+    },
+    {
+      "id": "P-12.2",
+      "release": "V1",
+      "criteria_reviewed": false,
+      "criteria": [],
+      "blocker": "Criterion-level evidence audit required",
+      "backlog_trace": "—",
+      "backlog_state": "Local claim inspection, service restart, and unreceived submission and claim acknowledgments exercised; broader failure scope open. SYS-094, SYS-095 / T-103, T-104",
+      "scope_sha256": "4444994d6e2119c72a843ad28a64d4721c1099df196db706c372817ffd0b9018"
+    },
+    {
+      "id": "P-12.3",
+      "release": "V1",
+      "criteria_reviewed": false,
+      "criteria": [],
+      "blocker": "Criterion-level evidence audit required",
+      "backlog_trace": "—",
+      "backlog_state": "Targeted recovery, unaffected claim, replacement and stale-generation rejection exercised locally; broader acceptance open. SYS-096 / T-105",
+      "scope_sha256": "2fe3eaa84444eada964f2f5f690d0a7581a38372e09fcb1d648fe45dad291a25"
+    },
+    {
+      "id": "P-12.4",
+      "release": "V1",
+      "criteria_reviewed": false,
+      "criteria": [],
+      "blocker": "Criterion-level evidence audit required",
+      "backlog_trace": "—",
+      "backlog_state": "Partial and final completion, retained results and completion/recovery race exercised locally; operator review and broader acceptance open. SYS-135 / T-144",
+      "scope_sha256": "fb61316d2bd92e5c90692837dc999d7b43a162b06f000d2daa4fd31861407046"
+    },
+    {
+      "id": "P-13.1",
+      "release": "V1",
+      "criteria_reviewed": false,
+      "criteria": [],
+      "blocker": "Criterion-level evidence audit required",
+      "backlog_trace": "status contract recorded",
+      "backlog_state": "Independent reports, timestamps, unknown labels, retry and restart locally exercised in the CLI and terminal; broader agent and operator validation remain open. SYS-097 / T-106",
+      "scope_sha256": "4b732d7b772386f4c06e027e544392074a76b8c80f74c1ec84df38f438fe2c95"
+    },
+    {
+      "id": "P-13.2",
+      "release": "V1",
+      "criteria_reviewed": false,
+      "criteria": [],
+      "blocker": "Criterion-level evidence audit required",
+      "backlog_trace": "SYS-072, SYS-073",
+      "backlog_state": "Project, shared and independent work reporting and terminal presentation locally exercised; representative acceptance remains open. SYS-098 / T-107",
+      "scope_sha256": "19b44edc532b9d7c2daf52fc9c39e1062af494157891bb984d7256f33ada2128"
+    },
+    {
+      "id": "P-13.3",
+      "release": "V1",
+      "criteria_reviewed": false,
+      "criteria": [],
+      "blocker": "Criterion-level evidence audit required",
+      "backlog_trace": "provisional configurable threshold",
+      "backlog_state": "Project, shared and independent work freshness exercised locally in terminal workflows; clock assumptions and operator review remain open. SYS-099 / T-108",
+      "scope_sha256": "253da7f333663990f740f7d4ce1ab870821e7b8353d013144f4c41af2eeebe97"
+    },
+    {
+      "id": "P-14.1",
+      "release": "V1",
+      "criteria_reviewed": false,
+      "criteria": [],
+      "blocker": "Criterion-level evidence audit required",
+      "backlog_trace": "SYS-064",
+      "backlog_state": "Receipt time, retry, legacy migration, live advancing terminal ages and unchanged decision ordering exercised locally; broader acceptance remains. SYS-100 / T-109",
+      "scope_sha256": "f9fa6e96fb6ff399ea29aaab952491837cff2d780d535bc8626d8bbd89174a2f"
+    },
+    {
+      "id": "P-14.2",
+      "release": "V1",
+      "criteria_reviewed": false,
+      "criteria": [],
+      "blocker": "Criterion-level evidence audit required",
+      "backlog_trace": "SYS-050, SYS-070",
+      "backlog_state": "Service count, restart, live Inbox and Notices updates, disconnection and read failure exercised locally; broader acceptance remains. SYS-101 / T-110",
+      "scope_sha256": "c8f3c65c20941c5a53ce703c00fcaeb3fddea7349c0ccd6c796a4a9e52d792ce"
+    },
+    {
+      "id": "P-14.3",
+      "release": "V1",
+      "criteria_reviewed": false,
+      "criteria": [],
+      "blocker": "Criterion-level evidence audit required",
+      "backlog_trace": "SYS-056, SYS-067",
+      "backlog_state": "Common shortcuts and draft focus exercised in local PTY workflow. SYS-102 / T-111",
+      "scope_sha256": "35ce8b2ed6bbc41072b705318ab5e9360449d4480cc3a6070affa740d405d0e6"
+    },
+    {
+      "id": "P-14.4",
+      "release": "V1",
+      "criteria_reviewed": false,
+      "criteria": [],
+      "blocker": "Criterion-level evidence audit required",
+      "backlog_trace": "SYS-017",
+      "backlog_state": "Optional priority, missing value, retry, restart and independent dismissal exercised locally including PTY. SYS-103 / T-112",
+      "scope_sha256": "281d85f1b594b5b61a8dc1fb5a59642c3a05583957e0ce8359440849393e2745"
+    },
+    {
+      "id": "P-14.5",
+      "release": "V1",
+      "criteria_reviewed": false,
+      "criteria": [],
+      "blocker": "Criterion-level evidence audit required",
+      "backlog_trace": "SYS-004, SYS-057",
+      "backlog_state": "Local protocol, retry, non-execution and terminal inspection checks passed. SYS-107 / T-116",
+      "scope_sha256": "0260b05e50d2aa8927b8bf9f7b6dd54b54d3946f17c376f08fe5a83a28229349"
+    },
+    {
+      "id": "P-15.1",
+      "release": "V1",
+      "criteria_reviewed": false,
+      "criteria": [],
+      "blocker": "Criterion-level evidence audit required",
+      "backlog_trace": "storage-path decision, SYS-047",
+      "backlog_state": "Per-user resolution, legacy guard, automatic startup and offline backup including WAL and destination conflict exercised locally; broader upgrade verification remains open. SYS-104, SYS-105 / T-113, T-114",
+      "scope_sha256": "104de326dec182ef2d7cbdc12dd1f8574ea430272b9c853cbb38ed7a79fab170"
+    },
+    {
+      "id": "P-15.2",
+      "release": "V1",
+      "criteria_reviewed": false,
+      "criteria": [],
+      "blocker": "Criterion-level evidence audit required",
+      "backlog_trace": "SYS-024",
+      "backlog_state": "Bundled skill/reference and installed-example workflow exercised from an isolated binary; broader platform packaging remains open. SYS-106 / T-115",
+      "scope_sha256": "94e63de3bc28cc92bfc55c4873217f0d030961208ed7b1b989a59a34faf471ee"
+    },
+    {
+      "id": "L-01.1",
+      "release": "V2",
+      "criteria_reviewed": false,
+      "criteria": [],
+      "blocker": "Criterion-level evidence audit required",
+      "backlog_trace": "SYS-038",
+      "backlog_state": "Verify objective weighting is visible and explicit priority overrides win. SYS-108 / T-117",
+      "scope_sha256": "556d4a3b8bdb797aad5ce7c05fea3319a98d8e9e3d2444be3495e6b07bbaaed5"
+    },
+    {
+      "id": "L-01.2",
+      "release": "V2",
+      "criteria_reviewed": false,
+      "criteria": [],
+      "blocker": "Criterion-level evidence audit required",
+      "backlog_trace": "—",
+      "backlog_state": "[Policy and terminal view](resurfacing-design.md) prototyped; local timing and reconnect checks exercised. Broader clock, remote and representative operator acceptance remain open. SYS-109 / T-118",
+      "scope_sha256": "e5c59b975cd671387794c59ccc2a108cf2cb5fe2557ebc856d4d1c8e4e553377"
+    },
+    {
+      "id": "L-01.3",
+      "release": "V2",
+      "criteria_reviewed": false,
+      "criteria": [],
+      "blocker": "Criterion-level evidence audit required",
+      "backlog_trace": "—",
+      "backlog_state": "Exact-content grouping, requester-state inspection, independent answers, paging and reconnect locally exercised in the terminal; grouped resurfacing and individual acknowledgment locally exercised. Representative operator, remote and broader acceptance remain open. SYS-110 / T-119",
+      "scope_sha256": "1e2310bc6a27aa8262db0238166799b77bba508c6f3fce3207b87c1f7fb5e540"
+    },
+    {
+      "id": "L-05.1",
+      "release": "V2",
+      "criteria_reviewed": false,
+      "criteria": [],
+      "blocker": "Criterion-level evidence audit required",
+      "backlog_trace": "SYS-020",
+      "backlog_state": "Verify persistence and conflict reporting. SYS-114 / T-123",
+      "scope_sha256": "6aa1e0a0996bfaa36aa1119d36cb3f12e4919860054886a238468d1435e38e1a"
+    },
+    {
+      "id": "L-05.2",
+      "release": "V2",
+      "criteria_reviewed": false,
+      "criteria": [],
+      "blocker": "Criterion-level evidence audit required",
+      "backlog_trace": "SYS-002",
+      "backlog_state": "Verify supported filters leave stored order and priority intact. SYS-115 / T-124",
+      "scope_sha256": "808632da57ae50266d06876d4ffbad422c28363b6ee06298783eaf99db1d7b81"
+    },
+    {
+      "id": "L-05.3",
+      "release": "V2",
+      "criteria_reviewed": false,
+      "criteria": [],
+      "blocker": "Criterion-level evidence audit required",
+      "backlog_trace": "SYS-050, SYS-056",
+      "backlog_state": "Verify the operator returns to the previous place. SYS-116 / T-125",
+      "scope_sha256": "348b3991431e27446ba61ab495ae3ff38567803b26ba60cfa1163f222c87299c"
+    },
+    {
+      "id": "L-09.1",
+      "release": "V3",
+      "criteria_reviewed": false,
+      "criteria": [],
+      "blocker": "Criterion-level evidence audit required",
+      "backlog_trace": "—",
+      "backlog_state": "Verify the operator can identify sources and interpret the evidence. SYS-129 / T-138",
+      "scope_sha256": "5aa7858568bc9cf31116be77fbcd67d70e8aaf83a132dd4fe04cdea976fcff53"
+    },
+    {
+      "id": "L-09.2",
+      "release": "V3",
+      "criteria_reviewed": false,
+      "criteria": [],
+      "blocker": "Criterion-level evidence audit required",
+      "backlog_trace": "—",
+      "backlog_state": "Distinguish missing responses from known delivery failures. SYS-132 / T-141",
+      "scope_sha256": "8edd279b22d760583e0025c47d8aaaac1374127fbc2f336c44e3290e82821579"
+    },
+    {
+      "id": "L-10.1",
+      "release": "V3",
+      "criteria_reviewed": false,
+      "criteria": [],
+      "blocker": "Criterion-level evidence audit required",
+      "backlog_trace": "—",
+      "backlog_state": "Discover matching agents and groups across runtimes. SYS-130 / T-139",
+      "scope_sha256": "28ed59cf7c608363422ca7ab80a96f19470622559a2be7761b1d0571db6a20e0"
+    },
+    {
+      "id": "L-10.2",
+      "release": "V3",
+      "criteria_reviewed": false,
+      "criteria": [],
+      "blocker": "Criterion-level evidence audit required",
+      "backlog_trace": "—",
+      "backlog_state": "Verify an agent can delegate and retrieve its correlated response without an orchestrator agent. SYS-131 / T-140",
+      "scope_sha256": "c5657bbf38123c0910e2062a96b6177d2b6a320aa9f7bbbb7deebd13bce63086"
+    },
+    {
+      "id": "L-20.1",
+      "release": "V2",
+      "criteria_reviewed": false,
+      "criteria": [],
+      "blocker": "Criterion-level evidence audit required",
+      "backlog_trace": "—",
+      "backlog_state": "Service and message-history recipient states, paging, refresh and recovery locally exercised; representative operator and remote acceptance remain open. SYS-123 / T-132",
+      "scope_sha256": "fdae71aa9aa19d34cfb695d0a79b7e2aaa2e921beb6b51b072c38c16181f1b2b"
+    },
+    {
+      "id": "L-20.2",
+      "release": "V2",
+      "criteria_reviewed": false,
+      "criteria": [],
+      "blocker": "Criterion-level evidence audit required",
+      "backlog_trace": "SYS-040",
+      "backlog_state": "Message acknowledgment and terminal feedback report the locally verified snapshot count and unknown presence; known presence evidence remains open. SYS-126, SYS-127 / T-135, T-136",
+      "scope_sha256": "752443371fd9b01743563888bd1dba53834113ed8904da82e02e9822bf0a1825"
+    },
+    {
+      "id": "L-20.3",
+      "release": "V2",
+      "criteria_reviewed": false,
+      "criteria": [],
+      "blocker": "Criterion-level evidence audit required",
+      "backlog_trace": "SYS-017",
+      "backlog_state": "Recover dismissal after sender disconnection and service restart. SYS-128 / T-137",
+      "scope_sha256": "49589ac2e82e62a06fa69ef0d3599a48318fd4949556465126933b96a63c624b"
+    },
+    {
+      "id": "L-21.1",
+      "release": "V2",
+      "criteria_reviewed": false,
+      "criteria": [],
+      "blocker": "Criterion-level evidence audit required",
+      "backlog_trace": "—",
+      "backlog_state": "Verify normal follow-ups and already answered decisions retain their existing state. SYS-124 / T-133",
+      "scope_sha256": "5fd6fea3c6b801c233da35466820406624630acbf741f0b59543bfde345ac1b5"
+    },
+    {
+      "id": "L-21.2",
+      "release": "V2",
+      "criteria_reviewed": false,
+      "criteria": [],
+      "blocker": "Criterion-level evidence audit required",
+      "backlog_trace": "open approval policy",
+      "backlog_state": "Verify scope, revocation and the report-back contract with the caller. SYS-125 / T-134",
+      "scope_sha256": "07572d25f07a872a86ff44ae5069c0003cae924aa28071b199d8d2e6fc28d8f4"
+    },
+    {
+      "id": "P-16.1",
+      "release": "V1",
+      "criteria_reviewed": false,
+      "criteria": [],
+      "blocker": "Criterion-level evidence audit required",
+      "backlog_trace": "SYS-136 / T-145",
+      "backlog_state": "Planned / not run",
+      "scope_sha256": "61bba4587befcb0091e8dccec4ae7e3d881a22adeba47f03c3098d4c0b2e1c76"
+    },
+    {
+      "id": "P-16.2",
+      "release": "V1",
+      "criteria_reviewed": false,
+      "criteria": [],
+      "blocker": "Criterion-level evidence audit required",
+      "backlog_trace": "SYS-137 / T-146",
+      "backlog_state": "Planned / not run",
+      "scope_sha256": "af0a6ce90aeec3fb7f1b33c60f7fd0a6b77be5a90ef880a5baae80d042ccb1e0"
+    },
+    {
+      "id": "P-16.3",
+      "release": "V1",
+      "criteria_reviewed": false,
+      "criteria": [],
+      "blocker": "Criterion-level evidence audit required",
+      "backlog_trace": "SYS-138 / T-147",
+      "backlog_state": "Planned / not run",
+      "scope_sha256": "7c7d08d1868b05479e6b5327ebae5110cce6d58d8735e851de233cfb62b51ed8"
+    },
+    {
+      "id": "P-16.4",
+      "release": "V1",
+      "criteria_reviewed": false,
+      "criteria": [],
+      "blocker": "Criterion-level evidence audit required",
+      "backlog_trace": "SYS-139 / T-148",
+      "backlog_state": "Planned / not run",
+      "scope_sha256": "1b14adcc91caa6c056fdba3250e996bcc9fe88f42423a8a98cf176038ec325f7"
+    },
+    {
+      "id": "P-16.5",
+      "release": "V1",
+      "criteria_reviewed": false,
+      "criteria": [],
+      "blocker": "Criterion-level evidence audit required",
+      "backlog_trace": "SYS-140 / T-149",
+      "backlog_state": "Planned / not run",
+      "scope_sha256": "b82ead9143a6771e84edba1616007904d08766b52fb858eff234ad70229f79c6"
+    },
+    {
+      "id": "P-16.6",
+      "release": "V1",
+      "criteria_reviewed": false,
+      "criteria": [],
+      "blocker": "Criterion-level evidence audit required",
+      "backlog_trace": "SYS-141 / T-150",
+      "backlog_state": "Planned / not run",
+      "scope_sha256": "9423929f66711d4e529664e5f01a3c8a866d4aeca7840d5f38f34c61b18c8850"
+    },
+    {
+      "id": "P-16.7",
+      "release": "V1",
+      "criteria_reviewed": false,
+      "criteria": [],
+      "blocker": "Criterion-level evidence audit required",
+      "backlog_trace": "SYS-142 / T-151",
+      "backlog_state": "Planned / not run",
+      "scope_sha256": "71b64c48ffcd9276690497db3877ed5a7a0f1ddf19b6ceb74dc217a89fe18ff4"
+    },
+    {
+      "id": "P-16.8",
+      "release": "V1",
+      "criteria_reviewed": false,
+      "criteria": [],
+      "blocker": "Criterion-level evidence audit required",
+      "backlog_trace": "SYS-143 / T-152",
+      "backlog_state": "Planned / not run",
+      "scope_sha256": "7653facedf7a225cab4e3c8c125597a27d480cb85a2b3983dbf96baecfe9b82d"
+    }
+  ]
+}
