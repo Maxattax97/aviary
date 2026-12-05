@@ -685,7 +685,28 @@
           "tests": [
             "T-096"
           ],
-          "evidence": []
+          "evidence": [
+            {
+              "result": "PASS",
+              "revision": "c5bd470b054a4c85c3f8617e696f768daa3e1daa",
+              "procedure": "python3 tests/wait_inbox.py",
+              "environment": "Linux 7.3.4 Nobara x86_64; Python 3.14.8; local loopback",
+              "affected_paths": [
+                "src",
+                "vendor/zeromq",
+                "tests/wait_inbox.py",
+                "tests/wait_inbox_boundary.py",
+                "tests/support.py",
+                "tests/terminal_reconnect.py",
+                "tests/zeromq_interop.py",
+                "Cargo.toml",
+                "Cargo.lock",
+                "docs/requirements.md",
+                "docs/tickets.md"
+              ],
+              "record": "docs/evidence/p10-wait-c5bd470.md"
+            }
+          ]
         },
         {
           "description": "An idle connected waiter does not periodically read the inbox.",
@@ -695,10 +716,31 @@
           "tests": [
             "T-096"
           ],
-          "evidence": []
+          "evidence": [
+            {
+              "result": "PASS",
+              "revision": "c5bd470b054a4c85c3f8617e696f768daa3e1daa",
+              "procedure": "python3 tests/wait_inbox_boundary.py",
+              "environment": "Linux 7.3.4 Nobara x86_64; Python 3.14.8; local loopback",
+              "affected_paths": [
+                "src",
+                "vendor/zeromq",
+                "tests/wait_inbox.py",
+                "tests/wait_inbox_boundary.py",
+                "tests/support.py",
+                "tests/terminal_reconnect.py",
+                "tests/zeromq_interop.py",
+                "Cargo.toml",
+                "Cargo.lock",
+                "docs/requirements.md",
+                "docs/tickets.md"
+              ],
+              "record": "docs/evidence/p10-wait-c5bd470.md"
+            }
+          ]
         }
       ],
-      "blocker": "Record revision-bound direct/group and idle-read evidence; assess broader and remote acceptance",
+      "blocker": "Assess complete P-10.1 criteria, remote behavior and broader acceptance; local revision-bound evidence recorded",
       "backlog_trace": "SYS-014, SYS-070",
       "backlog_state": "Direct and group arrivals, unrelated traffic, and idle read counts exercised locally; remote and broader acceptance remain open. SYS-087 / T-096",
       "scope_sha256": "cae5def25d32b620572adb2feb3ea50c5a0351fb598f04f0c2bf8569fe4f34b5"
