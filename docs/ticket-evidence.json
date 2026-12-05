@@ -853,8 +853,40 @@
       "id": "P-10.3",
       "release": "V1",
       "criteria_reviewed": false,
-      "criteria": [],
-      "blocker": "Criterion-level evidence audit required",
+      "criteria": [
+        {
+          "description": "Fresh drafts default to the group; an explicit named target routes only to that participant, and invalid targets do not fall back.",
+          "requirements": [
+            "SYS-086"
+          ],
+          "tests": [
+            "T-095"
+          ],
+          "evidence": [
+            {
+              "result": "PASS",
+              "revision": "5aebff10ededb83e1fd81fb460214fc54a87096f",
+              "procedure": "python3 tests/named_recipient_terminal.py",
+              "environment": "Linux 7.3.4 Nobara x86_64; Python 3.14.8; local loopback and PTY",
+              "affected_paths": [
+                "src",
+                "vendor/zeromq",
+                "skills/aviary/SKILL.md",
+                "tests/named_recipient_terminal.py",
+                "tests/skill_restart.py",
+                "tests/support.py",
+                "tests/terminal_reconnect.py",
+                "Cargo.toml",
+                "Cargo.lock",
+                "docs/requirements.md",
+                "docs/tickets.md"
+              ],
+              "record": "docs/evidence/p10-compose-recovery-5aebff1.md"
+            }
+          ]
+        }
+      ],
+      "blocker": "Assess complete criteria and representative, remote and broader acceptance; local revision-bound evidence recorded",
       "backlog_trace": "SYS-045, SYS-057",
       "backlog_state": "Group default, displayed named destination, exact audience and invalid-recipient rejection exercised in local PTY. Broader operator and terminal validation remains open. SYS-086 / T-095",
       "scope_sha256": "45bbdd65c393c4271d14edd4d4022c29b0376c0515022b4337a97e56fab53c05"
@@ -863,8 +895,40 @@
       "id": "P-10.4",
       "release": "V1",
       "criteria_reviewed": false,
-      "criteria": [],
-      "blocker": "Criterion-level evidence audit required",
+      "criteria": [
+        {
+          "description": "A fresh client can follow the portable recovery example to retrieve retained inbox, event, answer and reply records.",
+          "requirements": [
+            "SYS-089"
+          ],
+          "tests": [
+            "T-098"
+          ],
+          "evidence": [
+            {
+              "result": "PASS",
+              "revision": "5aebff10ededb83e1fd81fb460214fc54a87096f",
+              "procedure": "python3 tests/skill_restart.py",
+              "environment": "Linux 7.3.4 Nobara x86_64; Python 3.14.8; local loopback and PTY",
+              "affected_paths": [
+                "src",
+                "vendor/zeromq",
+                "skills/aviary/SKILL.md",
+                "tests/named_recipient_terminal.py",
+                "tests/skill_restart.py",
+                "tests/support.py",
+                "tests/terminal_reconnect.py",
+                "Cargo.toml",
+                "Cargo.lock",
+                "docs/requirements.md",
+                "docs/tickets.md"
+              ],
+              "record": "docs/evidence/p10-compose-recovery-5aebff1.md"
+            }
+          ]
+        }
+      ],
+      "blocker": "Assess complete criteria and representative, remote and broader acceptance; local revision-bound evidence recorded",
       "backlog_trace": "—",
       "backlog_state": "Portable fresh-session recovery example and directed terminal send to a resumed waiter exercised locally; broader agent, operator and cross-machine acceptance remain open. SYS-089 / T-098",
       "scope_sha256": "10723420815c7e98989b90ab112917c14e6c70be06cd6472507233def9e18964"
