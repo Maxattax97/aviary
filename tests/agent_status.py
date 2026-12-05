@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Verify durable independent status reports and the operator view."""
 import sqlite3
+import time
 from pathlib import Path
 
 from support import Service, Terminal, remove_post_v9_schema
@@ -23,9 +24,11 @@ def main():
             terminal.expect("beta: blocked")
             terminal.expect("quiet: unknown")
             terminal.expect(f"reported at Unix {original['reported_at']}")
+            time.sleep(1.1)  # Reports use whole seconds; make the displayed update distinguishable.
             second = service.call({"op": "report_agent_status", "identity": "status-alpha-2", "agent": "alpha", "status": "testing"})
             terminal.expect("alpha: testing")
-            assert second["id"] > original["id"] and second["reported_at"] >= original["reported_at"]
+            assert second["id"] > original["id"] and second["reported_at"] > original["reported_at"]
+            terminal.expect(f"reported at Unix {second['reported_at']}")
             assert service.call(first) == original
             conflict = service.run({"op": "report_agent_status", "identity": "status-alpha-1", "agent": "alpha", "status": "other"})
             assert conflict.returncode != 0 and "identity conflict" in conflict.stderr
