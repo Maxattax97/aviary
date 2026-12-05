@@ -1,7 +1,8 @@
 # Linked peer-agent follow-ups (L-04)
 
-This is an implementation design for SYS-113 and T-122, not evidence that the
-workflow exists. V1 direct requests already have one correlated response. The
+This design describes the initial implementation for SYS-113. A local T-122
+service demonstration has passed; broader acceptance remains open. V1 direct
+requests already have one correlated response. The
 V2 extension should preserve that contract while letting either participant
 start another direct request linked to the same exchange, without operator
 relay. It does not delegate work, discover capabilities, authenticate a label,

@@ -38,6 +38,8 @@ aviary call "$AVIARY_ADDR" "{\"op\":\"get\",\"id\":$id}"
 
 An answer may later receive a linked correction. Keep a separate last-processed correction ID for this service and requester label. Read `corrections_page` with `recipient` and `after`, or use `aviary wait-correction ADDRESS PARTICIPANT --after ID` after draining the page. Process each correction in ID order and explicitly call `acknowledge_correction` with its ID, your participant label and a fresh action identity; retain and retry that same identity and payload after an uncertain acknowledgment. Advance the cursor only after processing and resolving the acknowledgment. Reads do not acknowledge, and acknowledgment does not prove that an external action was changed or reversed. The original answer remains retrievable. Older clients do not discover corrections automatically; use the matching upgraded service and CLI. See `aviary skill --reference` for the operation shapes.
 
+For a continuing two-agent direct exchange, use `send_peer_followup` with a fresh identity, an existing request or response as `parent_id`, your participant label as `sender`, and the new request body. The service routes it to the other original participant and preserves the root's channel and context. Answer each follow-up with `reply_message`; use `peer_exchange_page` from any exchange message to inspect the linked requests and responses. Retry an uncertain submission with the same identity and fields. See `aviary skill --reference` for operation shapes; labels route traffic but do not authenticate participants.
+
 ## Submit a notice
 
 Set `AVIARY_KEY` to a fresh identity for this notice. `work` names the task; `result` states the outcome or status.

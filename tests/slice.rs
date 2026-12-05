@@ -2826,3 +2826,182 @@ fn shared_work_claim_recovery_and_group_coexistence() -> TestResult<()> {
     std::fs::remove_dir_all(directory)?;
     Ok(())
 }
+
+#[test]
+fn peer_followup_exchange_is_correlated_and_recoverable() -> TestResult<()> {
+    let listener = TcpListener::bind("127.0.0.1:0")?;
+    let address = listener.local_addr()?.to_string();
+    drop(listener);
+    let directory =
+        std::env::temp_dir().join(format!("aviary-peer-protocol-{}", std::process::id()));
+    std::fs::create_dir_all(&directory)?;
+    let path = directory.join("state.sqlite");
+    let database = path.to_str().ok_or("database path is not UTF-8")?;
+    let server = start_server(database, &address)?;
+    call(
+        &address,
+        json!({"op":"create_channel","channel":{"name":"team","members":["a","b"]}}),
+    )?;
+    let root = call(&address, json!({"op":"send_message","message":{"identity":"peer-root","channel":"team","sender":"a","target":{"kind":"participant","name":"b"},"body":"Question","expects_reply":true}}))?["id"].as_i64().ok_or("root")?;
+    let answer = call(&address, json!({"op":"reply_message","reply":{"identity":"peer-answer","request_id":root,"sender":"b","body":"Answer"}}))?["id"].as_i64().ok_or("answer")?;
+    let context = zmq::Context::new();
+    let subscriber = dealer(&context, &address)?;
+    let subscribe =
+        json!({"version":2,"correlation":"peer-subscribe","operation":{"op":"subscribe_changes"}});
+    subscriber.send(subscribe.to_string().as_bytes(), 0)?;
+    assert_eq!(receive_reply(&subscriber)?["result"]["watching"], true);
+    let operation = json!({"op":"send_peer_followup","identity":"peer-next","parent_id":answer,"sender":"b","body":"Clarify"});
+    let accepted = call(&address, operation.clone())?;
+    let follow = accepted["id"].as_i64().ok_or("follow-up")?;
+    let hint = receive_reply(&subscriber)?;
+    assert_eq!(hint["correlation"], "event");
+    assert_eq!(hint["result"]["changed"], true);
+    assert_eq!(
+        call(
+            &address,
+            json!({"op":"inbox_next","participant":"a","after":answer})
+        )?["message"]["id"],
+        follow
+    );
+    assert!(call(
+        &address,
+        json!({"op":"inbox_next","participant":"b","after":answer})
+    )?["message"]
+        .is_null());
+    drop(subscriber);
+    assert_eq!(accepted["root_id"], root);
+    assert_eq!(accepted["parent_id"], answer);
+    assert_eq!(call(&address, operation.clone())?, accepted);
+    let cli = Command::new(env!("CARGO_BIN_EXE_aviary"))
+        .args(["call", &address, &operation.to_string()])
+        .output()?;
+    assert!(cli.status.success());
+    assert_eq!(serde_json::from_slice::<Value>(&cli.stdout)?, accepted);
+    let reply = call(&address, json!({"op":"reply_message","reply":{"identity":"peer-answer-2","request_id":follow,"sender":"a","body":"Details"}}))?["id"].as_i64().ok_or("reply")?;
+    let page = call(&address, json!({"op":"peer_exchange_page","id":reply}))?;
+    assert_eq!(page["root_id"], root);
+    assert_eq!(page["messages"].as_array().ok_or("messages")?.len(), 4);
+    assert_eq!(page["messages"][2]["parent_id"], answer);
+    assert_eq!(page["messages"][3]["parent_id"], follow);
+    assert_eq!(
+        call(&address, json!({"op":"get_message_response","id":follow}))?["response"]["message"]
+            ["body"],
+        "Details"
+    );
+    drop(server);
+    let server = start_server(database, &address)?;
+    assert_eq!(call(&address, operation)?, accepted);
+    assert_eq!(
+        call(
+            &address,
+            json!({"op":"inbox_next","participant":"a","after":answer})
+        )?["message"]["id"],
+        follow
+    );
+    assert_eq!(
+        call(&address, json!({"op":"peer_exchange_page","id":root}))?,
+        page
+    );
+    let lost = json!({"op":"send_peer_followup","identity":"peer-lost","parent_id":reply,"sender":"a","body":"Next"});
+    let context = zmq::Context::new();
+    let socket = dealer(&context, &address)?;
+    send_request(&socket, "unread", lost.clone())?;
+    let mut lost_id = None;
+    for _ in 0..100 {
+        let page = call(&address, json!({"op":"peer_exchange_page","id":root}))?;
+        lost_id = page["messages"]
+            .as_array()
+            .and_then(|items| {
+                items
+                    .iter()
+                    .find(|item| item["message"]["identity"] == "peer-lost")
+            })
+            .and_then(|item| item["id"].as_i64());
+        if lost_id.is_some() {
+            break;
+        }
+        thread::sleep(Duration::from_millis(20));
+    }
+    let lost_id = lost_id.ok_or("follow-up did not commit")?;
+    drop(socket);
+    drop(server);
+    let server = start_server(database, &address)?;
+    assert_eq!(call(&address, lost)?["id"], lost_id);
+    let barrier = Arc::new(Barrier::new(2));
+    let tasks = ["first", "second"].into_iter().map(|body| {
+        let address = address.clone();
+        let barrier = barrier.clone();
+        thread::spawn(move || {
+            barrier.wait();
+            call(&address, json!({"op":"send_peer_followup","identity":"peer-race","parent_id":root,"sender":"a","body":body}))
+        })
+    }).collect();
+    let outcomes = collect_results(tasks)?;
+    assert_eq!(
+        outcomes.iter().filter(|value| value["id"].is_i64()).count(),
+        1
+    );
+    assert_eq!(
+        outcomes
+            .iter()
+            .filter(|value| value["error"] == "identity conflict")
+            .count(),
+        1
+    );
+    let page = call(&address, json!({"op":"peer_exchange_page","id":root}))?;
+    assert_eq!(
+        page["messages"]
+            .as_array()
+            .ok_or("messages")?
+            .iter()
+            .filter(|item| item["message"]["identity"] == "peer-race")
+            .count(),
+        1
+    );
+    drop(server);
+    std::fs::remove_dir_all(directory)?;
+    Ok(())
+}
+
+#[test]
+fn peer_exchange_pages_preserve_near_limit_inherited_context() -> TestResult<()> {
+    let listener = TcpListener::bind("127.0.0.1:0")?;
+    let address = listener.local_addr()?.to_string();
+    drop(listener);
+    let directory = std::env::temp_dir().join(format!("aviary-peer-large-{}", std::process::id()));
+    std::fs::create_dir_all(&directory)?;
+    let path = directory.join("state.sqlite");
+    let database = path.to_str().ok_or("database path is not UTF-8")?;
+    let server = start_server(database, &address)?;
+    call(
+        &address,
+        json!({"op":"create_channel","channel":{"name":"team","members":["a","b"]}}),
+    )?;
+    let context = "c".repeat(1_048_000);
+    let body = "b".repeat(1_048_000);
+    let request = json!({"op":"send_message","message":{"identity":"peer-large-root","channel":"team","sender":"a","target":{"kind":"participant","name":"b"},"body":"Question","expects_reply":true,"context":context}});
+    assert!(
+        serde_json::to_vec(&json!({"version":1,"correlation":"test","operation":request}))?.len()
+            < 1_048_576
+    );
+    let root = call(&address, request)?["id"].as_i64().ok_or("root")?;
+    let follow = json!({"op":"send_peer_followup","identity":"peer-large-next","parent_id":root,"sender":"b","body":body});
+    assert!(
+        serde_json::to_vec(&json!({"version":1,"correlation":"test","operation":follow}))?.len()
+            < 1_048_576
+    );
+    let id = call(&address, follow)?["id"].as_i64().ok_or("follow-up")?;
+    let first = call_version(&address, json!({"op":"peer_exchange_page","id":root}), 2)?;
+    assert_eq!(first["messages"][0]["id"], root);
+    assert_eq!(first["next_offset"], 1);
+    let read = json!({"op":"peer_exchange_page","id":root,"offset":1});
+    assert_eq!(call(&address, read.clone())?["error"], "response too large");
+    let page = call_version(&address, read, 2)?;
+    assert_eq!(page["messages"][0]["id"], id);
+    assert_eq!(page["messages"][0]["message"]["context"], context);
+    assert_eq!(page["messages"][0]["message"]["body"], body);
+    assert!(page["next_offset"].is_null());
+    drop(server);
+    std::fs::remove_dir_all(directory)?;
+    Ok(())
+}

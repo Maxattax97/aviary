@@ -1,5 +1,6 @@
 mod corrections;
 mod multi;
+mod peer_exchange;
 mod queue;
 
 use std::time::Duration;
@@ -107,7 +108,7 @@ impl Storage {
     }
 
     async fn migrate(pool: &SqlitePool) -> Result<()> {
-        const CURRENT_SCHEMA_VERSION: i64 = 14;
+        const CURRENT_SCHEMA_VERSION: i64 = 15;
         let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
         let version: i64 = sqlx::query_scalar("PRAGMA user_version")
             .fetch_one(&mut *tx)
@@ -280,6 +281,15 @@ impl Storage {
                 .execute(&mut *tx)
                 .await?;
         }
+        if version < 15 {
+            sqlx::query("CREATE TABLE peer_followups (message_id INTEGER PRIMARY KEY REFERENCES messages(id), root_id INTEGER NOT NULL REFERENCES messages(id), parent_id INTEGER NOT NULL REFERENCES messages(id))").execute(&mut *tx).await?;
+            sqlx::query("CREATE INDEX peer_followups_root ON peer_followups(root_id,message_id)")
+                .execute(&mut *tx)
+                .await?;
+            sqlx::query("PRAGMA user_version = 15")
+                .execute(&mut *tx)
+                .await?;
+        }
         tx.commit().await?;
         Ok(())
     }
@@ -323,6 +333,16 @@ impl Storage {
                     .await
             }
             Operation::GetFollowup { id } => self.get_followup(id).await,
+            Operation::SendPeerFollowup {
+                identity,
+                parent_id,
+                sender,
+                body,
+            } => {
+                self.send_peer_followup(identity, parent_id, sender, body)
+                    .await
+            }
+            Operation::PeerExchangePage { id, offset } => self.peer_exchange_page(id, offset).await,
             Operation::CreateProject {
                 id,
                 description,
@@ -2727,6 +2747,9 @@ mod tests {
         sqlx::query("DROP TABLE resurfacing_policy")
             .execute(&storage.pool)
             .await?;
+        sqlx::query("DROP TABLE peer_followups")
+            .execute(&storage.pool)
+            .await?;
         sqlx::query("PRAGMA user_version = 10")
             .execute(&storage.pool)
             .await?;
@@ -2776,6 +2799,9 @@ mod tests {
             .execute(&storage.pool)
             .await?;
         sqlx::query("DROP TABLE resurfacing_policy")
+            .execute(&storage.pool)
+            .await?;
+        sqlx::query("DROP TABLE peer_followups")
             .execute(&storage.pool)
             .await?;
         sqlx::query("PRAGMA user_version = 11")
@@ -3158,6 +3184,9 @@ mod tests {
         sqlx::query("DROP TABLE decision_corrections")
             .execute(&storage.pool)
             .await?;
+        sqlx::query("DROP TABLE peer_followups")
+            .execute(&storage.pool)
+            .await?;
         sqlx::query("PRAGMA user_version = 13")
             .execute(&storage.pool)
             .await?;
@@ -3278,6 +3307,9 @@ mod tests {
         sqlx::query("DROP TABLE resurfacing_policy")
             .execute(&storage.pool)
             .await?;
+        sqlx::query("DROP TABLE peer_followups")
+            .execute(&storage.pool)
+            .await?;
         sqlx::query("PRAGMA user_version = 9")
             .execute(&storage.pool)
             .await?;
@@ -3318,6 +3350,9 @@ mod tests {
             .execute(&storage.pool)
             .await?;
         sqlx::query("DROP TABLE resurfacing_policy")
+            .execute(&storage.pool)
+            .await?;
+        sqlx::query("DROP TABLE peer_followups")
             .execute(&storage.pool)
             .await?;
         sqlx::query("PRAGMA user_version = 9")
@@ -3492,7 +3527,7 @@ mod tests {
         )
         .fetch_one(&second.pool)
         .await?;
-        assert_eq!(version, 14);
+        assert_eq!(version, 15);
         assert_eq!(keys, 1);
         assert_eq!(positions, 1);
         first.pool.close().await;

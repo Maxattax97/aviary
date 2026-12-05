@@ -238,6 +238,17 @@ pub enum Operation {
     GetFollowup {
         id: i64,
     },
+    SendPeerFollowup {
+        identity: String,
+        parent_id: i64,
+        sender: String,
+        body: String,
+    },
+    PeerExchangePage {
+        id: i64,
+        #[serde(default)]
+        offset: usize,
+    },
     SubmitWork {
         work: SharedWork,
     },

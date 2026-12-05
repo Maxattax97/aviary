@@ -1,5 +1,14 @@
 # Open product and engineering decisions
 
+For L-04, peer follow-ups use a fresh retry identity and inherit the original
+two-party request's channel, context and activity. Either original label can
+send a new request linked to an existing request or response; each new request
+retains the existing one-response rule. Branches are permitted. Schema 15
+retains root and parent links; older services cannot open the upgraded database.
+Labels are not authentication. A two-agent service workflow has been tested
+locally; broader failure, remote and agent acceptance remain open. See
+[the design](peer-followup-design.md).
+
 For L-03, the initial correction scope is an answered decision. A fresh, globally scoped retry identity and exact correction text create a separate durable record linked to that decision and routed to its captured requester label; the original answer is never replaced. Multiple corrections remain in ID order. Recipients discover them by an exclusive cursor or a change-hint waiter and explicitly acknowledge each with a retry-identified action. The stored acknowledgment is a client claim, not proof of identity, comprehension, timely delivery, action, cancellation or rollback. Unacknowledged means no receipt has been recorded, not confirmed delivery failure. Schema 14 is required; older services cannot open it, and older clients do not automatically discover corrections. The terminal creation and history/status workflows, remote and representative acceptance remain open.
 
 The V2 duplicate-attention prototype groups decisions only when their question, options, explanation, context, action details, activity, recommendation and rationale match exactly. Caller identity, requester label and importance are excluded from matching. Each original request, retry key and answer remains independent; grouping alone never answers another requester. The main queue's representative is its highest-effective-priority pending member, breaking ties by existing queue position and ID. The resurfacing view instead targets the oldest due member, reports due and overall pending counts, and acknowledges only that original. Additive grouped reads and bounded member inspection retain the original individual reads for compatibility. `G` inspects original requesters and answer states. Grouping scans and sorts retained decision content and has not been benchmarked for large stores. Representative operator evaluation remains open.

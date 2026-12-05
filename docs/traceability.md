@@ -118,7 +118,7 @@
 | SYS-110 | US-009 | V2 | T-119 | L-01.3 | Grouped service and terminal locally exercised; broader acceptance open |
 | SYS-111 | US-017 | V2 | T-120 | L-02 | Planned / not run |
 | SYS-112 | US-018 | V2 | T-121 | L-03 | Service and recipient discovery locally exercised; terminal and broader acceptance open |
-| SYS-113 | US-026 | V2 | T-122 | L-04 | Planned / not run |
+| SYS-113 | US-026 | V2 | T-122 | L-04 | Two-agent service exchange locally exercised; broader failure, remote and agent acceptance open |
 | SYS-114 | US-032 | V2 | T-123 | L-05.1 | Planned / not run |
 | SYS-115 | US-032 | V2 | T-124 | L-05.2 | Planned / not run |
 | SYS-116 | US-033 | V2 | T-125 | L-05.3 | Planned / not run |

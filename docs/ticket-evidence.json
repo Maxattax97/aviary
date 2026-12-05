@@ -409,8 +409,8 @@
       "criteria": [],
       "blocker": "Criterion-level evidence audit required",
       "backlog_trace": "US-026; SYS-113 / T-122",
-      "backlog_state": "V2; V1-10",
-      "scope_sha256": "fd0fef441bd7ea4854dfb9e4c0401cd72c4f291dc224988d24c9d1bd68ded080"
+      "backlog_state": "[Follow-up design](peer-followup-design.md) and service implementation; two-agent service exchange, retry and restart locally exercised. Broader failure, remote and agent acceptance remain open.",
+      "scope_sha256": "540778b0118d2a2965d5fc254a42fa4f9749753447b4204315687dcb1652aecc"
     },
     {
       "id": "L-06",

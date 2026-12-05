@@ -72,9 +72,35 @@ def run_examples(directory: str, skill: str) -> None:
         message = run_example(3, "skill-message")
         assert message[0]["id"] == message[1]["messages"][0]["id"]
         assert message[1]["messages"][0]["message"]["body"] == "Please review"
+
+        def installed_call(operation: dict) -> dict:
+            result = subprocess.run(
+                [str(Path(directory) / "aviary"), "call", service.address, json.dumps(operation)],
+                cwd=directory, text=True, capture_output=True, timeout=15, check=True,
+            )
+            return json.loads(result.stdout)
+
+        root = installed_call({"op": "send_message", "message": {
+            "identity": "skill-peer-root", "channel": "team", "sender": "agent-a",
+            "target": {"kind": "participant", "name": "agent-b"}, "body": "Question",
+            "expects_reply": True,
+        }})["id"]
+        answer = installed_call({"op": "reply_message", "reply": {
+            "identity": "skill-peer-answer", "request_id": root, "sender": "agent-b", "body": "Answer",
+        }})["id"]
+        followup = {"op": "send_peer_followup", "identity": "skill-peer-next", "parent_id": answer,
+                    "sender": "agent-b", "body": "Clarify"}
+        accepted = installed_call(followup)
+        assert installed_call(followup) == accepted
+        installed_call({"op": "reply_message", "reply": {
+            "identity": "skill-peer-reply", "request_id": accepted["id"], "sender": "agent-a", "body": "Details",
+        }})
+        exchange = installed_call({"op": "peer_exchange_page", "id": accepted["id"]})
+        assert exchange["root_id"] == root
+        assert [item["kind"] for item in exchange["messages"]] == ["root", "response", "followup", "response"]
         failure = service.run({"op": "get", "id": 999999})
         assert failure.returncode != 0 and "request not found" in failure.stderr
-    print("Skill examples: decision, notice, message, retrieval and error status passed")
+    print("Skill examples: decision, notice, message, peer exchange, retrieval and error status passed")
 
 
 if __name__ == "__main__":

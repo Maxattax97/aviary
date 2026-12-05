@@ -1,5 +1,30 @@
 # Verification and validation plan
 
+2026-12-04 L-04: `cargo test --locked -- --test-threads=1` passed 67 unit
+and 37 integration tests, including a two-agent direct request, response,
+linked follow-up and response, exchange traversal, identical retry and service
+restart. Storage coverage also exercised schema-14 migration with retained
+messages, an unrelated sender, conflicting retry and injected transaction
+failure. A separately filtered integration invocation was denied socket
+creation; the full invocation did run the service test successfully. These
+checks do not establish remote, OS-crash or representative agent behavior.
+The subsequent storage test also traversed multi-page large messages in ID
+order and rejected ordinary and group messages as exchange roots. The service
+test then covered an unread submission reply, retry after service restart, a
+conflicting two-client identity race and an identical retry through `aviary
+call`. It also observed a change hint and the intended recipient's exclusive
+inbox cursor, including after restart. The full 67-unit/37-integration suite
+passed after these additions. One
+earlier full attempt failed an integration test and aborted inside libzmq;
+two subsequent full runs passed. A later full attempt had the same early
+libzmq abort; its rerun passed 67 unit and 38 integration tests, including a
+near-limit peer follow-up whose inherited context makes its response exceed
+the version-1 frame, with full retrieval using version 2. `tests/skill_smoke.py` and `tests/terminal_pty.py` were retried and
+stopped before service startup at Python socket creation with `EPERM`. An
+installed-CLI peer-exchange scenario was added to `skill_smoke.py` and passed
+syntax checking, but its execution likewise stopped before startup. Installed
+examples and the terminal workflow still require loopback-enabled runs.
+
 **Status:** This document contains both planned checks and dated evidence. The consolidated-story checks are planned. [Requirements](requirements.md) contain requirement-specific acceptance criteria. [Traceability](traceability.md) maps every SYS ID to a planned test and every story to its disposition.
 
 Verification determines whether the specified behavior is met; validation determines whether the workflow meets operator needs. Execute each requirement’s acceptance criterion under documented environment, setup, inputs and expected results; record version, result, evidence and deviations. `T-###` maps one-to-one to `SYS-###`; a test may use multiple cases and a shared fixture. Inspection checks documentation and the observable contract, demonstration exercises the actual workflow, and tests assert behavior. No test is passed merely because it is planned.
@@ -828,7 +853,7 @@ The linked requirements specify the test fixtures and observable pass conditions
 | T-119 | [SYS-110](requirements.md#requirements-derived-from-the-consolidated-stories) | Scenario test | Grouped service, main terminal and resurfacing locally exercised; broader acceptance open |
 | T-120 | [SYS-111](requirements.md#requirements-derived-from-the-consolidated-stories) | Scenario test | Planned |
 | T-121 | [SYS-112](requirements.md#requirements-derived-from-the-consolidated-stories) | Scenario test | Service and recipient discovery locally exercised; terminal and broader acceptance open |
-| T-122 | [SYS-113](requirements.md#requirements-derived-from-the-consolidated-stories) | Protocol demonstration | Planned |
+| T-122 | [SYS-113](requirements.md#requirements-derived-from-the-consolidated-stories) | Protocol demonstration | Two-agent service exchange and restart locally exercised; broader failure, remote and agent acceptance open |
 | T-123 | [SYS-114](requirements.md#requirements-derived-from-the-consolidated-stories) | Terminal demonstration | Planned |
 | T-124 | [SYS-115](requirements.md#requirements-derived-from-the-consolidated-stories) | Terminal demonstration | Planned |
 | T-125 | [SYS-116](requirements.md#requirements-derived-from-the-consolidated-stories) | Terminal demonstration | Planned |
