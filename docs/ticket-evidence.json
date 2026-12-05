@@ -966,8 +966,48 @@
       "id": "P-11.1",
       "release": "V1",
       "criteria_reviewed": false,
-      "criteria": [],
-      "blocker": "Criterion-level evidence audit required",
+      "criteria": [
+        {
+          "description": "Per-recipient read and handled states survive restart without changing the other recipient.",
+          "requirements": [
+            "SYS-090"
+          ],
+          "tests": [
+            "T-099"
+          ],
+          "evidence": [
+            {
+              "result": "PASS",
+              "revision": "6cc4bdfdacdce087e767e51dd66bfcdf716be77a",
+              "procedure": "python3 tests/message_state.py",
+              "environment": "Linux 7.3.4 Nobara x86_64; Python 3.14.8; local loopback and PTY where applicable",
+              "affected_paths": [
+                "src",
+                "vendor/zeromq",
+                "skills/aviary/SKILL.md",
+                "docs/cli.md",
+                "tests/message_state.py",
+                "tests/handle_message.py",
+                "tests/followup_terminal.py",
+                "tests/multi_claim.py",
+                "tests/single_claim_completion_race.py",
+                "tests/shared_work_terminal.py",
+                "tests/slice.rs",
+                "tests/queue_races.py",
+                "tests/support.py",
+                "tests/terminal_reconnect.py",
+                "tests/zeromq_interop.py",
+                "Cargo.toml",
+                "Cargo.lock",
+                "docs/requirements.md",
+                "docs/tickets.md"
+              ],
+              "record": "docs/evidence/p11-p12-local-6cc4bdf.md"
+            }
+          ]
+        }
+      ],
+      "blocker": "Review complete criteria and representative, remote and broader failure acceptance; local checks recorded",
       "backlog_trace": "—",
       "backlog_state": "Local two-recipient transition, repeat, pending discovery, restart and version-5 upgrade exercised; remote and broader acceptance remain open. SYS-090 / T-099",
       "scope_sha256": "a44683791e0dee0e65b464c3705047b3425f41a767189af949a03a5e8a58b931"
@@ -976,8 +1016,48 @@
       "id": "P-11.2",
       "release": "V1",
       "criteria_reviewed": false,
-      "criteria": [],
-      "blocker": "Criterion-level evidence audit required",
+      "criteria": [
+        {
+          "description": "Handling without a reply and with a linked reply is retrievable and repeatable after an unread acknowledgment.",
+          "requirements": [
+            "SYS-091"
+          ],
+          "tests": [
+            "T-100"
+          ],
+          "evidence": [
+            {
+              "result": "PASS",
+              "revision": "6cc4bdfdacdce087e767e51dd66bfcdf716be77a",
+              "procedure": "python3 tests/handle_message.py",
+              "environment": "Linux 7.3.4 Nobara x86_64; Python 3.14.8; local loopback and PTY where applicable",
+              "affected_paths": [
+                "src",
+                "vendor/zeromq",
+                "skills/aviary/SKILL.md",
+                "docs/cli.md",
+                "tests/message_state.py",
+                "tests/handle_message.py",
+                "tests/followup_terminal.py",
+                "tests/multi_claim.py",
+                "tests/single_claim_completion_race.py",
+                "tests/shared_work_terminal.py",
+                "tests/slice.rs",
+                "tests/queue_races.py",
+                "tests/support.py",
+                "tests/terminal_reconnect.py",
+                "tests/zeromq_interop.py",
+                "Cargo.toml",
+                "Cargo.lock",
+                "docs/requirements.md",
+                "docs/tickets.md"
+              ],
+              "record": "docs/evidence/p11-p12-local-6cc4bdf.md"
+            }
+          ]
+        }
+      ],
+      "blocker": "Review complete criteria and representative, remote and broader failure acceptance; local checks recorded",
       "backlog_trace": "—",
       "backlog_state": "Local no-reply, group and direct reply, linked history, lost receipt, rollback and restart exercised; remote and broader agent acceptance remain open. SYS-091 / T-100",
       "scope_sha256": "21a2aed1989864dc2323468e8807de853a3eb06aeeda31ecad58d795273a8228"
@@ -986,8 +1066,48 @@
       "id": "P-11.3",
       "release": "V1",
       "criteria_reviewed": false,
-      "criteria": [],
-      "blocker": "Criterion-level evidence audit required",
+      "criteria": [
+        {
+          "description": "Terminal follow-ups from decisions and notices retain their source and do not fall back when routing fails.",
+          "requirements": [
+            "SYS-092"
+          ],
+          "tests": [
+            "T-101"
+          ],
+          "evidence": [
+            {
+              "result": "PASS",
+              "revision": "6cc4bdfdacdce087e767e51dd66bfcdf716be77a",
+              "procedure": "python3 tests/followup_terminal.py",
+              "environment": "Linux 7.3.4 Nobara x86_64; Python 3.14.8; local loopback and PTY where applicable",
+              "affected_paths": [
+                "src",
+                "vendor/zeromq",
+                "skills/aviary/SKILL.md",
+                "docs/cli.md",
+                "tests/message_state.py",
+                "tests/handle_message.py",
+                "tests/followup_terminal.py",
+                "tests/multi_claim.py",
+                "tests/single_claim_completion_race.py",
+                "tests/shared_work_terminal.py",
+                "tests/slice.rs",
+                "tests/queue_races.py",
+                "tests/support.py",
+                "tests/terminal_reconnect.py",
+                "tests/zeromq_interop.py",
+                "Cargo.toml",
+                "Cargo.lock",
+                "docs/requirements.md",
+                "docs/tickets.md"
+              ],
+              "record": "docs/evidence/p11-p12-local-6cc4bdf.md"
+            }
+          ]
+        }
+      ],
+      "blocker": "Review complete criteria and representative, remote and broader failure acceptance; local checks recorded",
       "backlog_trace": "SYS-027",
       "backlog_state": "Local PTY exercises both sources, named routing, unavailable route, retry and retained source links; broader operator, remote and OS-crash acceptance remain open. SYS-092 / T-101",
       "scope_sha256": "bef3b860cd588d2754be78589654d7982bb8d910cb722531a65e5958ec04dd35"
@@ -996,8 +1116,48 @@
       "id": "P-12.1",
       "release": "V1",
       "criteria_reviewed": false,
-      "criteria": [],
-      "blocker": "Criterion-level evidence audit required",
+      "criteria": [
+        {
+          "description": "Single and multiple policies enforce competing claims and retain policy snapshots across restart.",
+          "requirements": [
+            "SYS-093"
+          ],
+          "tests": [
+            "T-102"
+          ],
+          "evidence": [
+            {
+              "result": "PASS",
+              "revision": "6cc4bdfdacdce087e767e51dd66bfcdf716be77a",
+              "procedure": "python3 tests/multi_claim.py",
+              "environment": "Linux 7.3.4 Nobara x86_64; Python 3.14.8; local loopback and PTY where applicable",
+              "affected_paths": [
+                "src",
+                "vendor/zeromq",
+                "skills/aviary/SKILL.md",
+                "docs/cli.md",
+                "tests/message_state.py",
+                "tests/handle_message.py",
+                "tests/followup_terminal.py",
+                "tests/multi_claim.py",
+                "tests/single_claim_completion_race.py",
+                "tests/shared_work_terminal.py",
+                "tests/slice.rs",
+                "tests/queue_races.py",
+                "tests/support.py",
+                "tests/terminal_reconnect.py",
+                "tests/zeromq_interop.py",
+                "Cargo.toml",
+                "Cargo.lock",
+                "docs/requirements.md",
+                "docs/tickets.md"
+              ],
+              "record": "docs/evidence/p11-p12-local-6cc4bdf.md"
+            }
+          ]
+        }
+      ],
+      "blocker": "Review complete criteria and representative, remote and broader failure acceptance; local checks recorded",
       "backlog_trace": "policy snapshot proposal, SYS-063",
       "backlog_state": "Local competing claims, policy change with active claims and legacy compatibility exercised; operator and remote acceptance open. SYS-093 / T-102",
       "scope_sha256": "92f4f92be1fff39d2ff5a69987bd55319883bd276be56c0adf977e6c425f38ca"
@@ -1006,8 +1166,126 @@
       "id": "P-12.2",
       "release": "V1",
       "criteria_reviewed": false,
-      "criteria": [],
-      "blocker": "Criterion-level evidence audit required",
+      "criteria": [
+        {
+          "description": "Accepted multiple claims and unknown submission and claim outcomes can be inspected or retried after restart.",
+          "requirements": [
+            "SYS-094"
+          ],
+          "tests": [
+            "T-103"
+          ],
+          "evidence": [
+            {
+              "result": "PASS",
+              "revision": "6cc4bdfdacdce087e767e51dd66bfcdf716be77a",
+              "procedure": "python3 tests/multi_claim.py",
+              "environment": "Linux 7.3.4 Nobara x86_64; Python 3.14.8; local loopback and PTY where applicable",
+              "affected_paths": [
+                "src",
+                "vendor/zeromq",
+                "skills/aviary/SKILL.md",
+                "docs/cli.md",
+                "tests/message_state.py",
+                "tests/handle_message.py",
+                "tests/followup_terminal.py",
+                "tests/multi_claim.py",
+                "tests/single_claim_completion_race.py",
+                "tests/shared_work_terminal.py",
+                "tests/slice.rs",
+                "tests/queue_races.py",
+                "tests/support.py",
+                "tests/terminal_reconnect.py",
+                "tests/zeromq_interop.py",
+                "Cargo.toml",
+                "Cargo.lock",
+                "docs/requirements.md",
+                "docs/tickets.md"
+              ],
+              "record": "docs/evidence/p11-p12-local-6cc4bdf.md"
+            }
+          ]
+        },
+        {
+          "description": "A single accepted claim remains inspectable after service restart.",
+          "requirements": [
+            "SYS-094"
+          ],
+          "tests": [
+            "T-103"
+          ],
+          "evidence": [
+            {
+              "result": "PASS",
+              "revision": "6cc4bdfdacdce087e767e51dd66bfcdf716be77a",
+              "procedure": "cargo test --locked shared_work_claim_recovery_and_group_coexistence",
+              "environment": "Linux 7.3.4 Nobara x86_64; Python 3.14.8; local loopback and PTY where applicable",
+              "affected_paths": [
+                "src",
+                "vendor/zeromq",
+                "skills/aviary/SKILL.md",
+                "docs/cli.md",
+                "tests/message_state.py",
+                "tests/handle_message.py",
+                "tests/followup_terminal.py",
+                "tests/multi_claim.py",
+                "tests/single_claim_completion_race.py",
+                "tests/shared_work_terminal.py",
+                "tests/slice.rs",
+                "tests/queue_races.py",
+                "tests/support.py",
+                "tests/terminal_reconnect.py",
+                "tests/zeromq_interop.py",
+                "Cargo.toml",
+                "Cargo.lock",
+                "docs/requirements.md",
+                "docs/tickets.md"
+              ],
+              "record": "docs/evidence/p11-p12-local-6cc4bdf.md"
+            }
+          ]
+        },
+        {
+          "description": "Lost submission and claim acknowledgments can be retried with their original identities.",
+          "requirements": [
+            "SYS-095"
+          ],
+          "tests": [
+            "T-104"
+          ],
+          "evidence": [
+            {
+              "result": "PASS",
+              "revision": "6cc4bdfdacdce087e767e51dd66bfcdf716be77a",
+              "procedure": "python3 tests/multi_claim.py",
+              "environment": "Linux 7.3.4 Nobara x86_64; Python 3.14.8; local loopback and PTY where applicable",
+              "affected_paths": [
+                "src",
+                "vendor/zeromq",
+                "skills/aviary/SKILL.md",
+                "docs/cli.md",
+                "tests/message_state.py",
+                "tests/handle_message.py",
+                "tests/followup_terminal.py",
+                "tests/multi_claim.py",
+                "tests/single_claim_completion_race.py",
+                "tests/shared_work_terminal.py",
+                "tests/slice.rs",
+                "tests/queue_races.py",
+                "tests/support.py",
+                "tests/terminal_reconnect.py",
+                "tests/zeromq_interop.py",
+                "Cargo.toml",
+                "Cargo.lock",
+                "docs/requirements.md",
+                "docs/tickets.md"
+              ],
+              "record": "docs/evidence/p11-p12-local-6cc4bdf.md"
+            }
+          ]
+        }
+      ],
+      "blocker": "Review complete criteria and representative, remote and broader failure acceptance; local checks recorded",
       "backlog_trace": "—",
       "backlog_state": "Local claim inspection, service restart, and unreceived submission and claim acknowledgments exercised; broader failure scope open. SYS-094, SYS-095 / T-103, T-104",
       "scope_sha256": "4444994d6e2119c72a843ad28a64d4721c1099df196db706c372817ffd0b9018"
@@ -1016,8 +1294,48 @@
       "id": "P-12.3",
       "release": "V1",
       "criteria_reviewed": false,
-      "criteria": [],
-      "blocker": "Criterion-level evidence audit required",
+      "criteria": [
+        {
+          "description": "Recovering one claim preserves the other, admits replacement and fences the old generation.",
+          "requirements": [
+            "SYS-096"
+          ],
+          "tests": [
+            "T-105"
+          ],
+          "evidence": [
+            {
+              "result": "PASS",
+              "revision": "6cc4bdfdacdce087e767e51dd66bfcdf716be77a",
+              "procedure": "python3 tests/multi_claim.py",
+              "environment": "Linux 7.3.4 Nobara x86_64; Python 3.14.8; local loopback and PTY where applicable",
+              "affected_paths": [
+                "src",
+                "vendor/zeromq",
+                "skills/aviary/SKILL.md",
+                "docs/cli.md",
+                "tests/message_state.py",
+                "tests/handle_message.py",
+                "tests/followup_terminal.py",
+                "tests/multi_claim.py",
+                "tests/single_claim_completion_race.py",
+                "tests/shared_work_terminal.py",
+                "tests/slice.rs",
+                "tests/queue_races.py",
+                "tests/support.py",
+                "tests/terminal_reconnect.py",
+                "tests/zeromq_interop.py",
+                "Cargo.toml",
+                "Cargo.lock",
+                "docs/requirements.md",
+                "docs/tickets.md"
+              ],
+              "record": "docs/evidence/p11-p12-local-6cc4bdf.md"
+            }
+          ]
+        }
+      ],
+      "blocker": "Review complete criteria and representative, remote and broader failure acceptance; local checks recorded",
       "backlog_trace": "—",
       "backlog_state": "Targeted recovery, unaffected claim, replacement and stale-generation rejection exercised locally; broader acceptance open. SYS-096 / T-105",
       "scope_sha256": "2fe3eaa84444eada964f2f5f690d0a7581a38372e09fcb1d648fe45dad291a25"
@@ -1026,8 +1344,87 @@
       "id": "P-12.4",
       "release": "V1",
       "criteria_reviewed": false,
-      "criteria": [],
-      "blocker": "Criterion-level evidence audit required",
+      "criteria": [
+        {
+          "description": "Multiple-claim partial and final completion and a recovery race preserve the documented lifecycle.",
+          "requirements": [
+            "SYS-135"
+          ],
+          "tests": [
+            "T-144"
+          ],
+          "evidence": [
+            {
+              "result": "PASS",
+              "revision": "6cc4bdfdacdce087e767e51dd66bfcdf716be77a",
+              "procedure": "python3 tests/multi_claim.py",
+              "environment": "Linux 7.3.4 Nobara x86_64; Python 3.14.8; local loopback and PTY where applicable",
+              "affected_paths": [
+                "src",
+                "vendor/zeromq",
+                "skills/aviary/SKILL.md",
+                "docs/cli.md",
+                "tests/message_state.py",
+                "tests/handle_message.py",
+                "tests/followup_terminal.py",
+                "tests/multi_claim.py",
+                "tests/single_claim_completion_race.py",
+                "tests/shared_work_terminal.py",
+                "tests/slice.rs",
+                "tests/queue_races.py",
+                "tests/support.py",
+                "tests/terminal_reconnect.py",
+                "tests/zeromq_interop.py",
+                "Cargo.toml",
+                "Cargo.lock",
+                "docs/requirements.md",
+                "docs/tickets.md"
+              ],
+              "record": "docs/evidence/p11-p12-local-6cc4bdf.md"
+            }
+          ]
+        },
+        {
+          "description": "Single-claim completion and recovery orderings and races retain the winner and survive restart.",
+          "requirements": [
+            "SYS-135"
+          ],
+          "tests": [
+            "T-144"
+          ],
+          "evidence": [
+            {
+              "result": "PASS",
+              "revision": "6cc4bdfdacdce087e767e51dd66bfcdf716be77a",
+              "procedure": "python3 tests/single_claim_completion_race.py",
+              "environment": "Linux 7.3.4 Nobara x86_64; Python 3.14.8; local loopback and PTY where applicable",
+              "affected_paths": [
+                "src",
+                "vendor/zeromq",
+                "skills/aviary/SKILL.md",
+                "docs/cli.md",
+                "tests/message_state.py",
+                "tests/handle_message.py",
+                "tests/followup_terminal.py",
+                "tests/multi_claim.py",
+                "tests/single_claim_completion_race.py",
+                "tests/shared_work_terminal.py",
+                "tests/slice.rs",
+                "tests/queue_races.py",
+                "tests/support.py",
+                "tests/terminal_reconnect.py",
+                "tests/zeromq_interop.py",
+                "Cargo.toml",
+                "Cargo.lock",
+                "docs/requirements.md",
+                "docs/tickets.md"
+              ],
+              "record": "docs/evidence/p11-p12-local-6cc4bdf.md"
+            }
+          ]
+        }
+      ],
+      "blocker": "Review complete criteria and representative, remote and broader failure acceptance; local checks recorded",
       "backlog_trace": "—",
       "backlog_state": "Partial and final completion, retained results and completion/recovery race exercised locally; operator review and broader acceptance open. SYS-135 / T-144",
       "scope_sha256": "fb61316d2bd92e5c90692837dc999d7b43a162b06f000d2daa4fd31861407046"
