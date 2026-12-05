@@ -688,7 +688,7 @@
           "evidence": [
             {
               "result": "PASS",
-              "revision": "c5bd470b054a4c85c3f8617e696f768daa3e1daa",
+              "revision": "d7f9e4a9b5819f5a1eb533825cd7167c2d49763f",
               "procedure": "python3 tests/wait_inbox.py",
               "environment": "Linux 7.3.4 Nobara x86_64; Python 3.14.8; local loopback",
               "affected_paths": [
@@ -704,7 +704,7 @@
                 "docs/requirements.md",
                 "docs/tickets.md"
               ],
-              "record": "docs/evidence/p10-wait-c5bd470.md"
+              "record": "docs/evidence/p10-p13-recheck-d7f9e4a.md"
             }
           ]
         },
@@ -719,7 +719,7 @@
           "evidence": [
             {
               "result": "PASS",
-              "revision": "c5bd470b054a4c85c3f8617e696f768daa3e1daa",
+              "revision": "d7f9e4a9b5819f5a1eb533825cd7167c2d49763f",
               "procedure": "python3 tests/wait_inbox_boundary.py",
               "environment": "Linux 7.3.4 Nobara x86_64; Python 3.14.8; local loopback",
               "affected_paths": [
@@ -735,7 +735,7 @@
                 "docs/requirements.md",
                 "docs/tickets.md"
               ],
-              "record": "docs/evidence/p10-wait-c5bd470.md"
+              "record": "docs/evidence/p10-p13-recheck-d7f9e4a.md"
             }
           ]
         }
@@ -761,7 +761,7 @@
           "evidence": [
             {
               "result": "PASS",
-              "revision": "c5bd470b054a4c85c3f8617e696f768daa3e1daa",
+              "revision": "d7f9e4a9b5819f5a1eb533825cd7167c2d49763f",
               "procedure": "python3 tests/wait_inbox.py",
               "environment": "Linux 7.3.4 Nobara x86_64; Python 3.14.8; local loopback",
               "affected_paths": [
@@ -777,7 +777,7 @@
                 "docs/requirements.md",
                 "docs/tickets.md"
               ],
-              "record": "docs/evidence/p10-resume-c5bd470.md"
+              "record": "docs/evidence/p10-p13-recheck-d7f9e4a.md"
             }
           ]
         },
@@ -792,7 +792,7 @@
           "evidence": [
             {
               "result": "PASS",
-              "revision": "c5bd470b054a4c85c3f8617e696f768daa3e1daa",
+              "revision": "d7f9e4a9b5819f5a1eb533825cd7167c2d49763f",
               "procedure": "python3 tests/wait_inbox.py",
               "environment": "Linux 7.3.4 Nobara x86_64; Python 3.14.8; local loopback",
               "affected_paths": [
@@ -808,7 +808,7 @@
                 "docs/requirements.md",
                 "docs/tickets.md"
               ],
-              "record": "docs/evidence/p10-resume-c5bd470.md"
+              "record": "docs/evidence/p10-p13-recheck-d7f9e4a.md"
             }
           ]
         },
@@ -823,7 +823,7 @@
           "evidence": [
             {
               "result": "PASS",
-              "revision": "c5bd470b054a4c85c3f8617e696f768daa3e1daa",
+              "revision": "d7f9e4a9b5819f5a1eb533825cd7167c2d49763f",
               "procedure": "python3 tests/wait_inbox_boundary.py",
               "environment": "Linux 7.3.4 Nobara x86_64; Python 3.14.8; local loopback",
               "affected_paths": [
@@ -839,7 +839,7 @@
                 "docs/requirements.md",
                 "docs/tickets.md"
               ],
-              "record": "docs/evidence/p10-resume-c5bd470.md"
+              "record": "docs/evidence/p10-p13-recheck-d7f9e4a.md"
             }
           ]
         },
@@ -854,7 +854,7 @@
           "evidence": [
             {
               "result": "PASS",
-              "revision": "a276c62723c2a96f0a4fd4391380f436500d7aa0",
+              "revision": "d7f9e4a9b5819f5a1eb533825cd7167c2d49763f",
               "procedure": "python3 tests/agent_inbox_restart.py",
               "environment": "Linux 7.3.4 Nobara x86_64; Python 3.14.8; local loopback",
               "affected_paths": [
@@ -868,7 +868,7 @@
                 "docs/requirements.md",
                 "docs/tickets.md"
               ],
-              "record": "docs/evidence/p10-agent-restart-a276c62.md"
+              "record": "docs/evidence/p10-p13-recheck-d7f9e4a.md"
             }
           ]
         }
@@ -894,7 +894,7 @@
           "evidence": [
             {
               "result": "PASS",
-              "revision": "5aebff10ededb83e1fd81fb460214fc54a87096f",
+              "revision": "d7f9e4a9b5819f5a1eb533825cd7167c2d49763f",
               "procedure": "python3 tests/named_recipient_terminal.py",
               "environment": "Linux 7.3.4 Nobara x86_64; Python 3.14.8; local loopback and PTY",
               "affected_paths": [
@@ -910,7 +910,7 @@
                 "docs/requirements.md",
                 "docs/tickets.md"
               ],
-              "record": "docs/evidence/p10-compose-recovery-5aebff1.md"
+              "record": "docs/evidence/p10-p13-recheck-d7f9e4a.md"
             }
           ]
         }
@@ -936,7 +936,7 @@
           "evidence": [
             {
               "result": "PASS",
-              "revision": "5aebff10ededb83e1fd81fb460214fc54a87096f",
+              "revision": "d7f9e4a9b5819f5a1eb533825cd7167c2d49763f",
               "procedure": "python3 tests/skill_restart.py",
               "environment": "Linux 7.3.4 Nobara x86_64; Python 3.14.8; local loopback and PTY",
               "affected_paths": [
@@ -952,7 +952,7 @@
                 "docs/requirements.md",
                 "docs/tickets.md"
               ],
-              "record": "docs/evidence/p10-compose-recovery-5aebff1.md"
+              "record": "docs/evidence/p10-p13-recheck-d7f9e4a.md"
             }
           ]
         }
@@ -1048,7 +1048,7 @@
           "evidence": [
             {
               "result": "PASS",
-              "revision": "ba32f03b23199c7bac2eade1ee1d2d04991def91",
+              "revision": "d7f9e4a9b5819f5a1eb533825cd7167c2d49763f",
               "procedure": "python3 tests/agent_status.py",
               "environment": "Linux 7.3.4 Nobara x86_64; Python 3.14.8; local loopback and PTY where applicable",
               "affected_paths": [
@@ -1068,7 +1068,7 @@
                 "docs/requirements.md",
                 "docs/tickets.md"
               ],
-              "record": "docs/evidence/p13-work-status-ba32f03.md"
+              "record": "docs/evidence/p10-p13-recheck-d7f9e4a.md"
             }
           ]
         }
@@ -1094,7 +1094,7 @@
           "evidence": [
             {
               "result": "PASS",
-              "revision": "ba32f03b23199c7bac2eade1ee1d2d04991def91",
+              "revision": "d7f9e4a9b5819f5a1eb533825cd7167c2d49763f",
               "procedure": "python3 tests/project_work.py",
               "environment": "Linux 7.3.4 Nobara x86_64; Python 3.14.8; local loopback and PTY where applicable",
               "affected_paths": [
@@ -1114,7 +1114,7 @@
                 "docs/requirements.md",
                 "docs/tickets.md"
               ],
-              "record": "docs/evidence/p13-work-status-ba32f03.md"
+              "record": "docs/evidence/p10-p13-recheck-d7f9e4a.md"
             }
           ]
         },
@@ -1129,7 +1129,7 @@
           "evidence": [
             {
               "result": "PASS",
-              "revision": "ba32f03b23199c7bac2eade1ee1d2d04991def91",
+              "revision": "d7f9e4a9b5819f5a1eb533825cd7167c2d49763f",
               "procedure": "python3 tests/shared_work_overview.py",
               "environment": "Linux 7.3.4 Nobara x86_64; Python 3.14.8; local loopback and PTY where applicable",
               "affected_paths": [
@@ -1149,7 +1149,7 @@
                 "docs/requirements.md",
                 "docs/tickets.md"
               ],
-              "record": "docs/evidence/p13-work-status-ba32f03.md"
+              "record": "docs/evidence/p10-p13-recheck-d7f9e4a.md"
             }
           ]
         },
@@ -1164,7 +1164,7 @@
           "evidence": [
             {
               "result": "PASS",
-              "revision": "ba32f03b23199c7bac2eade1ee1d2d04991def91",
+              "revision": "d7f9e4a9b5819f5a1eb533825cd7167c2d49763f",
               "procedure": "python3 tests/independent_work_overview.py",
               "environment": "Linux 7.3.4 Nobara x86_64; Python 3.14.8; local loopback and PTY where applicable",
               "affected_paths": [
@@ -1184,7 +1184,7 @@
                 "docs/requirements.md",
                 "docs/tickets.md"
               ],
-              "record": "docs/evidence/p13-work-status-ba32f03.md"
+              "record": "docs/evidence/p10-p13-recheck-d7f9e4a.md"
             }
           ]
         }
@@ -1210,7 +1210,7 @@
           "evidence": [
             {
               "result": "PASS",
-              "revision": "ba32f03b23199c7bac2eade1ee1d2d04991def91",
+              "revision": "d7f9e4a9b5819f5a1eb533825cd7167c2d49763f",
               "procedure": "cargo test --locked freshness_boundary_and_unknown_clock_are_explicit",
               "environment": "Linux 7.3.4 Nobara x86_64; Python 3.14.8; local loopback and PTY where applicable",
               "affected_paths": [
@@ -1230,7 +1230,7 @@
                 "docs/requirements.md",
                 "docs/tickets.md"
               ],
-              "record": "docs/evidence/p13-work-status-ba32f03.md"
+              "record": "docs/evidence/p10-p13-recheck-d7f9e4a.md"
             }
           ]
         },
@@ -1245,7 +1245,7 @@
           "evidence": [
             {
               "result": "PASS",
-              "revision": "ba32f03b23199c7bac2eade1ee1d2d04991def91",
+              "revision": "d7f9e4a9b5819f5a1eb533825cd7167c2d49763f",
               "procedure": "python3 tests/project_freshness.py",
               "environment": "Linux 7.3.4 Nobara x86_64; Python 3.14.8; local loopback and PTY where applicable",
               "affected_paths": [
@@ -1265,7 +1265,7 @@
                 "docs/requirements.md",
                 "docs/tickets.md"
               ],
-              "record": "docs/evidence/p13-work-status-ba32f03.md"
+              "record": "docs/evidence/p10-p13-recheck-d7f9e4a.md"
             }
           ]
         },
@@ -1280,7 +1280,7 @@
           "evidence": [
             {
               "result": "PASS",
-              "revision": "ba32f03b23199c7bac2eade1ee1d2d04991def91",
+              "revision": "d7f9e4a9b5819f5a1eb533825cd7167c2d49763f",
               "procedure": "python3 tests/shared_work_overview.py",
               "environment": "Linux 7.3.4 Nobara x86_64; Python 3.14.8; local loopback and PTY where applicable",
               "affected_paths": [
@@ -1300,7 +1300,7 @@
                 "docs/requirements.md",
                 "docs/tickets.md"
               ],
-              "record": "docs/evidence/p13-work-status-ba32f03.md"
+              "record": "docs/evidence/p10-p13-recheck-d7f9e4a.md"
             }
           ]
         },
@@ -1315,7 +1315,7 @@
           "evidence": [
             {
               "result": "PASS",
-              "revision": "ba32f03b23199c7bac2eade1ee1d2d04991def91",
+              "revision": "d7f9e4a9b5819f5a1eb533825cd7167c2d49763f",
               "procedure": "python3 tests/independent_work_overview.py",
               "environment": "Linux 7.3.4 Nobara x86_64; Python 3.14.8; local loopback and PTY where applicable",
               "affected_paths": [
@@ -1335,7 +1335,7 @@
                 "docs/requirements.md",
                 "docs/tickets.md"
               ],
-              "record": "docs/evidence/p13-work-status-ba32f03.md"
+              "record": "docs/evidence/p10-p13-recheck-d7f9e4a.md"
             }
           ]
         }
