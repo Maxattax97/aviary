@@ -901,3 +901,13 @@ A controlled-time storage test covered one and two due originals, a pending memb
 ## Planned operator feedback checks (T-145–T-152)
 
 The acceptance cases for SYS-136–SYS-143 are in [requirements](requirements.md#operator-feedback-requirements-2026-12-04-v1). Exercise real CLI and terminal paths, controlled time and durable restart/race cases where specified. Review scannability, wording and recommendation distinction with a representative operator. Existing timestamp, navigation and recommendation evidence predates these changed criteria and must be rechecked. All eight checks are planned, not run; the upgrade investigation does not establish automatic restart feasibility or acceptance.
+
+## Atomic project priority update (2026-12-04)
+
+`project_update_rolls_back_if_queue_version_update_fails` injects a SQLite
+trigger failure while updating an associated decision's queue version. The
+project's description, status and priority and the prior queue version remain
+unchanged; removing the trigger permits the update and increments the version.
+`cargo test --locked -- --test-threads=1` passed 68 unit and 38 integration
+tests on the combined worktree. This establishes local transactional rollback,
+not exhaustive concurrent scheduling, remote operation or OS-crash behavior.

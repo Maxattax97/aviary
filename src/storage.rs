@@ -788,13 +788,14 @@ impl Storage {
         } else {
             "UPDATE projects SET description=?,status=?,priority=?,updated_at=unixepoch() WHERE id=?"
         };
+        let mut tx = self.pool.begin().await?;
         let result = if create {
             sqlx::query(query)
                 .bind(&id)
                 .bind(&description)
                 .bind(&status)
                 .bind(priority)
-                .execute(&self.pool)
+                .execute(&mut *tx)
                 .await?
         } else {
             sqlx::query(query)
@@ -802,14 +803,15 @@ impl Storage {
                 .bind(&status)
                 .bind(priority)
                 .bind(&id)
-                .execute(&self.pool)
+                .execute(&mut *tx)
                 .await?
         };
         if !create && result.rows_affected() == 0 {
             return Err(AppError::RequestNotFound);
         }
         sqlx::query("UPDATE decision_queue_positions SET version=version+1 WHERE request_id IN (SELECT request_id FROM decision_projects WHERE project_id=?)")
-            .bind(&id).execute(&self.pool).await?;
+            .bind(&id).execute(&mut *tx).await?;
+        tx.commit().await?;
         Ok(json!({"id":id,"description":description,"status":status,"priority":priority}))
     }
 
@@ -2834,6 +2836,64 @@ mod tests {
         assert_eq!(second["items"].as_array().ok_or("missing items")?.len(), 1);
         assert!(second["next_offset"].is_null());
         assert_ne!(first["items"][99]["id"], second["items"][0]["id"]);
+        storage.pool.close().await;
+        std::fs::remove_dir_all(directory)?;
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn project_update_rolls_back_if_queue_version_update_fails(
+    ) -> std::result::Result<(), Box<dyn std::error::Error>> {
+        let nonce = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)?
+            .as_nanos();
+        let directory = std::env::temp_dir().join(format!("aviary-project-atomic-{nonce}"));
+        std::fs::create_dir_all(&directory)?;
+        let path = directory.join("state.sqlite");
+        let storage = Storage::open(path.to_str().ok_or("invalid path")?).await?;
+        storage
+            .save_project("p".into(), "before".into(), "in_progress".into(), 1, true)
+            .await?;
+        let request = serde_json::from_value(
+            json!({"identity":"project-atomic","agent":"a","question":"Proceed?","options":[]}),
+        )?;
+        let id = storage.submit(request).await?["id"]
+            .as_i64()
+            .ok_or("decision id")?;
+        storage.associate_decision(id, Some("p".into())).await?;
+        let before: i64 =
+            sqlx::query_scalar("SELECT version FROM decision_queue_positions WHERE request_id=?")
+                .bind(id)
+                .fetch_one(&storage.pool)
+                .await?;
+        sqlx::query("CREATE TRIGGER reject_queue_version BEFORE UPDATE OF version ON decision_queue_positions BEGIN SELECT RAISE(ABORT, 'injected'); END").execute(&storage.pool).await?;
+        assert!(storage
+            .save_project("p".into(), "after".into(), "blocked".into(), 5, false)
+            .await
+            .is_err());
+        let project: (String, String, i64) =
+            sqlx::query_as("SELECT description,status,priority FROM projects WHERE id='p'")
+                .fetch_one(&storage.pool)
+                .await?;
+        assert_eq!(project, ("before".into(), "in_progress".into(), 1));
+        let version: i64 =
+            sqlx::query_scalar("SELECT version FROM decision_queue_positions WHERE request_id=?")
+                .bind(id)
+                .fetch_one(&storage.pool)
+                .await?;
+        assert_eq!(version, before);
+        sqlx::query("DROP TRIGGER reject_queue_version")
+            .execute(&storage.pool)
+            .await?;
+        storage
+            .save_project("p".into(), "after".into(), "blocked".into(), 5, false)
+            .await?;
+        let version: i64 =
+            sqlx::query_scalar("SELECT version FROM decision_queue_positions WHERE request_id=?")
+                .bind(id)
+                .fetch_one(&storage.pool)
+                .await?;
+        assert_eq!(version, before + 1);
         storage.pool.close().await;
         std::fs::remove_dir_all(directory)?;
         Ok(())
