@@ -842,9 +842,38 @@
               "record": "docs/evidence/p10-resume-c5bd470.md"
             }
           ]
+        },
+        {
+          "description": "An agent can persist processed progress, recover eligible offline arrivals after process restarts, and replay an item when progress was not saved.",
+          "requirements": [
+            "SYS-088"
+          ],
+          "tests": [
+            "T-097"
+          ],
+          "evidence": [
+            {
+              "result": "PASS",
+              "revision": "a276c62723c2a96f0a4fd4391380f436500d7aa0",
+              "procedure": "python3 tests/agent_inbox_restart.py",
+              "environment": "Linux 7.3.4 Nobara x86_64; Python 3.14.8; local loopback",
+              "affected_paths": [
+                "src",
+                "vendor/zeromq",
+                "tests/agent_inbox_restart.py",
+                "tests/support.py",
+                "tests/terminal_reconnect.py",
+                "Cargo.toml",
+                "Cargo.lock",
+                "docs/requirements.md",
+                "docs/tickets.md"
+              ],
+              "record": "docs/evidence/p10-agent-restart-a276c62.md"
+            }
+          ]
         }
       ],
-      "blocker": "Assess complete P-10.2 criteria, remote behavior and broader failures; local revision-bound evidence recorded",
+      "blocker": "Assess complete P-10.2 criteria, representative agent, remote behavior and broader failures; local revision-bound evidence recorded",
       "backlog_trace": "initial message cursor contract",
       "backlog_state": "Ordered replay, forced initial-read/subscription boundary, disconnected waiter, service restart, and version-1 inbox compatibility locally exercised; broader failure and remote acceptance remain open. SYS-088 / T-097",
       "scope_sha256": "e1a33d0d39d40f2c243d99e943190e26f140e3cd8e34058a59dbfe1f4ea1c0a5"
