@@ -749,8 +749,102 @@
       "id": "P-10.2",
       "release": "V1",
       "criteria_reviewed": false,
-      "criteria": [],
-      "blocker": "Criterion-level evidence audit required",
+      "criteria": [
+        {
+          "description": "Resume in ascending message-ID order and exclude unrelated traffic.",
+          "requirements": [
+            "SYS-088"
+          ],
+          "tests": [
+            "T-097"
+          ],
+          "evidence": [
+            {
+              "result": "PASS",
+              "revision": "c5bd470b054a4c85c3f8617e696f768daa3e1daa",
+              "procedure": "python3 tests/wait_inbox.py",
+              "environment": "Linux 7.3.4 Nobara x86_64; Python 3.14.8; local loopback",
+              "affected_paths": [
+                "src",
+                "vendor/zeromq",
+                "tests/wait_inbox.py",
+                "tests/wait_inbox_boundary.py",
+                "tests/support.py",
+                "tests/terminal_reconnect.py",
+                "tests/zeromq_interop.py",
+                "Cargo.toml",
+                "Cargo.lock",
+                "docs/requirements.md",
+                "docs/tickets.md"
+              ],
+              "record": "docs/evidence/p10-resume-c5bd470.md"
+            }
+          ]
+        },
+        {
+          "description": "Recover eligible retained messages with fresh waiters after a service-process restart.",
+          "requirements": [
+            "SYS-088"
+          ],
+          "tests": [
+            "T-097"
+          ],
+          "evidence": [
+            {
+              "result": "PASS",
+              "revision": "c5bd470b054a4c85c3f8617e696f768daa3e1daa",
+              "procedure": "python3 tests/wait_inbox.py",
+              "environment": "Linux 7.3.4 Nobara x86_64; Python 3.14.8; local loopback",
+              "affected_paths": [
+                "src",
+                "vendor/zeromq",
+                "tests/wait_inbox.py",
+                "tests/wait_inbox_boundary.py",
+                "tests/support.py",
+                "tests/terminal_reconnect.py",
+                "tests/zeromq_interop.py",
+                "Cargo.toml",
+                "Cargo.lock",
+                "docs/requirements.md",
+                "docs/tickets.md"
+              ],
+              "record": "docs/evidence/p10-resume-c5bd470.md"
+            }
+          ]
+        },
+        {
+          "description": "Recover an arrival across the initial-read and subscription boundary.",
+          "requirements": [
+            "SYS-088"
+          ],
+          "tests": [
+            "T-097"
+          ],
+          "evidence": [
+            {
+              "result": "PASS",
+              "revision": "c5bd470b054a4c85c3f8617e696f768daa3e1daa",
+              "procedure": "python3 tests/wait_inbox_boundary.py",
+              "environment": "Linux 7.3.4 Nobara x86_64; Python 3.14.8; local loopback",
+              "affected_paths": [
+                "src",
+                "vendor/zeromq",
+                "tests/wait_inbox.py",
+                "tests/wait_inbox_boundary.py",
+                "tests/support.py",
+                "tests/terminal_reconnect.py",
+                "tests/zeromq_interop.py",
+                "Cargo.toml",
+                "Cargo.lock",
+                "docs/requirements.md",
+                "docs/tickets.md"
+              ],
+              "record": "docs/evidence/p10-resume-c5bd470.md"
+            }
+          ]
+        }
+      ],
+      "blocker": "Assess complete P-10.2 criteria, remote behavior and broader failures; local revision-bound evidence recorded",
       "backlog_trace": "initial message cursor contract",
       "backlog_state": "Ordered replay, forced initial-read/subscription boundary, disconnected waiter, service restart, and version-1 inbox compatibility locally exercised; broader failure and remote acceptance remain open. SYS-088 / T-097",
       "scope_sha256": "e1a33d0d39d40f2c243d99e943190e26f140e3cd8e34058a59dbfe1f4ea1c0a5"
