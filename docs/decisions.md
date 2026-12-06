@@ -707,3 +707,10 @@ across pages uses independent snapshots and stops on a change hint, read error,
 user cancellation or after 1,000 pages; cancellation reloads page zero and
 invalidates in-flight reads. Horizontal navigation retains its prior behavior.
 Other navigable lists and representative acceptance remain open.
+
+## Group requester wrapping (2026-12-05)
+
+Up and Down traverse grouped requester pages and wrap at their boundaries.
+Reverse traversal is bounded to 1,000 pages and stops on errors, cancellation
+or change hints; request epochs reject stale group page responses. Pages remain
+independent snapshots and representative acceptance remains open.

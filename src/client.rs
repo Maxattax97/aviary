@@ -1503,6 +1503,60 @@ struct GroupView {
     needs_load: bool,
     epoch: u64,
     error: Option<String>,
+    select_last: bool,
+    wrap_scan: Option<usize>,
+}
+
+impl GroupView {
+    fn load(&mut self, offset: usize, select_last: bool) {
+        self.offset = offset;
+        self.select_last = select_last;
+        self.page = None;
+        self.loading = true;
+        self.needs_load = true;
+        self.epoch = self.epoch.wrapping_add(1);
+    }
+
+    fn accept_page(&mut self, page: GroupPage) {
+        if self.wrap_scan.is_some() && page.members.is_empty() {
+            self.wrap_scan = None;
+            self.loading = false;
+            self.page = None;
+            self.error = Some("Group changed during last-page search; press R to retry".into());
+            return;
+        }
+        let selected_id = self
+            .page
+            .as_ref()
+            .and_then(|old| old.members.get(self.selected))
+            .map(|member| member.id);
+        self.selected = if self.select_last {
+            page.members.len().saturating_sub(1)
+        } else {
+            selected_id
+                .and_then(|id| page.members.iter().position(|member| member.id == id))
+                .unwrap_or(0)
+        };
+        self.select_last = false;
+        let next = page.next_offset;
+        self.page = Some(page);
+        self.error = None;
+        self.loading = false;
+        if let Some(scanned) = self.wrap_scan {
+            if let Some(next) = next {
+                if scanned >= 999 {
+                    self.wrap_scan = None;
+                    self.error = Some("Last-page search stopped after 1000 pages".into());
+                } else {
+                    self.wrap_scan = Some(scanned + 1);
+                    self.previous.push(self.offset);
+                    self.load(next, true);
+                }
+            } else {
+                self.wrap_scan = None;
+            }
+        }
+    }
 }
 
 async fn fetch_group(address: &str, id: i64, offset: usize) -> Result<GroupPage> {
@@ -3072,6 +3126,13 @@ impl View {
         if let Some(action) = self.cancel_wrap_scan("Last-page search cancelled") {
             return action;
         }
+        if let Some(group) = &mut self.group {
+            if group.wrap_scan.take().is_some() {
+                group.previous.clear();
+                group.load(0, false);
+                return Action::LoadGroup;
+            }
+        }
         if self.help {
             if matches!(key.code, KeyCode::Esc | KeyCode::Char('?'))
                 || (key.code == KeyCode::Char('g') && key.modifiers.contains(KeyModifiers::CONTROL))
@@ -3429,34 +3490,54 @@ impl View {
                 }
                 KeyCode::Esc | KeyCode::Char('q') | KeyCode::Char('G') => Action::CloseGroup,
                 KeyCode::Char('R') => {
-                    group.offset = 0;
                     group.previous.clear();
-                    group.epoch = group.epoch.wrapping_add(1);
-                    group.loading = true;
-                    group.needs_load = true;
+                    group.selected = 0;
+                    group.load(0, false);
                     Action::LoadGroup
                 }
                 KeyCode::Down | KeyCode::Char('j') if !group.loading => {
                     if let Some(page) = &group.page {
-                        group.selected = group
-                            .selected
-                            .saturating_add(1)
-                            .min(page.members.len().saturating_sub(1));
+                        if group.selected + 1 < page.members.len() {
+                            group.selected += 1;
+                        } else if let Some(next) = page.next_offset {
+                            group.previous.push(group.offset);
+                            group.load(next, false);
+                            return Action::LoadGroup;
+                        } else if !page.members.is_empty() {
+                            if group.offset > 0 {
+                                group.previous.clear();
+                                group.load(0, false);
+                                return Action::LoadGroup;
+                            }
+                            group.selected = 0;
+                        }
                     }
                     Action::Redraw
                 }
                 KeyCode::Up | KeyCode::Char('k') if !group.loading => {
-                    group.selected = group.selected.saturating_sub(1);
+                    if group.selected > 0 {
+                        group.selected -= 1;
+                    } else if let Some(previous) = group.previous.pop() {
+                        group.load(previous, true);
+                        return Action::LoadGroup;
+                    } else if let Some(page) = &group.page {
+                        if !page.members.is_empty() {
+                            if let Some(next) = page.next_offset {
+                                group.previous.push(group.offset);
+                                group.wrap_scan = Some(0);
+                                group.load(next, true);
+                                return Action::LoadGroup;
+                            }
+                            group.selected = page.members.len() - 1;
+                        }
+                    }
                     Action::Redraw
                 }
                 KeyCode::Char('n') if !group.loading => {
                     if let Some(next) = group.page.as_ref().and_then(|page| page.next_offset) {
                         group.previous.push(group.offset);
-                        group.offset = next;
                         group.selected = 0;
-                        group.loading = true;
-                        group.needs_load = true;
-                        group.epoch = group.epoch.wrapping_add(1);
+                        group.load(next, false);
                         Action::LoadGroup
                     } else {
                         Action::None
@@ -3464,11 +3545,8 @@ impl View {
                 }
                 KeyCode::Char('b') if !group.loading => {
                     if let Some(previous) = group.previous.pop() {
-                        group.offset = previous;
                         group.selected = 0;
-                        group.loading = true;
-                        group.needs_load = true;
-                        group.epoch = group.epoch.wrapping_add(1);
+                        group.load(previous, false);
                         Action::LoadGroup
                     } else {
                         Action::None
@@ -4855,6 +4933,8 @@ pub async fn terminal(address: &str, stale_after: u64) -> Result<()> {
                     group.epoch = group.epoch.wrapping_add(1);
                     group.offset = 0;
                     group.previous.clear();
+                    group.wrap_scan = None;
+                    group.select_last = false;
                     group.needs_load = state.connected;
                     group.loading = state.connected;
                     if !state.connected { group.error = Some("Connection unavailable".into()); }
@@ -5018,12 +5098,9 @@ pub async fn terminal(address: &str, stale_after: u64) -> Result<()> {
                         group.loading = false;
                         match result {
                             Ok(page) => {
-                                let selected_id = group.page.as_ref().and_then(|old| old.members.get(group.selected)).map(|member| member.id);
-                                group.selected = selected_id.and_then(|id| page.members.iter().position(|member| member.id == id)).unwrap_or(0);
-                                group.page = Some(page);
-                                group.error = None;
+                                group.accept_page(page);
                             }
-                            Err(error) => { group.page = None; group.error = Some(error.to_string()); }
+                            Err(error) => { group.page = None; group.wrap_scan = None; group.error = Some(error.to_string()); }
                         }
                     }
                     if group.needs_load && !view.connection_unavailable { group_trigger.notify_one(); }
@@ -5188,6 +5265,11 @@ pub async fn terminal(address: &str, stale_after: u64) -> Result<()> {
                         if view.busy { continue; }
                         if let Some(action) = view.cancel_wrap_scan("Last-page search cancelled") {
                             action
+                        } else if let Some(group) = view.group.as_mut().filter(|group| group.wrap_scan.is_some()) {
+                            group.wrap_scan = None;
+                            group.previous.clear();
+                            group.load(0, false);
+                            Action::LoadGroup
                         } else {
                             let (width, height) = terminal::size().unwrap_or((0, 0));
                             view.mouse(mouse, width, height)
@@ -5274,7 +5356,7 @@ pub async fn terminal(address: &str, stale_after: u64) -> Result<()> {
                     },
                     Action::OpenGroup(id) => {
                         generation = generation.wrapping_add(1);
-                        view.group = Some(GroupView { id, offset: 0, previous: Vec::new(), selected: 0, page: None, loading: true, needs_load: true, epoch: 0, error: None });
+                        view.group = Some(GroupView { id, offset: 0, previous: Vec::new(), selected: 0, page: None, loading: true, needs_load: true, epoch: 0, error: None, select_last: false, wrap_scan: None });
                         group_trigger.notify_one();
                         display(&mut screen, &mut view)?;
                     },
@@ -6312,7 +6394,11 @@ Ctrl-G opens help anywhere; Ctrl-C quits";
         if view.connection_unavailable {
             println!("Unavailable: connection disconnected.");
         } else if group.loading {
-            println!("Loading requesters...");
+            if group.wrap_scan.is_some() {
+                println!("Finding last requester; press any key to stop.");
+            } else {
+                println!("Loading requesters...");
+            }
         } else if let Some(error) = &group.error {
             println!("Unavailable: {}\r\nR retries.", safe(error));
         } else if let Some(page) = &group.page {
@@ -7656,6 +7742,8 @@ mod tests {
             needs_load: false,
             epoch: 0,
             error: None,
+            select_last: false,
+            wrap_scan: None,
         });
         assert!(matches!(
             view.key(key(KeyCode::Char('S'))),
@@ -9137,6 +9225,82 @@ mod tests {
                 .expect("result row");
             assert_eq!(work.find("work-value"), result.find("done-value"));
         }
+        Ok(())
+    }
+
+    #[test]
+    fn group_navigation_wraps_across_pages_and_keeps_selection() -> Result<()> {
+        let page = |ids: &[i64], next: Option<usize>| -> Result<GroupPage> {
+            let members = ids.iter().map(|id| serde_json::json!({"id":id,"request":{"identity":format!("id{id}"),"agent":"a","question":"Q","options":[]},"answer":null})).collect::<Vec<_>>();
+            Ok(serde_json::from_value(
+                serde_json::json!({"id":1,"members":members,"next_offset":next}),
+            )?)
+        };
+        let mut view = View::new();
+        view.group = Some(GroupView {
+            id: 1,
+            offset: 0,
+            previous: vec![],
+            selected: 0,
+            page: Some(page(&[], None)?),
+            loading: false,
+            needs_load: false,
+            epoch: 0,
+            error: None,
+            select_last: false,
+            wrap_scan: None,
+        });
+        assert!(matches!(view.key(key(KeyCode::Up)), Action::Redraw));
+        assert_eq!(view.group.as_ref().expect("group").selected, 0);
+        view.group.as_mut().expect("group").page = Some(page(&[1], None)?);
+        assert!(matches!(view.key(key(KeyCode::Down)), Action::Redraw));
+        assert_eq!(view.group.as_ref().expect("group").selected, 0);
+        view.group.as_mut().expect("group").page = Some(page(&[1, 2], Some(2))?);
+        assert!(matches!(view.key(key(KeyCode::Up)), Action::LoadGroup));
+        let group = view.group.as_mut().expect("group");
+        assert_eq!(group.offset, 2);
+        group.accept_page(page(&[3, 4], Some(4))?);
+        assert_eq!(group.offset, 4);
+        assert!(group.loading && group.needs_load);
+        group.accept_page(page(&[5, 6], None)?);
+        assert_eq!(
+            group
+                .page
+                .as_ref()
+                .and_then(|p| p.members.get(group.selected))
+                .map(|m| m.id),
+            Some(6)
+        );
+        assert_eq!(group.previous, vec![0, 2]);
+        assert!(group.wrap_scan.is_none());
+        assert!(matches!(view.key(key(KeyCode::Down)), Action::LoadGroup));
+        let group = view.group.as_mut().expect("group");
+        assert_eq!(group.offset, 0);
+        group.accept_page(page(&[1, 2], Some(2))?);
+        assert!(matches!(view.key(key(KeyCode::Up)), Action::LoadGroup));
+        let epoch = view.group.as_ref().expect("group").epoch;
+        assert!(matches!(
+            view.key(key(KeyCode::Char('?'))),
+            Action::LoadGroup
+        ));
+        let group = view.group.as_ref().expect("group");
+        assert_eq!(group.offset, 0);
+        assert!(group.epoch > epoch && group.wrap_scan.is_none());
+        let group = view.group.as_mut().expect("group");
+        group.wrap_scan = Some(0);
+        group.accept_page(page(&[], None)?);
+        assert!(group.wrap_scan.is_none() && group.page.is_none());
+        assert!(group
+            .error
+            .as_deref()
+            .is_some_and(|error| error.contains("changed")));
+        group.wrap_scan = Some(999);
+        group.accept_page(page(&[1], Some(2))?);
+        assert!(group.wrap_scan.is_none());
+        assert!(group
+            .error
+            .as_deref()
+            .is_some_and(|error| error.contains("1000 pages")));
         Ok(())
     }
 
