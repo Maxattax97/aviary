@@ -1,8 +1,8 @@
 # Priority filter implementation plan (SYS-115 / T-124)
 
-The V2 operator filter must make lower-priority pending work inspectable without
-changing stored priorities or queue positions. This is an engineering plan,
-not verification that the terminal filter exists. The existing decision queue orders by
+The V2 operator filter makes lower-priority pending work inspectable without
+changing stored priorities or queue positions. The provisional terminal control
+is `F`, then `0`–`5` for the maximum or `a` for all; `Esc` cancels. The existing decision queue orders by
 an effective importance of 0–5: explicit override, then associated project
 priority, then submitted importance. A filter must use that same resolved value
 and must not mutate the underlying records, positions, versions or retry keys.
@@ -32,7 +32,7 @@ persistent priority override. Pages remain separate snapshots: concurrent
 answers, priority changes and project updates can shift them. It must not be
 presented as a consistent snapshot or as security isolation.
 
-Verification should cover a mixed-priority queue, empty and paged results,
+Remaining verification should cover empty and paged terminal results,
 effective project and explicit-override priorities, duplicates spanning the
 threshold, changing and clearing the filter, stale in-flight results, retained
 drafts, and unchanged stored positions and priorities. Exercise the normal

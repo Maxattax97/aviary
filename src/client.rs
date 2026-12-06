@@ -295,20 +295,30 @@ async fn fetch_decision_count(address: &str) -> Result<u64> {
         .ok_or(crate::error::AppError::InvalidFrame)
 }
 
-async fn fetch_requests(address: &str, offset: usize) -> Result<RequestPage> {
+async fn fetch_requests(
+    address: &str,
+    offset: usize,
+    max_importance: Option<u8>,
+) -> Result<RequestPage> {
+    let operation = match max_importance {
+        Some(max_importance) => Operation::FilteredGroupedDecisionQueue {
+            max_importance,
+            offset,
+            include_seen: true,
+        },
+        None => Operation::GroupedDecisionQueue {
+            offset,
+            include_seen: true,
+        },
+    };
     let page: RequestPage = serde_json::from_value(
-        network::call_with_timeout(
-            address,
-            &Operation::GroupedDecisionQueue {
-                offset,
-                include_seen: true,
-            },
-            READ_TIMEOUT_MS,
-        )
-        .await?,
+        network::call_with_timeout(address, &operation, READ_TIMEOUT_MS).await?,
     )?;
     for request in &page.requests {
         request.request.validate()?;
+        if max_importance.is_some_and(|maximum| request.importance > maximum) {
+            return Err(crate::error::AppError::InvalidFrame);
+        }
         if request.operator_seen.as_ref().is_some_and(|seen| {
             seen.revision <= 0
                 || seen
@@ -2361,6 +2371,8 @@ struct View {
     request_previous: Vec<usize>,
     request_next: Option<usize>,
     request_loaded: bool,
+    request_filter: Option<u8>,
+    filter_edit: bool,
     request_select_last: Option<bool>,
     arrivals: Arrivals,
     composer: Option<Composer>,
@@ -2507,6 +2519,7 @@ impl View {
             || self.suspended_instruction.is_some()
             || self.editing
             || self.priority_edit
+            || self.filter_edit
             || self.history_lookup.is_some()
             || self.search.is_some()
             || self.group.is_some()
@@ -2681,6 +2694,7 @@ impl View {
             || self.suspended_instruction.is_some()
             || self.editing
             || self.priority_edit
+            || self.filter_edit
             || self.history.is_some()
             || self.group.is_some()
             || self.history_lookup.is_some()
@@ -2819,6 +2833,8 @@ impl View {
             request_previous: Vec::new(),
             request_next: None,
             request_loaded: false,
+            request_filter: None,
+            filter_edit: false,
             request_select_last: None,
             arrivals: Arrivals::default(),
             composer: None,
@@ -4101,6 +4117,39 @@ impl View {
             }
             return Action::Redraw;
         }
+        if self.filter_edit {
+            let filter = match key.code {
+                KeyCode::Esc => {
+                    self.filter_edit = false;
+                    return Action::Redraw;
+                }
+                KeyCode::Char('a') => None,
+                KeyCode::Char(c @ '0'..='5') => Some(c as u8 - b'0'),
+                _ => return Action::None,
+            };
+            self.filter_edit = false;
+            if self.request_filter == filter {
+                return Action::Redraw;
+            }
+            self.request_filter = filter;
+            self.reset_request_page();
+            return Action::ReloadRequests;
+        }
+        if key.code == KeyCode::Char('F')
+            && !self.inbox_view
+            && !self.notice_view
+            && !self.resurfacing
+            && !self.editing
+            && !self.priority_edit
+            && self.detail_page.is_none()
+        {
+            if self.suspended_answer.is_some() {
+                self.status = Some("Resume or discard the held answer before filtering".into());
+            } else {
+                self.filter_edit = true;
+            }
+            return Action::Redraw;
+        }
         if key.code == KeyCode::Char('o')
             && key.modifiers.contains(KeyModifiers::CONTROL)
             && !self.editing
@@ -5235,6 +5284,7 @@ pub async fn terminal(address: &str, stale_after: u64) -> Result<()> {
                 } else {
                     let address = address.to_owned();
                     let request_offset = view.request_offset;
+                    let request_filter = view.request_filter;
                     let inbox_view = view.inbox_view;
                     let inbox_offset = view.inbox_offset;
                     let notice_offset = view.notice_offset;
@@ -5247,7 +5297,7 @@ pub async fn terminal(address: &str, stale_after: u64) -> Result<()> {
                                     let started = Instant::now();
                                     fetch_resurfacing(&address, request_offset).await.map(|page| FetchedRequests::Resurfacing(page, started))
                                 } else {
-                                    fetch_requests(&address, request_offset).await.map(FetchedRequests::Normal)
+                                    fetch_requests(&address, request_offset, request_filter).await.map(FetchedRequests::Normal)
                                 }
                             },
                             fetch_notices(&address, notice_offset),
@@ -6243,6 +6293,7 @@ fn display(screen: &mut Screen, view: &mut View) -> Result<()> {
     if view.help {
         let help = "Mouse: drag across text; release copies the selection
 Decisions: h/l request; j/k or 1-9 choose; Enter confirms; f follow-up
+F filter decisions by maximum importance; 0-5 applies, a clears
 G inspect grouped requesters; each answer targets only the displayed request
 d defer; U retry unconfirmed deferral; p importance; c context; o answer detail
 r resurfacing; a acknowledge due item; A retry unconfirmed acknowledgment
@@ -7478,7 +7529,9 @@ fn display_queue_at<B: Backend>(
         property_labels.clear();
         (Vec::new(), list_title.to_string(), "Loading...".to_string())
     };
-    let mut action_status = if view.busy {
+    let mut action_status = if view.filter_edit {
+        Some("Filter decisions: 0–5 maximum · a all · Esc cancels".to_string())
+    } else if view.busy {
         Some("Action in progress; outcome unconfirmed".to_string())
     } else if let Some(status) = &view.status {
         Some(
@@ -7563,10 +7616,17 @@ fn display_queue_at<B: Backend>(
                 view.notices.len().to_string()
             };
             let arrival = "";
-            let heading = if area.width < 60 {
-                format!("Aviary {title} I:i N:{notices}{arrival}")
+            let filter = if !view.inbox_view && !view.notice_view && !view.resurfacing {
+                view.request_filter
+                    .map(|value| format!(" ≤{value}"))
+                    .unwrap_or_default()
             } else {
-                format!("Aviary  {title} | inbox | notices {notices}{arrival} | ? help")
+                String::new()
+            };
+            let heading = if area.width < 60 {
+                format!("Aviary {title}{filter} I:i N:{notices}{arrival}")
+            } else {
+                format!("Aviary  {title}{filter} | inbox | notices {notices}{arrival} | ? help")
             };
             frame.render_widget(
                 Paragraph::new(heading)
@@ -7970,6 +8030,46 @@ mod tests {
                 reason: recommendation.map(|_| "reason".into()),
             },
         }
+    }
+
+    #[test]
+    fn priority_filter_changes_and_clears_without_mutating_drafts() {
+        let mut view = View::new();
+        view.requests = vec![request(None, 1)];
+        view.request_loaded = true;
+        view.request_offset = 10;
+        view.request_previous = vec![0];
+        assert!(matches!(view.key(key(KeyCode::Char('F'))), Action::Redraw));
+        assert!(view.filter_edit);
+        assert!(matches!(
+            view.key(key(KeyCode::Char('1'))),
+            Action::ReloadRequests
+        ));
+        assert_eq!(view.request_filter, Some(1));
+        assert!(
+            view.request_offset == 0 && view.request_previous.is_empty() && !view.request_loaded
+        );
+        assert!(matches!(view.key(key(KeyCode::Char('F'))), Action::Redraw));
+        assert!(matches!(
+            view.key(key(KeyCode::Char('a'))),
+            Action::ReloadRequests
+        ));
+        assert_eq!(view.request_filter, None);
+        view.requests = vec![request(None, 0)];
+        view.request_loaded = true;
+        view.editing = true;
+        view.custom = "draft".into();
+        view.custom_cursor = 5;
+        view.key(key(KeyCode::Char('F')));
+        assert_eq!(view.custom, "draftF");
+        assert!(view.editing && !view.filter_edit);
+        view.key(KeyEvent::new(KeyCode::Char('o'), KeyModifiers::CONTROL));
+        assert!(view.suspended_answer.is_some() && !view.editing);
+        assert!(matches!(view.key(key(KeyCode::Char('F'))), Action::Redraw));
+        assert!(!view.filter_edit && view.request_filter.is_none());
+        view.key(KeyEvent::new(KeyCode::Char('o'), KeyModifiers::CONTROL));
+        assert_eq!(view.custom, "draftF");
+        assert_eq!(view.current().map(|item| item.id), Some(42));
     }
 
     #[test]
