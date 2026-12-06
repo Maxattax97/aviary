@@ -1,6 +1,6 @@
 {
   "snapshot_date": "2026-12-05",
-  "denominator_change": "Initial baseline at 0f7e6fd; 111 countable tickets. V1-32 excluded pending baseline approval.",
+  "denominator_change": "Baseline c5bd470 had 111 countable tickets; P-16.9 adds one V1 ticket, for 112. V1-32 remains excluded pending baseline approval.",
   "tickets": [
     {
       "id": "SL-01",
@@ -2041,6 +2041,16 @@
       "backlog_trace": "SYS-143 / T-152",
       "backlog_state": "Planned / not run",
       "scope_sha256": "7653facedf7a225cab4e3c8c125597a27d480cb85a2b3983dbf96baecfe9b82d"
+    },
+    {
+      "id": "P-16.9",
+      "release": "V1",
+      "criteria_reviewed": false,
+      "criteria": [],
+      "blocker": "Criterion-level evidence audit required",
+      "backlog_trace": "Remove redundant editor carets while preserving the visible block cursor and editing behavior | SYS-144 / T-153",
+      "backlog_state": "Composer and custom-answer cursor fix exercised locally; remaining editor, restoration and representative acceptance remain open.",
+      "scope_sha256": "7e283cf76957c28bad4239d62acb6ed9c57b801444d5f4493a361faef4272230"
     }
   ]
 }

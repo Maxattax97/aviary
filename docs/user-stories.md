@@ -125,6 +125,7 @@ The human must not have to monitor an orchestrator agent's scrolling output or i
 
 - **US-123 [V1]** As an operator, I want client and server builds to report useful version identities, so I can tell which code is running.
 - **US-124 [V1]** As an operator, I want Aviary to investigate safely updating an outdated local service when the TUI starts, so a version mismatch can be resolved conveniently without risking communications.
+- **US-125 [V1]** As an Aviary operator editing text, such as composing a message, I want one visible block cursor at my insertion point, so I can see where I'm typing without a second, redundant caret underneath it.
 
 ### F. Distributed collaboration and access
 

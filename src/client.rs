@@ -5334,7 +5334,9 @@ fn preview_at_cursor(
     for index in start..=end {
         if index == cursor {
             cursor_offset = shown.chars().count();
-            shown.push('_');
+            if index == end {
+                shown.push(' ');
+            }
         }
         if index == end {
             break;
@@ -5649,7 +5651,7 @@ Ctrl-G opens help anywhere; Ctrl-C quits";
                     width.saturating_sub(6),
                 );
                 let row = output.lines().count() + 1;
-                println!("Choose recipient on channel all\r\nName: {visible}\r\n{}^\r\nEnter selects a nonempty name; Ctrl-D selects group; Esc cancels.", " ".repeat(column + 6));
+                println!("Choose recipient on channel all\r\nName: {visible}\r\nEnter selects a nonempty name; Ctrl-D selects group; Esc cancels.");
                 return render_with_cursor(
                     screen,
                     view,
@@ -5703,7 +5705,7 @@ Ctrl-G opens help anywhere; Ctrl-C quits";
                 )
             };
             let body_row = output.lines().count() + 3;
-            println!("{title}\r\n{destination}\r\n{target}\r\n{visible}\r\n{}^\r\nEnter sends; Ctrl-N newline; ←/→ moves; Esc discards.", " ".repeat(cursor_column));
+            println!("{title}\r\n{destination}\r\n{target}\r\n{visible}\r\nEnter sends; Ctrl-N newline; ←/→ moves; Esc discards.");
             if view.busy {
                 println!("Sending — outcome unconfirmed.");
             }
@@ -5736,7 +5738,10 @@ Ctrl-G opens help anywhere; Ctrl-C quits";
             let (visible, column, highlighted) =
                 draft_preview(field, composer.cursor, composer.selection_anchor, width);
             let body_row = output.lines().count() + 1;
-            println!("Compose reply: {}\r\n{visible}\r\n{}^\r\nEnter continues; Esc cancels; Ctrl-G help.", reply_labels.get(composer.stage).unwrap_or(&""), " ".repeat(column));
+            println!(
+                "Compose reply: {}\r\n{visible}\r\nEnter continues; Esc cancels; Ctrl-G help.",
+                reply_labels.get(composer.stage).unwrap_or(&"")
+            );
             return render_with_cursor(
                 screen,
                 view,
@@ -5782,10 +5787,7 @@ Ctrl-G opens help anywhere; Ctrl-C quits";
                 );
                 let row = output.lines().count();
                 let column = prefix.len() + column;
-                println!(
-                    "{prefix}{visible}\r\n{}^\r\nEnter opens; Esc cancels.",
-                    " ".repeat(column)
-                );
+                println!("{prefix}{visible}\r\nEnter opens; Esc cancels.");
                 cursor = Some((row, column));
                 selection = selected.map(|(lo, hi)| (row, prefix.len() + lo, prefix.len() + hi));
             }

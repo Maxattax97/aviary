@@ -199,3 +199,4 @@ Active V1 scope. P-16.8 is a feasibility investigation; any replacement design m
 | P-16.6 | P2 | V1-14 | V1 | Expose client and service build identities | SYS-141 / T-150 | Planned / not run |
 | P-16.7 | P2 | P-09.3 | V1 | Clarify decision authorship guidance | SYS-142 / T-151 | Planned / not run |
 | P-16.8 | P2 | P-16.6, P-15.1 | V1 | Investigate safe local daemon replacement | SYS-143 / T-152 | Planned / not run |
+| P-16.9 | P2 | P-09.1 | V1 | Remove redundant editor carets while preserving the visible block cursor and editing behavior | SYS-144 / T-153 | Composer and custom-answer cursor fix exercised locally; remaining editor, restoration and representative acceptance remain open. |

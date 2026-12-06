@@ -1049,3 +1049,9 @@ local evidence, not exhaustive scheduling, future mutation-path coverage, or
 live terminal acceptance.
 
 See [local operator seen-state evidence](evidence/operator-seen-local.md) for the isolated increment and its limitations.
+
+## Editor cursor fix (T-153, 2026-12-05)
+
+The isolated composer and custom-answer checks and their limitations are recorded
+in [local editor cursor evidence](evidence/editor-cursor-local.md). The remaining
+editor matrix and representative acceptance remain open.

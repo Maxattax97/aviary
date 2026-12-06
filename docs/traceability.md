@@ -150,6 +150,7 @@
 | SYS-141 | US-123 | V1 | T-150 | P-16.6 | Planned / not run |
 | SYS-142 | US-120 | V1 | T-151 | P-16.7 | Planned / not run |
 | SYS-143 | US-124 | V1 | T-152 | P-16.8 | Planned / not run |
+| SYS-144 | US-125, US-082 | V1 | T-153 | P-16.9 | Composer and custom-answer cursor exercised locally; remaining editors and acceptance open |
 
 ## Stories to requirements
 
@@ -227,7 +228,7 @@ Every active story traces to at least one requirement. Requirements inherited fr
 | US-078 | V1 | SYS-065 |
 | US-079 | V1 | SYS-066 |
 | US-081 | V1 | SYS-070, SYS-071 |
-| US-082 | V1 | SYS-075 |
+| US-082 | V1 | SYS-075, SYS-144 |
 | US-085 | V1 | SYS-080 |
 | US-086 | V1 | SYS-079 |
 | US-088 | V1 | SYS-083 |
@@ -258,6 +259,7 @@ Every active story traces to at least one requirement. Requirements inherited fr
 | US-122 | V1 | SYS-140 |
 | US-123 | V1 | SYS-141 |
 | US-124 | V1 | SYS-143 |
+| US-125 | V1 | SYS-144 |
 
 ## Historical integration evidence
 

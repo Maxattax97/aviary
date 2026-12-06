@@ -47,8 +47,7 @@ def main():
                     lines = screen().splitlines()
                     if "A鳥" in lines:
                         row = lines.index("A鳥")
-                        if row + 1 < len(lines) and "^" in lines[row + 1]:
-                            assert lines[row + 1].index("^") == 3, lines
+                        if row + 1 < len(lines) and "^" not in lines[row + 1]:
                             cursor = tmux("display-message", "-p", "-t", "aviary:", "#{cursor_x},#{cursor_y},#{cursor_flag},#{cursor_style}").stdout.strip()
                             assert cursor.startswith(f"3,{row},1,"), cursor
                             break
@@ -76,9 +75,10 @@ def main():
                 deadline = time.monotonic() + 8
                 while time.monotonic() < deadline:
                     lines = screen().splitlines()
-                    row = next((i for i, line in enumerate(lines) if "Custom answer: A鳥_" in line), None)
+                    row = next((i for i, line in enumerate(lines) if "Custom answer: A鳥" in line), None)
                     if row is not None:
-                        column = lines[row].index("_") + 1  # The wide character occupies two cells.
+                        assert "A鳥_" not in lines[row], lines
+                        column = lines[row].index("A鳥") + 3  # The wide character occupies two cells.
                         cursor = tmux("display-message", "-p", "-t", "aviary:", "#{cursor_x},#{cursor_y},#{cursor_flag}").stdout.strip()
                         assert cursor == f"{column},{row},1", (cursor, lines)
                         break
@@ -96,7 +96,7 @@ def main():
                     raise AssertionError("cursor remained visible after leaving editor")
             finally:
                 tmux("kill-server", check=False)
-    print("Instruction editing preserves Unicode graphemes and caret alignment")
+    print("Instruction editing preserves Unicode graphemes and block cursor alignment")
 
 
 if __name__ == "__main__":

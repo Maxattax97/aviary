@@ -634,3 +634,10 @@ Use aligned, table-like properties where they improve scanning; use terminal-sch
 Notice priority is primary, with agent reordering confined to equal-priority groups as a provisional decision consistent with decisions. Define missing-priority semantics, stable initial tie order, concurrency, retry, pagination and migration before implementation. List wrap applies to selection, not text editing or scrolling; reconcile the requested h/up and l/down bindings with existing j/k and any horizontal-navigation bindings before changing keys.
 
 Build identity should identify both actual client and running service, with an explicit unknown revision when unavailable. Investigate automatic replacement only for a positively identified local service: process ownership, version comparison, remote endpoints, schema compatibility, connected agents, in-flight acknowledgments, restart failure and recovery need design and evidence. Do not assume a mismatch means a compatible upgrade or authorize a restart from this request. Agent guidance should name actors explicitly; preserve submitted content verbatim rather than rewriting it.
+
+## Terminal editor cursor (2026-12-05)
+
+Use the terminal block cursor as the insertion indicator. Do not draw a second
+caret below text or an underscore inside the custom answer; retain a blank cell
+at an end-of-text insertion point. Cursor movement and terminal restoration remain
+part of T-153, including editor paths not yet exercised locally.
