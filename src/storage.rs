@@ -443,6 +443,14 @@ impl Storage {
                 offset,
                 include_seen,
             } => self.grouped_decision_queue(offset, include_seen).await,
+            Operation::FilteredGroupedDecisionQueue {
+                max_importance,
+                offset,
+                include_seen,
+            } => {
+                self.filtered_grouped_decision_queue(offset, include_seen, max_importance)
+                    .await
+            }
             Operation::DecisionGroupPage {
                 id,
                 offset,

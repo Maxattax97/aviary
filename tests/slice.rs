@@ -2139,6 +2139,150 @@ fn recipient_retrieves_messages_accepted_while_disconnected() -> TestResult<()> 
 }
 
 #[test]
+fn filtered_grouped_queue_uses_effective_member_priority_without_mutation() -> TestResult<()> {
+    let listener = TcpListener::bind("127.0.0.1:0")?;
+    let address = listener.local_addr()?.to_string();
+    drop(listener);
+    let directory =
+        std::env::temp_dir().join(format!("aviary-filtered-queue-{}", std::process::id()));
+    std::fs::create_dir_all(&directory)?;
+    let path = directory.join("test.sqlite");
+    let server = start_server(path.to_str().ok_or("non-UTF-8 path")?, &address)?;
+    let submit = |identity: &str, agent: &str, question: &str, importance: u8| -> TestResult<i64> {
+        call(
+            &address,
+            json!({"op":"submit","request":{"identity":identity,"agent":agent,
+            "question":question,"options":[],"importance":importance}}),
+        )?["id"]
+            .as_i64()
+            .ok_or_else(|| "missing decision id".into())
+    };
+    let low = submit("filter-low", "low-agent", "duplicate", 1)?;
+    let high = submit("filter-high", "high-agent", "duplicate", 5)?;
+    let inherited = submit("filter-inherited", "agent", "project", 0)?;
+    call(
+        &address,
+        json!({"op":"create_project","id":"filter-project","description":"work","status":"in_progress","priority":4}),
+    )?;
+    call(
+        &address,
+        json!({"op":"associate_decision","id":inherited,"project_id":"filter-project"}),
+    )?;
+    let before = call(&address, json!({"op":"grouped_decision_queue"}))?;
+    let ungrouped = call(&address, json!({"op":"decision_queue"}))?;
+    assert_eq!(before["requests"][0]["id"], high);
+    let filtered = call(
+        &address,
+        json!({"op":"filtered_grouped_decision_queue","max_importance":1}),
+    )?;
+    assert_eq!(
+        filtered["requests"]
+            .as_array()
+            .ok_or("missing requests")?
+            .len(),
+        1
+    );
+    assert_eq!(filtered["requests"][0]["id"], low);
+    assert_eq!(filtered["requests"][0]["importance"], 1);
+    assert_eq!(filtered["requests"][0]["pending_count"], 2);
+    assert_eq!(
+        call(&address, json!({"op":"grouped_decision_queue"}))?,
+        before
+    );
+    assert_eq!(call(&address, json!({"op":"decision_queue"}))?, ungrouped);
+    call(
+        &address,
+        json!({"op":"set_importance","id":inherited,"importance":1}),
+    )?;
+    let overridden = call(
+        &address,
+        json!({"op":"filtered_grouped_decision_queue","max_importance":1}),
+    )?;
+    assert!(overridden["requests"]
+        .as_array()
+        .ok_or("missing requests")?
+        .iter()
+        .any(|item| item["id"] == inherited));
+    call(&address, json!({"op":"clear_importance","id":inherited}))?;
+    // The explicit override operations legitimately change versions; compare the
+    // queue immediately before and after a read to prove the filter itself does not.
+    let restored = call(&address, json!({"op":"decision_queue"}))?;
+    call(
+        &address,
+        json!({"op":"filtered_grouped_decision_queue","max_importance":1}),
+    )?;
+    assert_eq!(call(&address, json!({"op":"decision_queue"}))?, restored);
+    assert_eq!(
+        call(
+            &address,
+            json!({"op":"filtered_grouped_decision_queue","max_importance":6})
+        )?["error"],
+        "invalid request"
+    );
+    assert_eq!(
+        ungrouped["requests"]
+            .as_array()
+            .ok_or("missing requests")?
+            .len(),
+        3
+    );
+    drop(server);
+    std::fs::remove_dir_all(directory)?;
+    Ok(())
+}
+
+#[test]
+fn filtered_grouped_queue_pages_only_matching_items() -> TestResult<()> {
+    let listener = TcpListener::bind("127.0.0.1:0")?;
+    let address = listener.local_addr()?.to_string();
+    drop(listener);
+    let directory =
+        std::env::temp_dir().join(format!("aviary-filter-pages-{}", std::process::id()));
+    std::fs::create_dir_all(&directory)?;
+    let path = directory.join("test.sqlite");
+    let server = start_server(path.to_str().ok_or("non-UTF-8 path")?, &address)?;
+    let mut matching = Vec::new();
+    for index in 0..4 {
+        let importance = if index == 0 { 5 } else { 0 };
+        let request = json!({"identity":format!("filter-page-{index}"),"agent":"agent",
+            "question":format!("request-{index}"),"context":"x".repeat(350_000),"options":[],"importance":importance});
+        let id = call(&address, json!({"op":"submit","request":request}))?["id"]
+            .as_i64()
+            .ok_or("missing id")?;
+        if importance == 0 {
+            matching.push(id);
+        }
+    }
+    let mut offset = 0_u64;
+    let mut ids = Vec::new();
+    let mut pages = 0;
+    loop {
+        let page = call_version(
+            &address,
+            json!({"op":"filtered_grouped_decision_queue","max_importance":0,"offset":offset}),
+            2,
+        )?;
+        let requests = page["requests"].as_array().ok_or("missing requests")?;
+        for item in requests {
+            ids.push(item["id"].as_i64().ok_or("missing id")?);
+        }
+        pages += 1;
+        match page["next_offset"].as_u64() {
+            Some(next) => {
+                assert!(next > offset);
+                offset = next;
+            }
+            None => break,
+        }
+    }
+    assert!(pages > 1);
+    assert_eq!(ids, matching);
+    drop(server);
+    std::fs::remove_dir_all(directory)?;
+    Ok(())
+}
+
+#[test]
 fn inbox_wait_ignores_unrelated_group_and_receives_eligible_group() -> TestResult<()> {
     let listener = TcpListener::bind("127.0.0.1:0")?;
     let address = listener.local_addr()?.to_string();

@@ -230,6 +230,29 @@ impl Storage {
         offset: usize,
         include_seen: bool,
     ) -> Result<Value> {
+        self.grouped_decision_queue_inner(offset, include_seen, i64::MAX)
+            .await
+    }
+
+    pub(super) async fn filtered_grouped_decision_queue(
+        &self,
+        offset: usize,
+        include_seen: bool,
+        max_importance: u8,
+    ) -> Result<Value> {
+        if max_importance > 5 {
+            return Err(AppError::InvalidRequest);
+        }
+        self.grouped_decision_queue_inner(offset, include_seen, i64::from(max_importance))
+            .await
+    }
+
+    async fn grouped_decision_queue_inner(
+        &self,
+        offset: usize,
+        include_seen: bool,
+        max_importance: i64,
+    ) -> Result<Value> {
         let mut tx = self.pool.begin().await?;
         let missing: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM requests r LEFT JOIN decision_queue_positions p ON p.request_id=r.id WHERE r.answer IS NULL AND p.request_id IS NULL)").fetch_one(&mut *tx).await?;
         if missing {
@@ -238,7 +261,7 @@ impl Storage {
         let mut page = PageBuilder::new(offset);
         let mut more = false;
         if let Ok(offset) = i64::try_from(offset) {
-            let sql = format!("WITH keyed AS (SELECT r.id, r.payload, (r.answer IS NULL) AS is_pending, COALESCE(a.importance, pr.priority, json_extract(r.payload,'$.importance'),0) AS importance, p.position, p.version, dp.project_id, r.received_at, {GROUP_KEY} AS group_key FROM requests r LEFT JOIN decision_queue_positions p ON p.request_id=r.id LEFT JOIN request_attention a ON a.request_id=r.id LEFT JOIN decision_projects dp ON dp.request_id=r.id LEFT JOIN projects pr ON pr.id=dp.project_id), ranked AS (SELECT *, SUM(is_pending) OVER (PARTITION BY group_key) AS pending_count, COUNT(*) OVER (PARTITION BY group_key) AS total_count, ROW_NUMBER() OVER (PARTITION BY group_key ORDER BY is_pending DESC, importance DESC, position, id) AS rank FROM keyed) SELECT q.id,q.payload,q.importance,q.position,q.version,q.project_id,q.received_at,q.pending_count,q.total_count,s.revision,s.seen_revision FROM ranked q JOIN operator_record_revisions s ON s.kind='decision' AND s.record_id=q.id WHERE q.rank=1 AND q.is_pending=1 ORDER BY q.importance DESC,q.position,q.id LIMIT -1 OFFSET ?");
+            let sql = format!("WITH keyed AS (SELECT r.id, r.payload, (r.answer IS NULL) AS is_pending, COALESCE(a.importance, pr.priority, json_extract(r.payload,'$.importance'),0) AS importance, p.position, p.version, dp.project_id, r.received_at, {GROUP_KEY} AS group_key FROM requests r LEFT JOIN decision_queue_positions p ON p.request_id=r.id LEFT JOIN request_attention a ON a.request_id=r.id LEFT JOIN decision_projects dp ON dp.request_id=r.id LEFT JOIN projects pr ON pr.id=dp.project_id), ranked AS (SELECT *, SUM(is_pending) OVER (PARTITION BY group_key) AS pending_count, COUNT(*) OVER (PARTITION BY group_key) AS total_count, ROW_NUMBER() OVER (PARTITION BY group_key ORDER BY (is_pending=1 AND importance<=?) DESC, is_pending DESC, importance DESC, position, id) AS rank FROM keyed) SELECT q.id,q.payload,q.importance,q.position,q.version,q.project_id,q.received_at,q.pending_count,q.total_count,s.revision,s.seen_revision FROM ranked q JOIN operator_record_revisions s ON s.kind='decision' AND s.record_id=q.id WHERE q.rank=1 AND q.is_pending=1 AND q.importance<=? ORDER BY q.importance DESC,q.position,q.id LIMIT -1 OFFSET ?");
             let mut rows = sqlx::query_as::<
                 _,
                 (
@@ -255,6 +278,8 @@ impl Storage {
                     Option<i64>,
                 ),
             >(&sql)
+            .bind(max_importance)
+            .bind(max_importance)
             .bind(offset)
             .fetch(&mut *tx);
             while let Some((

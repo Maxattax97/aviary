@@ -162,6 +162,13 @@ pub enum Operation {
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         include_seen: bool,
     },
+    FilteredGroupedDecisionQueue {
+        max_importance: u8,
+        #[serde(default)]
+        offset: usize,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        include_seen: bool,
+    },
     DecisionGroupPage {
         id: i64,
         #[serde(default)]
