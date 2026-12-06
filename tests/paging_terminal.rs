@@ -440,6 +440,31 @@ fn priority_filter_selects_low_member_and_clears_without_mutation() -> TestResul
     wait_for(&fixture.socket, &format!("Decision #{}", ids[0]))?;
     tmux(&fixture.socket, &["send-keys", "-t", "aviary:", "F", "a"])?;
     wait_for(&fixture.socket, &format!("Decision #{}", ids[1]))?;
+    tmux(&fixture.socket, &["send-keys", "-t", "aviary:", "F", "0"])?;
+    wait_for(&fixture.socket, "Decisions ≤0")?;
+    wait_for(&fixture.socket, "No decisions")?;
+    tmux(&fixture.socket, &["send-keys", "-t", "aviary:", "F", "a"])?;
+    wait_for(&fixture.socket, &format!("Decision #{}", ids[1]))?;
+    // Hold the disposable service while changing filters, so the earlier
+    // refresh cannot complete before the newer unfiltered request is selected.
+    assert!(Command::new("kill")
+        .args(["-STOP", &fixture.service.id().to_string()])
+        .status()?
+        .success());
+    tmux(&fixture.socket, &["send-keys", "-t", "aviary:", "F", "1"])?;
+    wait_for(&fixture.socket, "Decisions ≤1")?;
+    wait_for(&fixture.socket, "Loading...")?;
+    thread::sleep(Duration::from_millis(100));
+    tmux(&fixture.socket, &["send-keys", "-t", "aviary:", "F"])?;
+    wait_for(&fixture.socket, "Filter decisions:")?;
+    tmux(&fixture.socket, &["send-keys", "-t", "aviary:", "a"])?;
+    wait_for(&fixture.socket, "Aviary  Decisions | inbox")?;
+    wait_for(&fixture.socket, "Loading...")?;
+    assert!(Command::new("kill")
+        .args(["-CONT", &fixture.service.id().to_string()])
+        .status()?
+        .success());
+    wait_for(&fixture.socket, &format!("Decision #{}", ids[1]))?;
     assert_eq!(call(&address, json!({"op":"decision_queue"}))?, before);
     for id in ids {
         assert!(call(&address, json!({"op":"get","id":id}))?["answer"].is_null());
