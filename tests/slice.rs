@@ -101,6 +101,24 @@ fn installed_binary_exposes_matching_skill_and_reference() -> TestResult<()> {
 }
 
 #[test]
+fn build_info_reports_the_running_client() -> TestResult<()> {
+    let output = Command::new(env!("CARGO_BIN_EXE_aviary"))
+        .arg("build-info")
+        .output()?;
+    assert!(output.status.success());
+    let value: Value = serde_json::from_slice(&output.stdout)?;
+    assert_eq!(value["client"]["version"], env!("CARGO_PKG_VERSION"));
+    assert!(
+        value["client"]["revision"].is_null()
+            || value["client"]["revision"].as_str().is_some_and(
+                |s| matches!(s.len(), 40 | 64) && s.bytes().all(|c| c.is_ascii_hexdigit())
+            )
+    );
+    assert!(value.get("service").is_none());
+    Ok(())
+}
+
+#[test]
 fn default_paths_and_legacy_guard_are_working_directory_independent() -> TestResult<()> {
     let directory = std::env::temp_dir().join(format!("aviary-path-cli-{}", std::process::id()));
     let first = directory.join("first");
@@ -1125,6 +1143,14 @@ fn channel_routing_and_durable_retry() -> TestResult<()> {
     let path = directory.join("test.sqlite");
     let database = path.to_str().ok_or("database path is not UTF-8")?;
     let server = start_server(database, &address)?;
+    let info = call(&address, json!({"op":"service_info"}))?;
+    let output = Command::new(env!("CARGO_BIN_EXE_aviary"))
+        .args(["build-info", "--service", &address])
+        .output()?;
+    assert!(output.status.success());
+    let builds: Value = serde_json::from_slice(&output.stdout)?;
+    assert_eq!(builds["client"], builds["service"]);
+    assert_eq!(builds["service"], info["build"]);
     let create = json!({"op":"create_channel","channel":{"name":"team","members":["a","b","c"]}});
     let channel = call(&address, create.clone())?;
     assert_eq!(

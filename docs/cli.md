@@ -6,6 +6,17 @@ This is the **provisional** contract for the Aviary version in this repository. 
 
 `aviary serve [DB] [BIND]` starts the service, defaulting to the per-user database and `127.0.0.1:7432`; an explicit DB remains supported. `aviary paths` prints the database and detached-service log paths as JSON. They use absolute `XDG_DATA_HOME` and `XDG_STATE_HOME` bases, falling back to `HOME/.local/share` and `HOME/.local/state`. Default startup refuses when legacy SQLite files are found in the current directory; `aviary data-transition` prints the non-overwriting offline backup guide. `aviary tui` starts or reuses a local service at `127.0.0.1:7432`; `aviary tui --local-address 127.0.0.1:PORT` selects another IPv4 loopback endpoint. Both verify service protocol and canonical database path. An explicit positional `aviary tui ADDRESS` only connects and never starts a service. The local child continues after TUI exit and logs to the per-user state path. A startup timeout is an unknown outcome: the child may still start. `aviary call ADDRESS JSON` sends one operation; ADDRESS is `host:port`, and JSON is one serialized object. Use `aviary call ADDRESS - < operation.json` to read one JSON operation from standard input until EOF; this avoids operating-system command-line argument limits. Input is limited to 1 MiB including whitespace, and the serialized wire envelope must also fit the request frame limit. Malformed or oversized input exits nonzero before sending. `aviary wait ADDRESS ID` waits for a decision answer or deferral event, while `aviary wait-message ADDRESS ID` waits for a direct message response. Both subscribe to change hints and reread durable state; they exit on a connection or service error. Restart with the retained ID and, for a consumed deferral, its event cursor after an interruption.
 
+`aviary build-info` reports the running client executable's package version and
+build-supplied source revision as JSON. Add `--service ADDRESS` to query that
+service's build identity; an older, unreachable or unrecognized service has a
+null identity, with an error string when the query fails. In the terminal,
+open the overview with `v` and press `b` to inspect client and service builds.
+Builds have an unknown revision by default. A builder may set
+`AVIARY_SOURCE_REVISION` to the full 40- or 64-character hexadecimal source
+commit when building from that exact source; otherwise leave it unset. The
+revision is a build-supplied claim, not a checksum of the executable, and the
+service reports its own identity over the trusted, unauthenticated connection.
+
 Successful `call` and completed `wait` commands write one JSON object to stdout and exit zero. Errors produce a nonzero exit and diagnostic text on stderr; error strings are not a stable machine-readable error-code API. The CLI uses a version-2 ZeroMQ envelope with a 1 MiB request limit and a 3 MiB response limit, including each envelope. An operation or response can exceed its limit even if an individual field is smaller. Upgrade the service before version-2 clients; version-1 clients remain supported with a 1 MiB response limit. `call` has a ten-second send and receive timeout; an interrupted or timed-out operation may already have committed.
 
 Decision, message, reply, and notice submissions each require a caller-supplied, deployment-wide unique `identity`. Retain the identity and exact content before sending. For an unknown outcome, retry the same operation and content with the same identity: the service returns its original ID for an identical retry and rejects a conflicting reuse. A successful application response follows the SQLite commit. This identity mechanism does **not** apply to operator answers: a second answer is rejected, so retrieve the request's answer before deciding what to do after an uncertain answer. IDs for different record kinds can overlap; use the right operation and history root kind.
@@ -59,7 +70,7 @@ The table lists the JSON object supplied to `call` and the success result. Strin
 
 | Operation | Input object | Success result and notes |
 | --- | --- | --- |
-| Service identity | `{"op":"service_info"}` | Returns service name, protocol version, canonical database path and current process ID. This is an operational identity check, not authentication. |
+| Service identity | `{"op":"service_info"}` | Returns service name, protocol version, canonical database path, current process ID and `build` version/revision. The optional revision is supplied at build time and null when unavailable. This is an operational identity check, not authentication. |
 | Overview | `{"op":"overview"}` | Returns `{"decisions":N,"messages":N,"notices":N}` from one database snapshot: unanswered decisions, retained messages addressed to `operator`, and undismissed completion notices. Messages are not an unread count. |
 | Pending decision count | `{"op":"decision_count"}` | Returns `{"count":N}` for all unanswered decisions, including deferred ones. |
 | Manage project | `{"op":"create_project","id":"launch","description":"Launch","status":"in_progress","priority":4}` | `update_project` takes the same fields for an existing project. State is `in_progress`, `blocked` or `completed`; priority is 0–5. `associate_decision` takes a decision `id` and `project_id`, which can be null to remove the link. |

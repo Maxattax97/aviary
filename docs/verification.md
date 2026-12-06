@@ -1061,3 +1061,6 @@ the installed skill example and its remaining acceptance gap.
 
 See [local notice-order evidence](evidence/notice-order-local.md) for the isolated
 ordering increment, its checks and limitations.
+
+See [local build-identity evidence](evidence/build-identity-local.md) for the
+independently running binaries, older-service fallback and remaining limits.

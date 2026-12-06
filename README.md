@@ -74,7 +74,7 @@ An answered decision can receive a separate linked correction through the [CLI o
 | `V` / `S` | In history, inspect the root record snapshot / mark that revision seen; `S` also marks the selected inbox, notice or group member |
 | `G` | Inspect the original requesters and answer states in the selected decision group |
 | `/` | Search retained records; Enter opens the selected result |
-| `v` | Show the operator overview; press `p` for in-flight projects or `a` for reported agent statuses |
+| `v` | Show the operator overview; press `p` for projects, `a` for agent statuses, or `b` for client and service build identities |
 | `r` | Open or leave the resurfacing view from Decisions; `a` acknowledges a due item and `A` retries an unconfirmed acknowledgment |
 | `d`, `p` then `0`–`5` | Defer to the bottom of this priority; override importance |
 | `f` | Compose a follow-up to the originating agent from a decision or notice |

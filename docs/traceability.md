@@ -147,7 +147,7 @@
 | SYS-138 | US-097 | V1 | T-147 | P-16.3 | Planned / not run |
 | SYS-139 | US-119 | V1 | T-148 | P-16.4 | Local ordering, swap, retry, migration and tmux refresh exercised; revision-bound and broader acceptance open. |
 | SYS-140 | US-122 | V1 | T-149 | P-16.5 | Planned / not run |
-| SYS-141 | US-123 | V1 | T-150 | P-16.6 | Planned / not run |
+| SYS-141 | US-123 | V1 | T-150 | P-16.6 | Build metadata and CLI/overview paths implemented; differing builds, compatibility and live terminal acceptance open |
 | SYS-142 | US-120 | V1 | T-151 | P-16.7 | Installed example and unchanged custom answer locally exercised; representative guidance review open |
 | SYS-143 | US-124 | V1 | T-152 | P-16.8 | Planned / not run |
 | SYS-144 | US-125, US-082 | V1 | T-153 | P-16.9 | Composer and custom-answer cursor exercised locally; remaining editors and acceptance open |

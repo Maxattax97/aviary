@@ -365,7 +365,7 @@ pub async fn serve(database_path: &str, address: &str, ready: bool) -> Result<()
             Err(AppError::InvalidFrame)
         } else if matches!(&request.operation, Operation::ServiceInfo) {
             Ok(
-                json!({"service":"aviary", "protocol":VERSION, "database":database, "pid":std::process::id()}),
+                json!({"service":"aviary", "protocol":VERSION, "database":database, "pid":std::process::id(), "build":crate::build_info::current()}),
             )
         } else if subscribing {
             if subscribers.len() >= MAX_SUBSCRIBERS {

@@ -2019,8 +2019,8 @@
       "criteria": [],
       "blocker": "Criterion-level evidence audit required",
       "backlog_trace": "SYS-141 / T-150",
-      "backlog_state": "Planned / not run",
-      "scope_sha256": "9423929f66711d4e529664e5f01a3c8a866d4aeca7840d5f38f34c61b18c8850"
+      "backlog_state": "Distinct client/service revisions and old-service fallback exercised locally in CLI and tmux; revision-bound and representative acceptance remain open.",
+      "scope_sha256": "fe3fb7be4c516097ef1b77574015f1eba35c5e2727a94a08737289c9c73da0fc"
     },
     {
       "id": "P-16.7",

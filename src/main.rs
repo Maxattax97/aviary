@@ -1,5 +1,6 @@
 //! Aviary service, command-line client, and operator terminal interface.
 
+mod build_info;
 mod client;
 mod error;
 mod network;
@@ -77,6 +78,12 @@ enum Command {
     },
     /// Print the default local database and log paths without creating them.
     Paths,
+    /// Print this executable's build identity and, optionally, the service's.
+    BuildInfo {
+        /// Query the service at this address; missing build data is reported as unknown.
+        #[arg(long)]
+        service: Option<String>,
+    },
     /// Print the offline legacy-data transition guide.
     DataTransition,
     /// Wait for a message response.
@@ -153,6 +160,33 @@ impl Command {
             }
             Self::Paths => {
                 println!("{}", serde_json::to_string(&startup::default_paths()?)?);
+                Ok(())
+            }
+            Self::BuildInfo { service } => {
+                let mut output = serde_json::json!({"client": build_info::current()});
+                if let Some(address) = service {
+                    match network::call_with_timeout(&address, &Operation::ServiceInfo, 2_000).await
+                    {
+                        Ok(info)
+                            if info.get("service").and_then(serde_json::Value::as_str)
+                                == Some("aviary") =>
+                        {
+                            output["service"] = info
+                                .get("build")
+                                .and_then(build_info::from_service)
+                                .map_or(serde_json::Value::Null, |build| serde_json::json!(build));
+                        }
+                        Ok(_) => {
+                            output["service"] = serde_json::Value::Null;
+                            output["service_error"] = "unrecognized service".into();
+                        }
+                        Err(error) => {
+                            output["service"] = serde_json::Value::Null;
+                            output["service_error"] = error.to_string().into();
+                        }
+                    }
+                }
+                println!("{output}");
                 Ok(())
             }
             Self::DataTransition => {

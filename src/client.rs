@@ -1188,6 +1188,8 @@ fn agent_status_lines(page: &AgentStatusPage, width: usize) -> Vec<String> {
 
 #[derive(Default)]
 struct OverviewView {
+    service_build: Option<(String, Option<String>)>,
+    build_mode: bool,
     counts: Option<OverviewCounts>,
     projects: Option<Vec<ProjectRecord>>,
     error: Option<String>,
@@ -1286,6 +1288,7 @@ type OverviewBase = (OverviewCounts, Vec<ProjectRecord>, AgentStatusPage);
 type OverviewFetch = (
     Result<OverviewBase>,
     Result<SharedWorkReportPage>,
+    Option<(String, Option<String>)>,
     bool,
     usize,
 );
@@ -1341,7 +1344,7 @@ async fn fetch_overview(
             offset: shared_offset,
         }
     };
-    let (base, shared) = tokio::join!(
+    let (base, shared, identity) = tokio::join!(
         async {
             tokio::try_join!(
                 network::call_with_timeout(address, &Operation::Overview, READ_TIMEOUT_MS),
@@ -1349,7 +1352,8 @@ async fn fetch_overview(
                 network::call_with_timeout(address, &agent_operation, READ_TIMEOUT_MS),
             )
         },
-        network::call_with_timeout(address, &shared_operation, READ_TIMEOUT_MS)
+        network::call_with_timeout(address, &shared_operation, READ_TIMEOUT_MS),
+        network::call_with_timeout(address, &Operation::ServiceInfo, READ_TIMEOUT_MS)
     );
     let base = base.and_then(|(counts, projects, agents)| {
         let counts = serde_json::from_value(counts)?;
@@ -1361,7 +1365,16 @@ async fn fetch_overview(
         Ok((counts, projects.projects, agents))
     });
     let shared = shared.and_then(|value| decode_work_page(value, independent, shared_offset));
-    (base, shared, independent, shared_offset)
+    let identity = identity.ok().and_then(|info| {
+        if info.get("service").and_then(serde_json::Value::as_str) != Some("aviary") {
+            return None;
+        }
+        let build = info
+            .get("build")
+            .and_then(crate::build_info::from_service)?;
+        Some((build.version.to_owned(), build.revision.map(str::to_owned)))
+    });
+    (base, shared, identity, independent, shared_offset)
 }
 
 #[derive(Default)]
@@ -3297,13 +3310,26 @@ impl View {
                     Action::CloseOverview
                 }
                 KeyCode::Char('a') => {
+                    overview.build_mode = false;
                     overview.agent_mode = !overview.agent_mode;
                     overview.project_mode = false;
                     overview.shared_mode = false;
                     Action::Redraw
                 }
-                KeyCode::Char('s') => overview.open_work_kind(false),
-                KeyCode::Char('i') => overview.open_work_kind(true),
+                KeyCode::Char('s') => {
+                    overview.build_mode = false;
+                    overview.open_work_kind(false)
+                }
+                KeyCode::Char('i') => {
+                    overview.build_mode = false;
+                    overview.open_work_kind(true)
+                }
+                KeyCode::Char('b')
+                    if !overview.shared_mode && !overview.agent_mode && !overview.project_mode =>
+                {
+                    overview.build_mode = !overview.build_mode;
+                    Action::Redraw
+                }
                 KeyCode::Char('n') if overview.shared_mode && !overview.loading => {
                     if let Some(next) = overview.shared.as_ref().and_then(|page| page.next_offset) {
                         overview.shared_previous.push(overview.shared_offset);
@@ -3422,6 +3448,7 @@ impl View {
                     Action::Redraw
                 }
                 KeyCode::Char('p') if !overview.project_mode => {
+                    overview.build_mode = false;
                     overview.agent_mode = false;
                     overview.shared_mode = false;
                     overview.project_mode = true;
@@ -4447,7 +4474,8 @@ pub async fn terminal(address: &str, stale_after: u64) -> Result<()> {
         tokio::task::JoinHandle<(i64, Result<CorrectionTarget>)>,
     > = None;
     let mut search_task: Option<tokio::task::JoinHandle<Result<SearchPage>>> = None;
-    let mut overview_task: Option<tokio::task::JoinHandle<OverviewFetch>> = None;
+    let mut overview_task: Option<tokio::task::JoinHandle<(u64, OverviewFetch)>> = None;
+    let mut build_generation = 0u64;
     let mut group_task: Option<tokio::task::JoinHandle<_>> = None;
     let mut seen_task: Option<tokio::task::JoinHandle<Result<serde_json::Value>>> = None;
     display(&mut screen, &mut view)?;
@@ -4540,7 +4568,9 @@ pub async fn terminal(address: &str, stale_after: u64) -> Result<()> {
                     view.restart_resurfacing_page();
                     generation = generation.wrapping_add(1);
                 }
+                build_generation = build_generation.wrapping_add(1);
                 if let Some(overview) = &mut view.overview {
+                    overview.service_build = None;
                     overview.dirty = true;
                     if state.connected { overview_trigger.notify_one(); }
                 }
@@ -4556,7 +4586,8 @@ pub async fn terminal(address: &str, stale_after: u64) -> Result<()> {
                     let offset = overview.agent_offset;
                     let shared_offset = overview.shared_offset;
                     let independent = overview.independent_mode;
-                    overview_task = Some(tokio::spawn(async move { fetch_overview(&address, offset, shared_offset, independent).await }));
+                    let started = build_generation;
+                    overview_task = Some(tokio::spawn(async move { (started, fetch_overview(&address, offset, shared_offset, independent).await) }));
                     display(&mut screen, &mut view)?;
                 }
             }
@@ -4692,8 +4723,9 @@ pub async fn terminal(address: &str, stale_after: u64) -> Result<()> {
                 }
             }, if overview_task.is_some() => {
                 overview_task = None;
-                let (base, shared, independent, shared_offset) = result.map_err(|error| crate::error::AppError::Task(error.to_string()))?;
+                let (started, (base, shared, identity, independent, shared_offset)) = result.map_err(|error| crate::error::AppError::Task(error.to_string()))?;
                 if let Some(overview) = &mut view.overview {
+                    if overview.loading && started == build_generation && !view.connection_unavailable { overview.service_build = identity; }
                     overview.loading = false;
                     match base {
                         Ok((counts, projects, agents)) => {
@@ -5550,6 +5582,22 @@ fn notice_pages(item: &NoticeItem) -> Vec<String> {
         .map(|part| part.iter().collect())
         .collect()
 }
+fn build_identity_text(
+    client: &crate::build_info::BuildIdentity<'_>,
+    service: Option<&(String, Option<String>)>,
+) -> String {
+    let (version, revision) = service.map_or(("unknown", "unknown"), |(version, revision)| {
+        (version.as_str(), revision.as_deref().unwrap_or("unknown"))
+    });
+    format!(
+        "Client version: {}\nClient revision: {}\nService version: {}\nService revision: {}",
+        safe(client.version),
+        safe(client.revision.unwrap_or("unknown")),
+        safe(version),
+        safe(revision)
+    )
+}
+
 fn display(screen: &mut Screen, view: &mut View) -> Result<()> {
     use std::fmt::Write as _;
     let mut output = String::new();
@@ -5988,6 +6036,18 @@ Ctrl-G opens help anywhere; Ctrl-C quits";
         return render(screen, view, &output);
     }
     if let Some(overview) = &view.overview {
+        if overview.build_mode {
+            let client = crate::build_info::current();
+            println!("Build identities\r\n");
+            let service = if view.connection_unavailable {
+                None
+            } else {
+                overview.service_build.as_ref()
+            };
+            println!("{}", build_identity_text(&client, service));
+            println!("\r\nb returns to overview; q returns to queue.");
+            return render(screen, view, &output);
+        }
         if overview.shared_mode {
             return display_shared_work(screen, view, current_unix_time());
         }
@@ -6111,7 +6171,7 @@ Ctrl-G opens help anywhere; Ctrl-C quits";
         } else {
             println!("Loading current counts...");
         }
-        println!("\r\np projects · s shared · i independent · a agents · R refreshes; q returns.");
+        println!("\r\np projects · s shared · i independent · a agents · b builds · R refreshes; q returns.");
         return render(screen, view, &output);
     }
     if let Some(search) = &view.search {
@@ -7848,6 +7908,35 @@ mod tests {
             view.composer.as_ref().map(|c| c.fields[3].as_str()),
             Some("x?")
         );
+    }
+
+    #[test]
+    fn build_identity_text_distinguishes_local_remote_and_unknown() {
+        let client = crate::build_info::BuildIdentity {
+            version: "1.0.0",
+            revision: Some("aaa"),
+        };
+        let remote = ("2.0.0".to_owned(), None);
+        let display = build_identity_text(&client, Some(&remote));
+        assert!(
+            display.contains("Client version: 1.0.0") && display.contains("Client revision: aaa")
+        );
+        assert!(
+            display.contains("Service version: 2.0.0")
+                && display.contains("Service revision: unknown")
+        );
+        let missing = build_identity_text(&client, None);
+        assert!(
+            missing.contains("Service version: unknown")
+                && missing.contains("Service revision: unknown")
+        );
+        let mut view = View::new();
+        view.overview = Some(OverviewView::default());
+        assert!(matches!(view.key(key(KeyCode::Char('b'))), Action::Redraw));
+        assert!(view
+            .overview
+            .as_ref()
+            .is_some_and(|overview| overview.build_mode));
     }
 
     #[test]

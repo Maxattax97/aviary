@@ -663,3 +663,16 @@ part of T-153, including editor paths not yet exercised locally.
 
 Guide agents to name the acting person or agent in new questions and choices,
 including recommendations. Preserve submitted wording and custom answers.
+
+## Build identity (2026-12-05)
+
+The executable embeds its package version and, when supplied by its builder, a
+full hexadecimal source revision. An absent or invalid revision is unknown;
+the build system does not infer a clean revision from a dirty checkout. The
+additive `service_info` build field is reported by the running service process.
+`aviary build-info` reports the client and can query a service; the overview's
+`b` view shows both. Missing or unrecognized service build information is
+unknown, including when an older service omits the field. These are
+self-reported labels on an unauthenticated trusted connection, not executable
+hashes, proof of source provenance, compatibility decisions, or authority to
+restart a service. Builders supply a revision only for the exact source used.
