@@ -6521,7 +6521,18 @@ Ctrl-G opens help anywhere; Ctrl-C quits";
             };
             if let Some(index) = choices.get(position) {
                 if let Some(option) = request.options.get(*index) {
-                    let line = format!("{} {}. {}", selected_mark, position + 1, option);
+                    let recommendation = if request.recommendation == Some(*index) {
+                        "[recommended] "
+                    } else {
+                        ""
+                    };
+                    let line = format!(
+                        "{} {}. {}{}",
+                        selected_mark,
+                        position + 1,
+                        recommendation,
+                        option
+                    );
                     println!("{}\r", preview(&line));
                 }
             } else {
@@ -6748,7 +6759,7 @@ fn display_queue_at<B: Backend>(
                 }
                 if r.recommendation.is_some() {
                     text.push_str(&format!(
-                        "Recommendation: first answer\nRecommendation reason: {}\n",
+                        "Recommendation reason: {}\n",
                         safe_multiline(r.reason.as_deref().unwrap_or(""))
                     ));
                 }
@@ -6761,8 +6772,13 @@ fn display_queue_at<B: Backend>(
                         " "
                     };
                     let option_start = text.chars().count();
+                    let recommendation = if r.recommendation == Some(*index) {
+                        "[recommended] "
+                    } else {
+                        ""
+                    };
                     text.push_str(&format!(
-                        "{mark} {}. {}\n",
+                        "{mark} {}. {recommendation}{}\n",
                         position + 1,
                         safe_multiline(option)
                     ));
@@ -8483,10 +8499,10 @@ mod tests {
             .map(|row| row.iter().map(|cell| cell.symbol()).collect::<String>())
             .collect::<Vec<_>>()
             .join("\n");
-        assert!(output.contains("Recommendation: first answer"));
+        assert!(!output.contains("Recommendation: first answer"));
         assert!(output.contains("Recommendation reason: reason"));
-        assert!(output.contains("> 1. option 2"));
-        assert!(!output.contains("[rec]") && !output.contains("(recommended:"));
+        assert!(output.contains("> 1. [recommended] option 2"));
+        assert_eq!(output.matches("[recommended]").count(), 1);
         let mut long = request(Some(0), 1);
         long.request.options = vec!["long option ".repeat(20)];
         view.update(vec![long]);
@@ -8499,7 +8515,21 @@ mod tests {
             .map(|row| row.iter().map(|cell| cell.symbol()).collect::<String>())
             .collect::<Vec<_>>()
             .join("\n");
-        assert!(!output.contains("[rec]") && !output.contains("(recommended:"));
+        assert!(output.contains("> 1. [recommended]"));
+        let mut unrecommended = request(None, 2);
+        unrecommended.request.reason = None;
+        view.update(vec![unrecommended]);
+        display_queue_at(&mut screen, &mut view, Some(100))?;
+        let output = screen
+            .backend()
+            .buffer()
+            .content
+            .chunks(80)
+            .map(|row| row.iter().map(|cell| cell.symbol()).collect::<String>())
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert!(output.contains("> 1. option 0"));
+        assert!(!output.contains("[recommended]") && !output.contains("Recommendation:"));
         Ok(())
     }
 

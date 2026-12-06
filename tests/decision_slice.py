@@ -48,7 +48,7 @@ def main() -> None:
             time.sleep(0.75)
             assert current.poll() is None, "restarted wait exited before an answer"
             with Terminal(service) as terminal:
-                terminal.expect("> 1. Yes")
+                terminal.expect("> 1. [recommended] Yes")
                 terminal.expect("Recommendation reason: Ready")
                 assert service.call({"op": "get", "id": request_id})["answer"] is None
                 terminal.send("\r")

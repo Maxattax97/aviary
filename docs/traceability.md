@@ -143,7 +143,7 @@
 | SYS-135 | US-076, US-117 | V1 | T-144 | P-12.4 | Local completion/recovery race evidence; operator review open |
 
 | SYS-136 | US-121 | V1 | T-145 | P-16.1 | Planned / not run |
-| SYS-137 | US-013 | V1 | T-146 | P-16.2 | Planned / not run |
+| SYS-137 | US-013 | V1 | T-146 | P-16.2 | Recommendation presentation and explicit confirmation locally exercised; representative acceptance open |
 | SYS-138 | US-097 | V1 | T-147 | P-16.3 | Controlled formatting and local live redraw passed; broader platform and operator acceptance open |
 | SYS-139 | US-119 | V1 | T-148 | P-16.4 | Local ordering, swap, retry, migration and tmux refresh exercised; revision-bound and broader acceptance open. |
 | SYS-140 | US-122 | V1 | T-149 | P-16.5 | Planned / not run |

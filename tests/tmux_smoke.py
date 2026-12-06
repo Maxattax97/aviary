@@ -74,7 +74,7 @@ def main() -> None:
                 service.address,
             )
             screen = wait_for_screen("Approve tmux check?")
-            assert "> 1. Yes" in screen and "Recommendation reason: Ready" in screen, screen
+            assert "> 1. [recommended] Yes" in screen and "Recommendation reason: Ready" in screen, screen
             assert service.call({"op": "get", "id": request_id})["answer"] is None
             tmux("send-keys", "-t", "aviary:", "Enter")
             service.wait_for(
@@ -99,7 +99,7 @@ def main() -> None:
             wait_for_screen("Option 0")
             tmux("send-keys", "-t", "aviary:", *(["j"] * 13))
             screen = wait_for_screen("> 13. Custom answer")
-            assert "[Decision]" in screen, screen
+            assert f"[Decision #{many_id}]" in screen, screen
             tmux("send-keys", "-t", "aviary:", "Enter")
             wait_for_screen("Custom answer:")
             tmux("send-keys", "-t", "aviary:", "custom text", "Enter")
@@ -150,7 +150,7 @@ def main() -> None:
                     },
                 }
             )["id"]
-            screen = wait_for_screen("> 1. Yes")
+            screen = wait_for_screen("> 1. [recommended] Yes")
             assert "Decisions" in screen and "Proceed?" in screen, screen
             assert "Enter confirms" in screen, screen
             assert service.call({"op": "get", "id": narrow_id})["answer"] is None
@@ -214,7 +214,7 @@ def main() -> None:
                     "request": {
                         "identity": "tmux-warning-decision",
                         "agent": "agent",
-                        "question": "Proceed?",
+                        "question": "Refresh test?",
                         "options": ["No", "Yes"],
                         "recommendation": 1,
                         "reason": "Ready",
@@ -222,10 +222,10 @@ def main() -> None:
                     },
                 }
             )["id"]
-            wait_for_screen("> 1. Yes")
+            wait_for_screen("> 1. [recommended] Yes")
             screen = wait_for_screen("Refresh: notices")
-            assert "Decisions" in screen and "Proceed?" in screen, screen
-            assert "> 1. Yes" in screen and "Enter confirms" in screen, screen
+            assert "Decisions" in screen and "Refresh test?" in screen, screen
+            assert "> 1. [recommended] Yes" in screen and "Enter confirms" in screen, screen
             assert service.call({"op": "get", "id": warning_id})["answer"] is None
             tmux("send-keys", "-t", "aviary:", "Enter")
             service.wait_for(
@@ -236,6 +236,14 @@ def main() -> None:
             with sqlite3.connect(
                 Path(service.directory.name) / "state.sqlite"
             ) as connection:
+                connection.execute(
+                    "DELETE FROM notice_order WHERE notice_id=(SELECT id FROM completion_notices WHERE identity=?)",
+                    (oversized["identity"],),
+                )
+                connection.execute(
+                    "DELETE FROM operator_record_revisions WHERE kind='notice' AND record_id=(SELECT id FROM completion_notices WHERE identity=?)",
+                    (oversized["identity"],),
+                )
                 connection.execute(
                     "DELETE FROM completion_notices WHERE identity = ?",
                     (oversized["identity"],),

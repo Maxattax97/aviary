@@ -143,7 +143,7 @@ On POSIX, SIGINT and SIGTERM request service shutdown. Once the signal is observ
 
 The decision view estimates the available choice rows from terminal height, keeps the selected choice in that window, and redraws on resize. The custom answer is included as the last choice. This is an initial row-count approximation: wrapped question, explanation, option and help text can still consume extra rows, and very small panes are not supported by an established minimum. Full terminal-size-aware layout remains open.
 
-The historical `[rec]` option marker is superseded by the P-09.3 presentation: the recommendation and its reason are separate properties, and the option text remains unmarked. `o` opens the complete selected answer and reason. The earlier narrow-pane exercise did not establish support for every size or Unicode string.
+The earlier P-09.3 presentation used a separate recommendation property. SYS-137 supersedes it: the terminal prefixes the actual recommended choice with `[recommended]`, retains the rationale separately, and does not label a fallback selection as a recommendation. `o` opens the complete selected answer and reason. The earlier narrow-pane exercise did not establish support for every size or Unicode string.
 
 
 ## Detail page sizing

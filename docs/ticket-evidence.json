@@ -1977,10 +1977,10 @@
       "release": "V1",
       "criteria_reviewed": false,
       "criteria": [],
-      "blocker": "Criterion-level evidence audit required",
+      "blocker": "Audit T-146 criterion and obtain representative operator acceptance",
       "backlog_trace": "SYS-137 / T-146",
-      "backlog_state": "Planned / not run",
-      "scope_sha256": "af0a6ce90aeec3fb7f1b33c60f7fd0a6b77be5a90ef880a5baae80d042ccb1e0"
+      "backlog_state": "Recommendation and no-recommendation rendering and explicit confirmation exercised locally; representative operator acceptance remains open.",
+      "scope_sha256": "5f8075412b5cb2c3ab22fbf9e44dd46f92c5fe1c6053bfdae9b2fd01f2b8861b"
     },
     {
       "id": "P-16.3",

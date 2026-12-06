@@ -1076,3 +1076,6 @@ remain open.
 
 See [local receipt-format evidence](evidence/receipt-format-local.md) for
 controlled formatting, live redraw and remaining acceptance limits.
+
+See [local recommendation evidence](evidence/recommendation-local.md) for the
+terminal presentation checks and remaining acceptance limits.
