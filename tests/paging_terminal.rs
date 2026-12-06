@@ -223,6 +223,24 @@ fn search_wrap_crosses_cursor_pages_without_opening_or_answering() -> TestResult
     wait_for(&fixture.socket, "> Decision agent: needle-26")?;
     tmux(&fixture.socket, &["send-keys", "-t", "aviary:", "Down"])?;
     wait_for(&fixture.socket, "> Decision agent: needle-00")?;
+    // Stop only the disposable service to hold the next page read in flight.
+    // Fixture::drop still kills and reaps it if an assertion fails.
+    assert!(Command::new("kill")
+        .args(["-STOP", &fixture.service.id().to_string()])
+        .status()?
+        .success());
+    tmux(&fixture.socket, &["send-keys", "-t", "aviary:", "Up"])?;
+    wait_for(
+        &fixture.socket,
+        "Finding last result; press any key to stop.",
+    )?;
+    tmux(&fixture.socket, &["send-keys", "-t", "aviary:", "x"])?;
+    wait_for(&fixture.socket, "Searching...")?;
+    assert!(Command::new("kill")
+        .args(["-CONT", &fixture.service.id().to_string()])
+        .status()?
+        .success());
+    wait_for(&fixture.socket, "> Decision agent: needle-00")?;
     for id in ids {
         assert!(call(&address, json!({"op":"get","id":id}))?["answer"].is_null());
     }
@@ -305,6 +323,25 @@ fn work_lists_wrap_across_pages_with_matching_detail() -> TestResult<()> {
     )?;
     wait_for(&fixture.socket, "shared-detail-100\nOwners:")?;
     tmux(&fixture.socket, &["send-keys", "-t", "aviary:", "Down"])?;
+    wait_for(
+        &fixture.socket,
+        &format!("> unknown · unknown #{} shared-detail-000", shared_ids[0]),
+    )?;
+    assert!(Command::new("kill")
+        .args(["-STOP", &fixture.service.id().to_string()])
+        .status()?
+        .success());
+    tmux(&fixture.socket, &["send-keys", "-t", "aviary:", "Up"])?;
+    wait_for(
+        &fixture.socket,
+        "Finding last work item; press any key to stop.",
+    )?;
+    tmux(&fixture.socket, &["send-keys", "-t", "aviary:", "x"])?;
+    wait_for(&fixture.socket, "Loading work...")?;
+    assert!(Command::new("kill")
+        .args(["-CONT", &fixture.service.id().to_string()])
+        .status()?
+        .success());
     wait_for(
         &fixture.socket,
         &format!("> unknown · unknown #{} shared-detail-000", shared_ids[0]),
