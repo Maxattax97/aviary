@@ -2037,10 +2037,10 @@
       "release": "V1",
       "criteria_reviewed": false,
       "criteria": [],
-      "blocker": "Criterion-level evidence audit required",
+      "blocker": "Audit full T-152 criterion and acceptance against revision-bound source investigation",
       "backlog_trace": "SYS-143 / T-152",
-      "backlog_state": "Planned / not run",
-      "scope_sha256": "7653facedf7a225cab4e3c8c125597a27d480cb85a2b3983dbf96baecfe9b82d"
+      "backlog_state": "Source investigation against bc4e396 recommends no automatic replacement with current mechanisms; criterion audit and acceptance remain open.",
+      "scope_sha256": "329f299c5c453b4a28e5e82f9a4ff8b1aa12174e682554290f5eb8a20765d78e"
     },
     {
       "id": "P-16.9",

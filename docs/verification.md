@@ -1064,3 +1064,12 @@ ordering increment, its checks and limitations.
 
 See [local build-identity evidence](evidence/build-identity-local.md) for the
 independently running binaries, older-service fallback and remaining limits.
+
+## Daemon replacement source review (T-152, 2026-12-05)
+
+Rechecked the [investigation](daemon-replacement-investigation.md) against
+`bc4e3963b8306ac5041a50e6982b3f90ea3caa31`, including the startup, explicit
+endpoint, identity, shutdown and migration paths. The document records a
+reproducible source-inspection procedure and a conservative fallback. No live
+replacement or rollback was attempted; full criterion audit and acceptance
+remain open.

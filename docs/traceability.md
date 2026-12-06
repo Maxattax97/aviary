@@ -149,7 +149,7 @@
 | SYS-140 | US-122 | V1 | T-149 | P-16.5 | Planned / not run |
 | SYS-141 | US-123 | V1 | T-150 | P-16.6 | Build metadata and CLI/overview paths implemented; differing builds, compatibility and live terminal acceptance open |
 | SYS-142 | US-120 | V1 | T-151 | P-16.7 | Installed example and unchanged custom answer locally exercised; representative guidance review open |
-| SYS-143 | US-124 | V1 | T-152 | P-16.8 | Planned / not run |
+| SYS-143 | US-124 | V1 | T-152 | P-16.8 | Source investigation and conservative fallback documented against bc4e396; criterion audit and acceptance open |
 | SYS-144 | US-125, US-082 | V1 | T-153 | P-16.9 | Composer and custom-answer cursor exercised locally; remaining editors and acceptance open |
 
 ## Stories to requirements

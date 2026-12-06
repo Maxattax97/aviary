@@ -676,3 +676,11 @@ unknown, including when an older service omits the field. These are
 self-reported labels on an unauthenticated trusted connection, not executable
 hashes, proof of source provenance, compatibility decisions, or authority to
 restart a service. Builders supply a revision only for the exact source used.
+
+## Local daemon replacement investigation (2026-12-05)
+
+Do not automatically replace a running daemon using the current protocol and
+startup machinery. Build labels do not establish process ownership, ordering or
+storage compatibility; safe draining and rollback are also unresolved. The
+[investigation](daemon-replacement-investigation.md) records the cases, the
+operator-managed fallback and prerequisites for a future prototype.
