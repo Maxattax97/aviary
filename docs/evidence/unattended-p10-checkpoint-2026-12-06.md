@@ -1,0 +1,9 @@
+# Unattended P-10 checkpoint, 2026-12-06
+
+- UTC startup: 21:10; acceptance verification: 22:05; checkpoint: 22:06.
+- Checkout: `6150b5ca51acf9361eb732141e4c8907754fe41f`, with pre-existing staged and unstaged changes. The uncommitted `tests/slice.rs` had SHA-256 `accfa171dbdda9768f3d23dd6508ce5c3a68cb122b103463b6e150ed8465bc3b` for these runs. Linux 7.3.4 Nobara x86_64, rustc 1.90.0.
+- P-10.2 / SYS-088 / T-097: `cargo test --locked inbox_wait_cli_recovers_ordered_offline_messages_after_restart -- --nocapture` passed the existing uncommitted integration test. It starts the service and `wait-inbox` CLI locally, saves a cursor, restarts the service, checks ordered offline group and direct messages, excludes unrelated traffic, and checks replay without cursor advancement. This is a local process restart, not an OS crash, remote exchange or representative agent validation. Its test source is not yet committed and this result is not independently reproducible from HEAD alone.
+- `cargo test --locked` passed 94 unit and 45 integration tests; seven tmux/compatibility tests were ignored. The same dirty checkout was used.
+- P-10.1 / SYS-087 / T-096: `python3 tests/wait_inbox.py` failed before service startup because Python socket creation returned `PermissionError: [Errno 1] Operation not permitted`. No Python workflow result was established. The next action is to run that existing workflow in an environment with authorized loopback access; do not retry the unchanged restriction in this run.
+- P-10.1 and P-10.2 remain OPEN. The Rust result does not complete the full criteria, and the completion register's dirty affected paths prevent certification. Remote and representative acceptance remain outstanding.
+- Native automation view encountered an interactive approval gate; the requested update was skipped under the unattended guardrail. No automation settings were changed by this run. A user-directed native update remains necessary.
