@@ -191,7 +191,7 @@ Active V1 scope. P-16.8 is a feasibility investigation; any replacement design m
 
 | ID | Priority | Depends on | Release | Work | Acceptance | Status |
 |---|---|---|---|---|---|---|
-| P-16.1 | P2 | P-09.2 | V1 | Align and emphasize detail properties | SYS-136 / T-145 | Planned / not run |
+| P-16.1 | P2 | P-09.2 | V1 | Align and emphasize detail properties | SYS-136 / T-145 | Decision and notice fields aligned and exercised in local normal/narrow color and monochrome sessions; representative operator acceptance remains open. |
 | P-16.2 | P2 | P-09.3 | V1 | Clarify recommendation presentation | SYS-137 / T-146 | Recommendation and no-recommendation rendering and explicit confirmation exercised locally; representative operator acceptance remains open. |
 | P-16.3 | P2 | P-14.1 | V1 | Format timestamps and durations | SYS-138 / T-147 | Controlled offset and duration checks and live receipt-age redraw passed locally without record or queue-order changes; broader platform and operator acceptance remain open. |
 | P-16.4 | P2 | P-14.4, P-01 | V1 | Order and reorder notices | SYS-139 / T-148 | Priority order, revision-checked swaps, migration and live local refresh exercised; revision-bound evidence and broader acceptance remain open. |

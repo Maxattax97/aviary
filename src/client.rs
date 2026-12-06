@@ -6595,6 +6595,17 @@ fn is_selected_option_line(start: usize, selected_range: Option<(usize, usize)>)
         .is_some_and(|(option_start, option_end)| start >= option_start && start < option_end)
 }
 
+fn append_property(text: &mut String, labels: &mut Vec<(usize, usize)>, label: &str, value: &str) {
+    let padding = 11usize.saturating_sub(label.chars().count());
+    text.push_str(&" ".repeat(padding));
+    let start = text.chars().count();
+    text.push_str(label);
+    labels.push((start, start + label.chars().count()));
+    text.push(' ');
+    text.push_str(value);
+    text.push('\n');
+}
+
 // Queue contents remain bounded to the current backend page. Page transitions
 // still fetch asynchronously; the list never claims an exact total if more exist.
 fn display_queue(screen: &mut Screen, view: &mut View) -> Result<()> {
@@ -6614,6 +6625,7 @@ fn display_queue_at<B: Backend>(
     let mut selected_option_range = None;
     let mut custom_cursor_offset = None;
     let mut custom_selection_ranges = Vec::new();
+    let mut property_labels = Vec::new();
     let (title, list_title, detail_title, rows, selected, more, loaded, detail) = if view.inbox_view
     {
         let rows = view
@@ -6684,15 +6696,27 @@ fn display_queue_at<B: Backend>(
         let detail = item
             .map(|item| {
                 let (received, age) = receipt_labels(item.received_at, now);
-                let priority = item.notice.priority.map_or_else(|| "unspecified".into(), |value| value.to_string());
-                format!(
-                    "From: {}\nWork: {}\nResult: {}\nPriority: {priority}\nActivity: {}\nReceived: {received}\nAge: {age}\n\nd dismiss notice #{}",
-                    safe(&item.notice.agent),
-                    safe(&item.notice.work),
-                    safe(&item.notice.result),
-                    safe(item.notice.activity.as_deref().unwrap_or("(none supplied)")),
-                    item.id
-                )
+                let priority = item
+                    .notice
+                    .priority
+                    .map_or_else(|| "unspecified".into(), |value| value.to_string());
+                let mut text = String::new();
+                for (label, value) in [
+                    ("From:", safe(&item.notice.agent)),
+                    ("Work:", safe(&item.notice.work)),
+                    ("Result:", safe(&item.notice.result)),
+                    ("Priority:", priority),
+                    (
+                        "Activity:",
+                        safe(item.notice.activity.as_deref().unwrap_or("(none supplied)")),
+                    ),
+                    ("Received:", received),
+                    ("Age:", age),
+                ] {
+                    append_property(&mut text, &mut property_labels, label, &value);
+                }
+                text.push_str(&format!("\nd dismiss notice #{}", item.id));
+                text
             })
             .unwrap_or_else(|| "No open completion notices".into());
         (
@@ -6730,20 +6754,37 @@ fn display_queue_at<B: Backend>(
             .map(|item| {
                 let r = &item.request;
                 let (received, age) = receipt_labels(item.received_at, now);
-                let mut text = format!(
-                    "From: {} (request #{})\nQuestion: {}\nImportance: {}\nReceived: {received}\nAge: {age}\n",
-                    safe(&r.agent),
-                    item.id,
-                    safe_multiline(&r.question),
-                    item.importance
-                );
+                let mut text = String::new();
                 if let Some(total) = item.total_count.filter(|count| *count > 1) {
-                    let due = item.due_count.map_or_else(String::new, |count| format!("{count} due · "));
-                    let action = if view.resurfacing { "Actions apply" } else { "Answer applies" };
-                    text = format!("{due}{} pending of {total} · G inspect originals\n{action} to #{} only\n{text}", item.pending_count.map_or_else(|| "?".into(), |count| count.to_string()), item.id);
+                    let due = item
+                        .due_count
+                        .map_or_else(String::new, |count| format!("{count} due · "));
+                    let action = if view.resurfacing {
+                        "Actions apply"
+                    } else {
+                        "Answer applies"
+                    };
+                    text.push_str(&format!(
+                        "{due}{} pending of {total} · G inspect originals\n{action} to #{} only\n",
+                        item.pending_count
+                            .map_or_else(|| "?".into(), |count| count.to_string()),
+                        item.id
+                    ));
                 }
                 if view.resurfacing {
                     text = format!("{resurfacing_policy}a acknowledges · A retries\n{text}");
+                }
+                for (label, value) in [
+                    (
+                        "From:",
+                        format!("{} (request #{})", safe(&r.agent), item.id),
+                    ),
+                    ("Question:", safe_multiline(&r.question)),
+                    ("Importance:", item.importance.to_string()),
+                    ("Received:", received),
+                    ("Age:", age),
+                ] {
+                    append_property(&mut text, &mut property_labels, label, &value);
                 }
                 if let Some(explanation) = &r.explanation {
                     text.push_str(&format!("Explanation: {}\n", safe_multiline(explanation)));
@@ -6857,6 +6898,7 @@ fn display_queue_at<B: Backend>(
     let (rows, detail_title, detail) = if loaded {
         (rows, detail_title, detail)
     } else {
+        property_labels.clear();
         (Vec::new(), list_title.to_string(), "Loading...".to_string())
     };
     let mut action_status = if view.busy {
@@ -7085,6 +7127,29 @@ fn display_queue_at<B: Backend>(
                 lines.iter().enumerate().skip(scroll).take(inner_height)
             {
                 let line_end = *start + line.chars().count();
+                for (lo, hi) in &property_labels {
+                    let left = (*lo).max(*start);
+                    let right = (*hi).min(line_end);
+                    if left >= right {
+                        continue;
+                    }
+                    let prefix: String = line.chars().take(left - start).collect();
+                    let label: String =
+                        line.chars().skip(left - start).take(right - left).collect();
+                    let column = UnicodeWidthStr::width(prefix.as_str());
+                    let width = UnicodeWidthStr::width(label.as_str());
+                    if width > 0 && column + width <= inner_width {
+                        frame.buffer_mut().set_style(
+                            Rect::new(
+                                panes[1].x + 1 + column as u16,
+                                panes[1].y + 1 + (line_index - scroll) as u16,
+                                width as u16,
+                                1,
+                            ),
+                            Style::default().add_modifier(Modifier::BOLD),
+                        );
+                    }
+                }
                 for (lo, hi) in &custom_selection_ranges {
                     let left = (*lo).max(*start);
                     let right = (*hi).min(line_end);
@@ -8670,6 +8735,78 @@ mod tests {
         assert_eq!(view.composer.as_ref().map(|item| item.review_page), Some(5));
         assert_eq!(view.history.as_ref().map(|item| item.scroll.get()), Some(3));
         assert_eq!((view.inbox_page, view.notice_page), (5, 5));
+    }
+
+    #[test]
+    fn detail_properties_align_and_only_ui_labels_are_emphasized() -> Result<()> {
+        for width in [40, 100] {
+            let mut view = View::new();
+            let mut item = request(None, 1);
+            item.request.agent = "agent".into();
+            item.request.question = "value\nFrom: forged".into();
+            view.update(vec![item]);
+            view.request_loaded = true;
+            let mut screen = Terminal::new(ratatui::backend::TestBackend::new(width, 40))?;
+            display_queue_at(&mut screen, &mut view, Some(100))?;
+            let rows = screen
+                .backend()
+                .buffer()
+                .content
+                .chunks(usize::from(width))
+                .map(|row| row.iter().map(|cell| cell.symbol()).collect::<String>())
+                .collect::<Vec<_>>();
+            let from_row = rows
+                .iter()
+                .position(|row| row.contains("From: agent"))
+                .expect("sender row");
+            let question_row = rows
+                .iter()
+                .position(|row| row.contains("Question: value"))
+                .expect("question row");
+            let forged_row = rows
+                .iter()
+                .rposition(|row| row.contains("From: forged"))
+                .expect("supplied row");
+            assert_eq!(
+                rows[from_row].find("agent"),
+                rows[question_row].find("value")
+            );
+            let buffer = screen.backend().buffer();
+            let label_column = rows[question_row].find("Question:").expect("label column");
+            let forged_column = rows[forged_row].find("From:").expect("supplied column");
+            assert!(
+                buffer.content[question_row * usize::from(width) + label_column]
+                    .modifier
+                    .contains(Modifier::BOLD)
+            );
+            assert!(
+                !buffer.content[forged_row * usize::from(width) + forged_column]
+                    .modifier
+                    .contains(Modifier::BOLD)
+            );
+
+            view.notice_view = true;
+            view.notice_loaded = true;
+            view.notices.push(serde_json::from_value(serde_json::json!({"id":1,"notice":{"identity":"n","agent":"agent","work":"work-value","result":"done-value"},"dismissed":false}))?);
+            display_queue_at(&mut screen, &mut view, Some(100))?;
+            let rows = screen
+                .backend()
+                .buffer()
+                .content
+                .chunks(usize::from(width))
+                .map(|row| row.iter().map(|cell| cell.symbol()).collect::<String>())
+                .collect::<Vec<_>>();
+            let work = rows
+                .iter()
+                .find(|row| row.contains("Work: work-value"))
+                .expect("work row");
+            let result = rows
+                .iter()
+                .find(|row| row.contains("Result: done-value"))
+                .expect("result row");
+            assert_eq!(work.find("work-value"), result.find("done-value"));
+        }
+        Ok(())
     }
 
     #[test]

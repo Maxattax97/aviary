@@ -684,3 +684,11 @@ startup machinery. Build labels do not establish process ownership, ordering or
 storage compatibility; safe draining and rollback are also unresolved. The
 [investigation](daemon-replacement-investigation.md) records the cases, the
 operator-managed fallback and prerequisites for a future prototype.
+
+## Detail property presentation (2026-12-05)
+
+Decision and notice metadata use a right-aligned label column and bold UI-owned
+labels, retaining the colon as a non-color cue. Narrative content and choices
+continue to wrap in the existing detail pane; supplied text is never used to
+determine which spans receive label emphasis. The design does not claim
+physical-terminal or representative-operator acceptance.

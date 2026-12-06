@@ -1079,3 +1079,6 @@ controlled formatting, live redraw and remaining acceptance limits.
 
 See [local recommendation evidence](evidence/recommendation-local.md) for the
 terminal presentation checks and remaining acceptance limits.
+
+See [local detail-layout evidence](evidence/detail-layout-local.md) for normal
+and narrow color and monochrome checks and remaining acceptance limits.

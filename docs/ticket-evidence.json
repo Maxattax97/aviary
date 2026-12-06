@@ -1967,10 +1967,10 @@
       "release": "V1",
       "criteria_reviewed": false,
       "criteria": [],
-      "blocker": "Criterion-level evidence audit required",
+      "blocker": "Audit complete T-145 criterion and obtain representative operator acceptance",
       "backlog_trace": "SYS-136 / T-145",
-      "backlog_state": "Planned / not run",
-      "scope_sha256": "61bba4587befcb0091e8dccec4ae7e3d881a22adeba47f03c3098d4c0b2e1c76"
+      "backlog_state": "Decision and notice fields aligned and exercised in local normal/narrow color and monochrome sessions; representative operator acceptance remains open.",
+      "scope_sha256": "8b60655be2f540703746ac4e9f6012543eae79907f1ea73de4af55049dd9ee16"
     },
     {
       "id": "P-16.2",

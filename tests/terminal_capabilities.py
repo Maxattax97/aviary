@@ -39,7 +39,7 @@ def direct(monochrome):
                 feed(chunk)
             terminal._feed_screen = capture
             screen = terminal.expect("Capability decision")
-            assert b"[Decision]" in screen and b"> 1. Yes" in screen
+            assert f"[Decision #{decision}]".encode() in screen and b"> 1. [recommended] Yes" in screen
             terminal.send("?")
             terminal.expect("Keyboard help")
             terminal.send("\x1b")
@@ -79,7 +79,7 @@ def tmux_case(monochrome):
         try:
             tmux("new-session", "-d", "-s", "aviary", "-x", "100", "-y", "24", *env, str(BINARY), "tui", service.address)
             screen = wait_for("Capability decision")
-            assert "[Decision]" in screen and "> 1. Yes" in screen
+            assert f"[Decision #{decision}]" in screen and "> 1. [recommended] Yes" in screen
             tmux("pipe-pane", "-t", "aviary:", f"cat > {output}")
             tmux("send-keys", "-t", "aviary:", "?")
             wait_for("Keyboard help")
