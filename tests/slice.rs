@@ -1469,6 +1469,12 @@ fn completion_notice_retry_and_dismissal_recover() -> TestResult<()> {
         Some(&json!("identity conflict"))
     );
     let listed = call(&address, json!({"op":"list_notices"}))?;
+    let before = call(
+        &address,
+        json!({"op":"notices_page","include_dismissed":true}),
+    )?;
+    assert_eq!(before.pointer("/notices/0/id"), Some(&json!(id)));
+    assert_eq!(before.pointer("/notices/0/dismissed"), Some(&json!(false)));
     assert_eq!(
         listed.pointer("/notices/0/notice/work"),
         Some(&json!("Run checks"))
@@ -1492,6 +1498,13 @@ fn completion_notice_retry_and_dismissal_recover() -> TestResult<()> {
         json!({"op":"list_notices","include_dismissed":true}),
     )?;
     assert_eq!(history.pointer("/notices/0/dismissed"), Some(&json!(true)));
+    let after = call(
+        &address,
+        json!({"op":"notices_page","include_dismissed":true}),
+    )?;
+    assert_eq!(after.pointer("/notices/0/id"), Some(&json!(id)));
+    assert_eq!(after.pointer("/notices/0/notice"), Some(&notice));
+    assert_eq!(after.pointer("/notices/0/dismissed"), Some(&json!(true)));
     assert_eq!(
         call(&address, json!({"op":"submit_notice","notice":notice}))?,
         first
@@ -1500,6 +1513,97 @@ fn completion_notice_retry_and_dismissal_recover() -> TestResult<()> {
         call(&address, json!({"op":"list_notices"}))?.get("notices"),
         Some(&json!([]))
     );
+    drop(server);
+    std::fs::remove_dir_all(directory)?;
+    Ok(())
+}
+
+#[test]
+fn agent_recovers_dismissed_notice_across_pages_after_restart() -> TestResult<()> {
+    let listener = TcpListener::bind("127.0.0.1:0")?;
+    let address = listener.local_addr()?.to_string();
+    drop(listener);
+    let directory =
+        std::env::temp_dir().join(format!("aviary-notice-agent-{}", std::process::id()));
+    std::fs::create_dir_all(&directory)?;
+    let path = directory.join("test.sqlite");
+    let database = path.to_str().ok_or("database path is not UTF-8")?;
+    let server = start_server(database, &address)?;
+    let result = "x".repeat(350_000);
+    let mut ids = Vec::new();
+    for index in 0..4 {
+        let notice = json!({"identity":format!("agent-notice-{index}"),
+            "agent":if index == 3 { "returning-agent" } else { "other-agent" },
+            "work":format!("work-{index}"),"result":result,"activity":"same-activity"});
+        ids.push(
+            call(&address, json!({"op":"submit_notice","notice":notice}))?["id"]
+                .as_i64()
+                .ok_or("missing notice ID")?,
+        );
+    }
+    let target = ids[3];
+    assert_eq!(
+        call(&address, json!({"op":"dismiss_notice","id":target}))?["dismissed"],
+        true
+    );
+    drop(server);
+    let server = start_server(database, &address)?;
+
+    // Unrelated ordering changes do not affect a notice-rooted history lookup.
+    let swapped = call(
+        &address,
+        json!({"op":"swap_notices","first":ids[0],
+        "first_version":0,"second":ids[1],"second_version":0,"identity":"reorder-other-notices"}),
+    )?;
+    assert_eq!(swapped["first"], ids[0]);
+    let lookup = json!({"op":"history_page","kind":"notice","id":target,
+        "section":"outcomes","offset":0,"root_first":true});
+    let output = Command::new(env!("CARGO_BIN_EXE_aviary"))
+        .args(["call", &address, &lookup.to_string()])
+        .output()?;
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let history: Value = serde_json::from_slice(&output.stdout)?;
+    assert_eq!(history["outcomes"][0]["id"], target);
+    assert_eq!(history["outcomes"][0]["dismissed"], true);
+    assert_eq!(history["outcomes"][0]["notice"]["agent"], "returning-agent");
+    assert!(history["next_offset"].as_u64().is_some());
+
+    // A fresh CLI process acts as the returning agent for each retained page.
+    let mut offset = 0_u64;
+    let mut pages = 0;
+    let mut found = None;
+    loop {
+        let operation = json!({"op":"notices_page","include_dismissed":true,"offset":offset});
+        let output = Command::new(env!("CARGO_BIN_EXE_aviary"))
+            .args(["call", &address, &operation.to_string()])
+            .output()?;
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let page: Value = serde_json::from_slice(&output.stdout)?;
+        pages += 1;
+        for item in page["notices"].as_array().ok_or("missing notices")? {
+            if item["id"] == target {
+                assert!(found.is_none(), "duplicate target");
+                found = Some((item["dismissed"].clone(), item["notice"]["agent"].clone()));
+            }
+        }
+        match page["next_offset"].as_u64() {
+            Some(next) => {
+                assert!(next > offset);
+                offset = next;
+            }
+            None => break,
+        }
+    }
+    assert!(pages > 1);
+    assert_eq!(found, Some((json!(true), json!("returning-agent"))));
     drop(server);
     std::fs::remove_dir_all(directory)?;
     Ok(())

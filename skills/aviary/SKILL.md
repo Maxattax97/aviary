@@ -59,6 +59,16 @@ notice=$(python3 -c 'import json,os; print(json.dumps({"op":"submit_notice","not
 aviary call "$AVIARY_ADDR" "$notice"
 ```
 
+Retain the returned notice ID with your agent state. To check it later, including
+after reconnecting, call `history_page` with `kind:"notice"`, that `id`,
+`section:"outcomes"`, `offset:0` and `root_first:true`. Verify the first
+outcome's ID matches; its `dismissed` field reports whether the operator
+dismissed that notice. Dismissal does not establish that any requested action
+was performed. An error or unavailable service is not a dismissal status.
+These reads expose notices to clients on the trusted service and do not
+authenticate the agent label. See `aviary skill --reference` for operation
+shapes.
+
 ## Send and retrieve a message
 
 The operator's default composer uses the `all` channel for group fan-out. On a new deployment, explicitly provision it with `operator` and the intended participant labels, for example:
