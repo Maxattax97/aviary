@@ -1,4 +1,4 @@
-//! Explicit tmux integration check for multi-page queue wrapping.
+//! Explicit tmux integration checks for multi-page selection wrapping.
 use serde_json::{json, Value};
 use std::{
     error::Error,
@@ -148,5 +148,197 @@ fn reverse_wrap_crosses_real_queue_pages_without_answering() -> TestResult<()> {
         assert!(call(&address, json!({"op":"get","id":id}))?["answer"].is_null());
     }
     tmux(&fixture.socket, &["send-keys", "-t", "aviary:", "q"])?;
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires tmux and loopback; run explicitly"]
+fn search_wrap_crosses_cursor_pages_without_opening_or_answering() -> TestResult<()> {
+    let directory =
+        std::env::temp_dir().join(format!("aviary-search-wrap-tmux-{}", std::process::id()));
+    let listener = TcpListener::bind("127.0.0.1:0")?;
+    let address = listener.local_addr()?.to_string();
+    drop(listener);
+    std::fs::create_dir_all(&directory)?;
+    let database = directory.join("state.sqlite");
+    let service = Command::new(env!("CARGO_BIN_EXE_aviary"))
+        .arg("serve")
+        .arg(&database)
+        .arg(&address)
+        .stderr(Stdio::null())
+        .spawn()?;
+    let fixture = Fixture {
+        service,
+        socket: directory.join("tmux.sock"),
+        directory,
+    };
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while TcpStream::connect(&address).is_err() {
+        if Instant::now() >= deadline {
+            return Err("service did not start".into());
+        }
+        thread::sleep(Duration::from_millis(20));
+    }
+    let mut ids = Vec::new();
+    for number in 0..27 {
+        let result = call(
+            &address,
+            json!({"op":"submit","request":{
+                "identity":format!("search-wrap-{number}"),"agent":"agent",
+                "question":format!("needle-{number:02}"),"options":[]
+            }}),
+        )?;
+        ids.push(result["id"].as_i64().ok_or("missing id")?);
+    }
+    let first = call(&address, json!({"op":"search_records","query":"needle"}))?;
+    assert!(
+        first["next_after"].is_object(),
+        "fixture must span search pages"
+    );
+    tmux(
+        &fixture.socket,
+        &[
+            "new-session",
+            "-d",
+            "-s",
+            "aviary",
+            "-x",
+            "100",
+            "-y",
+            "30",
+            env!("CARGO_BIN_EXE_aviary"),
+            "tui",
+            &address,
+        ],
+    )?;
+    wait_for(&fixture.socket, "Decision #")?;
+    tmux(&fixture.socket, &["send-keys", "-t", "aviary:", "/"])?;
+    wait_for(&fixture.socket, "Search records:")?;
+    tmux(
+        &fixture.socket,
+        &["send-keys", "-t", "aviary:", "needle", "Enter"],
+    )?;
+    wait_for(&fixture.socket, "> Decision agent: needle-00")?;
+    tmux(&fixture.socket, &["send-keys", "-t", "aviary:", "Up"])?;
+    wait_for(&fixture.socket, "> Decision agent: needle-26")?;
+    tmux(&fixture.socket, &["send-keys", "-t", "aviary:", "Down"])?;
+    wait_for(&fixture.socket, "> Decision agent: needle-00")?;
+    for id in ids {
+        assert!(call(&address, json!({"op":"get","id":id}))?["answer"].is_null());
+    }
+    tmux(
+        &fixture.socket,
+        &["send-keys", "-t", "aviary:", "Escape", "q"],
+    )?;
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires tmux and loopback; run explicitly"]
+fn work_lists_wrap_across_pages_with_matching_detail() -> TestResult<()> {
+    let directory =
+        std::env::temp_dir().join(format!("aviary-work-wrap-tmux-{}", std::process::id()));
+    let listener = TcpListener::bind("127.0.0.1:0")?;
+    let address = listener.local_addr()?.to_string();
+    drop(listener);
+    std::fs::create_dir_all(&directory)?;
+    let database = directory.join("state.sqlite");
+    let service = Command::new(env!("CARGO_BIN_EXE_aviary"))
+        .arg("serve")
+        .arg(&database)
+        .arg(&address)
+        .stderr(Stdio::null())
+        .spawn()?;
+    let fixture = Fixture {
+        service,
+        socket: directory.join("tmux.sock"),
+        directory,
+    };
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while TcpStream::connect(&address).is_err() {
+        if Instant::now() >= deadline {
+            return Err("service did not start".into());
+        }
+        thread::sleep(Duration::from_millis(20));
+    }
+    let mut shared_ids = Vec::new();
+    for number in 0..101 {
+        let shared = call(
+            &address,
+            json!({"op":"submit_work","work":{
+            "identity":format!("wrap-shared-{number}"),"body":format!("shared-detail-{number:03}")}}),
+        )?;
+        shared_ids.push(shared["id"].as_i64().ok_or("missing work id")?);
+        call(
+            &address,
+            json!({"op":"report_independent_work","identity":format!("wrap-report-{number}"),
+            "work_key":format!("independent-{number:03}"),"description":format!("independent-detail-{number:03}"),"update":"working"}),
+        )?;
+    }
+    assert!(call(&address, json!({"op":"shared_work_reports_page"}))?["next_offset"].is_u64());
+    assert!(call(&address, json!({"op":"independent_work_page"}))?["next_offset"].is_u64());
+    tmux(
+        &fixture.socket,
+        &[
+            "new-session",
+            "-d",
+            "-s",
+            "aviary",
+            "-x",
+            "100",
+            "-y",
+            "30",
+            env!("CARGO_BIN_EXE_aviary"),
+            "tui",
+            &address,
+        ],
+    )?;
+    wait_for(&fixture.socket, "No decisions")?;
+    tmux(&fixture.socket, &["send-keys", "-t", "aviary:", "v"])?;
+    wait_for(&fixture.socket, "Pending decisions")?;
+    tmux(&fixture.socket, &["send-keys", "-t", "aviary:", "s"])?;
+    wait_for(&fixture.socket, "shared-detail-000")?;
+    tmux(&fixture.socket, &["send-keys", "-t", "aviary:", "Up"])?;
+    wait_for(
+        &fixture.socket,
+        &format!("> unknown · unknown #{} shared-detail-100", shared_ids[100]),
+    )?;
+    wait_for(&fixture.socket, "shared-detail-100\nOwners:")?;
+    tmux(&fixture.socket, &["send-keys", "-t", "aviary:", "Down"])?;
+    wait_for(
+        &fixture.socket,
+        &format!("> unknown · unknown #{} shared-detail-000", shared_ids[0]),
+    )?;
+    tmux(&fixture.socket, &["send-keys", "-t", "aviary:", "i"])?;
+    wait_for(&fixture.socket, "independent-detail-000")?;
+    tmux(&fixture.socket, &["send-keys", "-t", "aviary:", "Up"])?;
+    wait_for(
+        &fixture.socket,
+        "> unknown · fresh @independent-100 independent-detail-100",
+    )?;
+    wait_for(&fixture.socket, "independent-detail-100\nOwners:")?;
+    tmux(&fixture.socket, &["send-keys", "-t", "aviary:", "Down"])?;
+    wait_for(
+        &fixture.socket,
+        "> unknown · fresh @independent-000 independent-detail-000",
+    )?;
+    assert_eq!(
+        call(
+            &address,
+            json!({"op":"shared_work_reports_page","offset":100})
+        )?["items"]
+            .as_array()
+            .ok_or("missing shared page")?
+            .len(),
+        1
+    );
+    assert_eq!(
+        call(&address, json!({"op":"independent_work_page","offset":100}))?["items"]
+            .as_array()
+            .ok_or("missing independent page")?
+            .len(),
+        1
+    );
+    tmux(&fixture.socket, &["send-keys", "-t", "aviary:", "q", "q"])?;
     Ok(())
 }
