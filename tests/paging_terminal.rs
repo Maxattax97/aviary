@@ -466,6 +466,36 @@ fn priority_filter_selects_low_member_and_clears_without_mutation() -> TestResul
         .success());
     wait_for(&fixture.socket, &format!("Decision #{}", ids[1]))?;
     assert_eq!(call(&address, json!({"op":"decision_queue"}))?, before);
+    // A live effective-priority change can move a member out of, then back
+    // into, the filtered view without answering it or moving its queue position.
+    tmux(&fixture.socket, &["send-keys", "-t", "aviary:", "F", "1"])?;
+    wait_for(&fixture.socket, &format!("Decision #{}", ids[0]))?;
+    let changed = call(
+        &address,
+        json!({"op":"set_importance","id":ids[0],"importance":5}),
+    )?;
+    assert_eq!(changed["importance"], 5);
+    wait_for(&fixture.socket, "No decisions")?;
+    call(&address, json!({"op":"clear_importance","id":ids[0]}))?;
+    wait_for(&fixture.socket, &format!("Decision #{}", ids[0]))?;
+    tmux(&fixture.socket, &["send-keys", "-t", "aviary:", "F", "a"])?;
+    wait_for(&fixture.socket, &format!("Decision #{}", ids[1]))?;
+    let after = call(&address, json!({"op":"decision_queue"}))?;
+    let stable_fields = |page: &Value| -> TestResult<Vec<(i64, i64, i64)>> {
+        page["requests"]
+            .as_array()
+            .ok_or("missing queue")?
+            .iter()
+            .map(|item| {
+                Ok((
+                    item["id"].as_i64().ok_or("missing id")?,
+                    item["importance"].as_i64().ok_or("missing priority")?,
+                    item["position"].as_i64().ok_or("missing position")?,
+                ))
+            })
+            .collect()
+    };
+    assert_eq!(stable_fields(&after)?, stable_fields(&before)?);
     for id in ids {
         assert!(call(&address, json!({"op":"get","id":id}))?["answer"].is_null());
     }
