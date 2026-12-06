@@ -586,3 +586,97 @@ fn priority_filter_wraps_across_pages_and_restores_full_queue() -> TestResult<()
     tmux(&fixture.socket, &["send-keys", "-t", "aviary:", "q"])?;
     Ok(())
 }
+
+#[test]
+#[ignore = "requires tmux and loopback; run explicitly"]
+fn filtered_answer_draft_keeps_target_when_priority_changes() -> TestResult<()> {
+    let directory =
+        std::env::temp_dir().join(format!("aviary-filter-draft-tmux-{}", std::process::id()));
+    let listener = TcpListener::bind("127.0.0.1:0")?;
+    let address = listener.local_addr()?.to_string();
+    drop(listener);
+    std::fs::create_dir_all(&directory)?;
+    let service = Command::new(env!("CARGO_BIN_EXE_aviary"))
+        .arg("serve")
+        .arg(directory.join("state.sqlite"))
+        .arg(&address)
+        .stderr(Stdio::null())
+        .spawn()?;
+    let fixture = Fixture {
+        service,
+        socket: directory.join("tmux.sock"),
+        directory,
+    };
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while TcpStream::connect(&address).is_err() {
+        if Instant::now() >= deadline {
+            return Err("service did not start".into());
+        }
+        thread::sleep(Duration::from_millis(20));
+    }
+    let low = call(
+        &address,
+        json!({"op":"submit","request":{"identity":"filter-draft-low",
+        "agent":"agent","question":"Draft original","options":[],"importance":1}}),
+    )?["id"]
+        .as_i64()
+        .ok_or("missing id")?;
+    let high = call(
+        &address,
+        json!({"op":"submit","request":{"identity":"filter-draft-high",
+        "agent":"agent","question":"Other decision","options":[],"importance":5}}),
+    )?["id"]
+        .as_i64()
+        .ok_or("missing id")?;
+    tmux(
+        &fixture.socket,
+        &[
+            "new-session",
+            "-d",
+            "-s",
+            "aviary",
+            "-x",
+            "100",
+            "-y",
+            "30",
+            env!("CARGO_BIN_EXE_aviary"),
+            "tui",
+            &address,
+        ],
+    )?;
+    wait_for(&fixture.socket, &format!("Decision #{high}"))?;
+    tmux(&fixture.socket, &["send-keys", "-t", "aviary:", "F", "1"])?;
+    wait_for(&fixture.socket, &format!("Decision #{low}"))?;
+    tmux(
+        &fixture.socket,
+        &["send-keys", "-t", "aviary:", "j", "Enter", "draft text"],
+    )?;
+    wait_for(&fixture.socket, "draft text")?;
+    call(
+        &address,
+        json!({"op":"set_importance","id":low,"importance":5}),
+    )?;
+    wait_for(
+        &fixture.socket,
+        "Request not on this queue page; draft retained",
+    )?;
+    wait_for(&fixture.socket, "draft text")?;
+    assert!(call(&address, json!({"op":"get","id":low}))?["answer"].is_null());
+    assert!(call(&address, json!({"op":"get","id":high}))?["answer"].is_null());
+    tmux(&fixture.socket, &["send-keys", "-t", "aviary:", "Enter"])?;
+    let deadline = Instant::now() + Duration::from_secs(8);
+    loop {
+        let answer = call(&address, json!({"op":"get","id":low}))?["answer"].clone();
+        if !answer.is_null() {
+            assert_eq!(answer, json!({"type":"custom","value":"draft text"}));
+            break;
+        }
+        if Instant::now() >= deadline {
+            return Err("original answer was not submitted".into());
+        }
+        thread::sleep(Duration::from_millis(20));
+    }
+    assert!(call(&address, json!({"op":"get","id":high}))?["answer"].is_null());
+    tmux(&fixture.socket, &["send-keys", "-t", "aviary:", "q"])?;
+    Ok(())
+}
