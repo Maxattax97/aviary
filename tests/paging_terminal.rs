@@ -472,3 +472,87 @@ fn priority_filter_selects_low_member_and_clears_without_mutation() -> TestResul
     tmux(&fixture.socket, &["send-keys", "-t", "aviary:", "q"])?;
     Ok(())
 }
+
+#[test]
+#[ignore = "requires tmux and loopback; run explicitly"]
+fn priority_filter_wraps_across_pages_and_restores_full_queue() -> TestResult<()> {
+    let directory =
+        std::env::temp_dir().join(format!("aviary-filter-pages-tmux-{}", std::process::id()));
+    let listener = TcpListener::bind("127.0.0.1:0")?;
+    let address = listener.local_addr()?.to_string();
+    drop(listener);
+    std::fs::create_dir_all(&directory)?;
+    let service = Command::new(env!("CARGO_BIN_EXE_aviary"))
+        .arg("serve")
+        .arg(directory.join("state.sqlite"))
+        .arg(&address)
+        .stderr(Stdio::null())
+        .spawn()?;
+    let fixture = Fixture {
+        service,
+        socket: directory.join("tmux.sock"),
+        directory,
+    };
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while TcpStream::connect(&address).is_err() {
+        if Instant::now() >= deadline {
+            return Err("service did not start".into());
+        }
+        thread::sleep(Duration::from_millis(20));
+    }
+    let mut ids = Vec::new();
+    for number in 0..4 {
+        let result = call(
+            &address,
+            json!({"op":"submit","request":{
+                "identity":format!("filtered-page-{number}"),"agent":"agent",
+                "question":format!("Filter page {number}"),"context":"x".repeat(350_000),
+                "options":[],"importance":if number == 0 { 5 } else { 1 }
+            }}),
+        )?;
+        ids.push(result["id"].as_i64().ok_or("missing id")?);
+    }
+    let before = call(&address, json!({"op":"decision_queue"}))?;
+    let first_page = call(
+        &address,
+        json!({"op":"filtered_grouped_decision_queue","max_importance":1}),
+    )?;
+    assert!(
+        first_page["next_offset"].is_u64(),
+        "filtered fixture must span pages"
+    );
+    tmux(
+        &fixture.socket,
+        &[
+            "new-session",
+            "-d",
+            "-s",
+            "aviary",
+            "-x",
+            "100",
+            "-y",
+            "30",
+            env!("CARGO_BIN_EXE_aviary"),
+            "tui",
+            &address,
+        ],
+    )?;
+    wait_for(&fixture.socket, &format!("Decision #{}", ids[0]))?;
+    tmux(&fixture.socket, &["send-keys", "-t", "aviary:", "F", "1"])?;
+    wait_for(&fixture.socket, &format!("Decision #{}", ids[1]))?;
+    tmux(
+        &fixture.socket,
+        &["send-keys", "-t", "aviary:", "Tab", "Up"],
+    )?;
+    wait_for(&fixture.socket, &format!("Decision #{}", ids[3]))?;
+    tmux(&fixture.socket, &["send-keys", "-t", "aviary:", "Down"])?;
+    wait_for(&fixture.socket, &format!("Decision #{}", ids[1]))?;
+    tmux(&fixture.socket, &["send-keys", "-t", "aviary:", "F", "a"])?;
+    wait_for(&fixture.socket, &format!("Decision #{}", ids[0]))?;
+    assert_eq!(call(&address, json!({"op":"decision_queue"}))?, before);
+    for id in ids {
+        assert!(call(&address, json!({"op":"get","id":id}))?["answer"].is_null());
+    }
+    tmux(&fixture.socket, &["send-keys", "-t", "aviary:", "q"])?;
+    Ok(())
+}
