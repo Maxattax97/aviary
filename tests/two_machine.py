@@ -202,6 +202,18 @@ def main() -> None:
     if len(matches) != 1 or page["next_offset"] is not None:
         raise RuntimeError("expected exactly one request in the fresh test inbox")
     item = matches[0]
+    # The participant is unique to this run. Start the waiter after delivery
+    # and recover from position zero, as a restarted participant would.
+    recovered = subprocess.run(
+        [args.binary, "wait-inbox", args.address, peer, "--after", "0"],
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=15,
+    )
+    recovered_item = json.loads(recovered.stdout)
+    if recovered_item != item:
+        raise RuntimeError("resumed inbox waiter returned an unexpected message")
     message = item["message"]
     prefix = f"request {token} decision "
     if (
@@ -263,6 +275,7 @@ def main() -> None:
                 "request_id": item["id"],
                 "reply_id": reply["id"],
                 "decision_id": decision_id,
+                "inbox_waiter_recovered": True,
             }
         ),
         flush=True,
