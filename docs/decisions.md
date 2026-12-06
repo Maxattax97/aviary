@@ -692,3 +692,10 @@ labels, retaining the colon as a non-color cue. Narrative content and choices
 continue to wrap in the existing detail pane; supplied text is never used to
 determine which spans receive label emphasis. The design does not claim
 physical-terminal or representative-operator acceptance.
+
+## Initial list wrapping (2026-12-05)
+
+Decision choices wrap between the recommendation-first first choice and the
+custom-answer last choice; moving selection never submits. The unpaged active
+project list wraps between its first and last active projects. Empty project
+lists retain no selected project. Other lists and paging remain open.

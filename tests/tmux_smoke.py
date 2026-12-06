@@ -97,7 +97,7 @@ def main() -> None:
             wait_for_screen("Choose from many")
             tmux("resize-window", "-t", "aviary:", "-x", "100", "-y", "15")
             wait_for_screen("Option 0")
-            tmux("send-keys", "-t", "aviary:", *(["j"] * 13))
+            tmux("send-keys", "-t", "aviary:", *(["j"] * 12))
             screen = wait_for_screen("> 13. Custom answer")
             assert f"[Decision #{many_id}]" in screen, screen
             tmux("send-keys", "-t", "aviary:", "Enter")

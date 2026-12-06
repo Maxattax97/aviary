@@ -1082,3 +1082,6 @@ terminal presentation checks and remaining acceptance limits.
 
 See [local detail-layout evidence](evidence/detail-layout-local.md) for normal
 and narrow color and monochrome checks and remaining acceptance limits.
+
+See [local choice and project wrapping evidence](evidence/choice-project-wrap-local.md)
+for this initial T-149 increment and the remaining list and acceptance gaps.

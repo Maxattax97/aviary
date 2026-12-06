@@ -38,7 +38,6 @@ def main() -> None:
             }})["id"]
             lines = screen_with("Choose the long option")
             assert any("Answers:" in line for line in lines), lines
-            tmux("send-keys", "-t", "options:", "j")
             lines = screen_with("> 1.")
             assert any("deliberately long" in line or "choice with" in line for line in lines), lines
             tmux("send-keys", "-t", "options:", "j")

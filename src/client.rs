@@ -818,6 +818,24 @@ enum WorkFreshness {
     Unknown,
 }
 
+fn wrapped_selection(current: usize, count: usize, forward: bool) -> usize {
+    if count == 0 {
+        return 0;
+    }
+    let current = current.min(count - 1);
+    if forward {
+        if current == count - 1 {
+            0
+        } else {
+            current + 1
+        }
+    } else if current == 0 {
+        count - 1
+    } else {
+        current - 1
+    }
+}
+
 fn work_freshness(reported_at: Option<i64>, now: Option<i64>, stale_after: u64) -> WorkFreshness {
     match reported_at
         .zip(now)
@@ -3536,10 +3554,8 @@ impl View {
                             .filter(|project| project.status != "completed")
                             .count()
                     });
-                    overview.project_selected = overview
-                        .project_selected
-                        .saturating_add(1)
-                        .min(count.saturating_sub(1));
+                    overview.project_selected =
+                        wrapped_selection(overview.project_selected, count, true);
                     overview.project_detail_scroll = 0;
                     let capacity = usize::from(
                         terminal::size()
@@ -3555,7 +3571,14 @@ impl View {
                     Action::Redraw
                 }
                 KeyCode::Up | KeyCode::Char('k') if overview.project_mode => {
-                    overview.project_selected = overview.project_selected.saturating_sub(1);
+                    let count = overview.projects.as_ref().map_or(0, |projects| {
+                        projects
+                            .iter()
+                            .filter(|project| project.status != "completed")
+                            .count()
+                    });
+                    overview.project_selected =
+                        wrapped_selection(overview.project_selected, count, false);
                     overview.project_detail_scroll = 0;
                     let capacity = usize::from(
                         terminal::size()
@@ -4419,12 +4442,18 @@ impl View {
             }
             KeyCode::Char('j') | KeyCode::Down => {
                 self.follow_answer = true;
-                self.selected = Some(self.selected.map_or(0, |i| (i + 1).min(choices.len())));
+                self.selected = Some(
+                    self.selected
+                        .map_or(0, |i| wrapped_selection(i, choices.len() + 1, true)),
+                );
                 Action::Redraw
             }
             KeyCode::Char('k') | KeyCode::Up => {
                 self.follow_answer = true;
-                self.selected = Some(self.selected.map_or(0, |i| i.saturating_sub(1)));
+                self.selected = Some(
+                    self.selected
+                        .map_or(0, |i| wrapped_selection(i, choices.len() + 1, false)),
+                );
                 Action::Redraw
             }
             KeyCode::Char(c @ '1'..='9') => {
@@ -8550,6 +8579,87 @@ mod tests {
     }
 
     #[test]
+    fn decision_choice_wrap_keeps_preview_and_does_not_submit() -> Result<()> {
+        let mut view = View::new();
+        view.update(vec![request(Some(1), 2)]);
+        view.request_loaded = true;
+        let mut screen = Terminal::new(ratatui::backend::TestBackend::new(80, 24))?;
+        assert!(matches!(view.key(key(KeyCode::Up)), Action::Redraw));
+        assert_eq!(view.selected, Some(2)); // Custom answer follows both choices.
+        display_queue_at(&mut screen, &mut view, Some(100))?;
+        let output = screen
+            .backend()
+            .buffer()
+            .content
+            .chunks(80)
+            .map(|row| row.iter().map(|cell| cell.symbol()).collect::<String>())
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert!(output.contains("> 3. Custom answer"), "{output}");
+        assert!(matches!(view.key(key(KeyCode::Down)), Action::Redraw));
+        assert_eq!(view.selected, Some(0));
+        display_queue_at(&mut screen, &mut view, Some(100))?;
+        let output = screen
+            .backend()
+            .buffer()
+            .content
+            .chunks(80)
+            .map(|row| row.iter().map(|cell| cell.symbol()).collect::<String>())
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert!(output.contains("> 1. [recommended] option 1"), "{output}");
+        view.update(vec![request(None, 0)]);
+        assert!(matches!(view.key(key(KeyCode::Up)), Action::Redraw));
+        assert_eq!(view.selected, Some(0));
+        assert!(matches!(view.key(key(KeyCode::Down)), Action::Redraw));
+        assert_eq!(view.selected, Some(0));
+        Ok(())
+    }
+
+    #[test]
+    fn project_selection_wrap_handles_empty_single_and_multiple() -> Result<()> {
+        let mut view = View::new();
+        view.overview = Some(OverviewView::default());
+        let overview = view.overview.as_mut().expect("overview");
+        overview.project_mode = true;
+        overview.projects = Some(Vec::new());
+        assert!(matches!(view.key(key(KeyCode::Up)), Action::Redraw));
+        assert_eq!(
+            view.overview.as_ref().expect("overview").project_selected,
+            0
+        );
+        let projects: Vec<ProjectRecord> = serde_json::from_value(serde_json::json!([
+            {"id":"a", "description":"first", "status":"in_progress", "priority":0, "decision_count":0},
+            {"id":"done", "description":"finished", "status":"completed", "priority":0, "decision_count":0},
+            {"id":"b", "description":"last", "status":"blocked", "priority":0, "decision_count":0}
+        ]))?;
+        view.overview.as_mut().expect("overview").projects = Some(projects);
+        assert!(matches!(view.key(key(KeyCode::Up)), Action::Redraw));
+        assert_eq!(
+            view.overview.as_ref().expect("overview").project_selected,
+            1
+        );
+        assert!(matches!(view.key(key(KeyCode::Down)), Action::Redraw));
+        assert_eq!(
+            view.overview.as_ref().expect("overview").project_selected,
+            0
+        );
+        view.overview
+            .as_mut()
+            .expect("overview")
+            .projects
+            .as_mut()
+            .expect("projects")
+            .truncate(1);
+        assert!(matches!(view.key(key(KeyCode::Up)), Action::Redraw));
+        assert_eq!(
+            view.overview.as_ref().expect("overview").project_selected,
+            0
+        );
+        Ok(())
+    }
+
+    #[test]
     fn recommendation_label_is_separate_from_answer_text() -> Result<()> {
         let mut view = View::new();
         view.update(vec![request(Some(2), 3)]);
@@ -8609,7 +8719,7 @@ mod tests {
             view.key(key(KeyCode::Enter)),
             Action::Submit(Operation::Answer { id: 42, index: 0 })
         ));
-        for _ in 0..13 {
+        for _ in 0..12 {
             view.key(key(KeyCode::Char('j')));
         }
         assert_eq!(view.selected, Some(12));

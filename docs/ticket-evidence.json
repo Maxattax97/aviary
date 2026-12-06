@@ -2007,10 +2007,10 @@
       "release": "V1",
       "criteria_reviewed": false,
       "criteria": [],
-      "blocker": "Criterion-level evidence audit required",
+      "blocker": "Verify remaining navigable lists and pages and obtain representative operator acceptance",
       "backlog_trace": "SYS-140 / T-149",
-      "backlog_state": "Planned / not run",
-      "scope_sha256": "b82ead9143a6771e84edba1616007904d08766b52fb858eff234ad70229f79c6"
+      "backlog_state": "Choice and project boundary wrapping exercised locally; other lists, paging and representative acceptance remain open.",
+      "scope_sha256": "efe1e0dda66c17a9084172af4d3e7e414a3fff27cded07083f1e34291e0d4fc5"
     },
     {
       "id": "P-16.6",
