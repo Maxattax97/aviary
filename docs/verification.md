@@ -1073,3 +1073,6 @@ endpoint, identity, shutdown and migration paths. The document records a
 reproducible source-inspection procedure and a conservative fallback. No live
 replacement or rollback was attempted; full criterion audit and acceptance
 remain open.
+
+See [local receipt-format evidence](evidence/receipt-format-local.md) for
+controlled formatting, live redraw and remaining acceptance limits.

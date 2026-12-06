@@ -1987,10 +1987,10 @@
       "release": "V1",
       "criteria_reviewed": false,
       "criteria": [],
-      "blocker": "Criterion-level evidence audit required",
+      "blocker": "Review complete T-147 criteria, supported platforms and representative operator acceptance",
       "backlog_trace": "SYS-138 / T-147",
-      "backlog_state": "Planned / not run",
-      "scope_sha256": "7c7d08d1868b05479e6b5327ebae5110cce6d58d8735e851de233cfb62b51ed8"
+      "backlog_state": "Controlled offset and duration checks and live receipt-age redraw passed locally without record or queue-order changes; broader platform and operator acceptance remain open.",
+      "scope_sha256": "41f6fe16f4555551e4acefd23b8a5d423b122dac2119365e2bded0e382d771cc"
     },
     {
       "id": "P-16.4",

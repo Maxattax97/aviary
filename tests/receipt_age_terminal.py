@@ -5,6 +5,7 @@ import re
 import select
 import sqlite3
 import time
+from datetime import datetime, timezone
 from pathlib import Path
 
 from support import Service, Terminal
@@ -17,7 +18,7 @@ def age(terminal, previous=None, check_list=False):
         match = re.search(r"Age: (\d+)s", screen)
         if match and (previous is None or int(match.group(1)) > previous):
             if check_list:
-                cue = re.search(r"\[(\d+)s\] age-first", screen)
+                cue = re.search(r"\[(\d+)s\] \[[USC?]\] age-first", screen)
                 assert cue and cue.group(1) == match.group(1), screen
             return int(match.group(1))
         if select.select([terminal.master], [], [], 0.2)[0]:
@@ -39,19 +40,21 @@ def main():
             service.call({"op": "submit", "request": {"identity": identity, "agent": "a", "question": identity, "options": []}})
         service.call({"op": "submit_notice", "notice": {"identity": "age-notice", "agent": "a", "work": "age-work", "result": "done"}})
         database = Path(service.directory.name) / "state.sqlite"
+        received_at = int(time.time()) - 5
+        expected_time = datetime.fromtimestamp(received_at, timezone.utc).strftime("%Y-%m-%d %H:%M:%S +00:00")
         with sqlite3.connect(database) as db:
-            db.execute("UPDATE requests SET received_at = 100")
-            db.execute("UPDATE completion_notices SET received_at = 100")
+            db.execute("UPDATE requests SET received_at = ?", (received_at,))
+            db.execute("UPDATE completion_notices SET received_at = ?", (received_at,))
         initial = snapshot(database)
         order = [item["id"] for item in service.call({"op": "decision_queue"})["requests"]]
-        with Terminal(service) as terminal:
+        with Terminal(service, env={**os.environ, "TZ": "UTC"}) as terminal:
             terminal.expect("age-first")
-            terminal.expect("Received: Unix 100")
+            terminal.expect(f"Received: {expected_time}")
             first = age(terminal, check_list=True)
             age(terminal, first, check_list=True)
             terminal.send("n")
             terminal.expect("age-work")
-            terminal.expect("Received: Unix 100")
+            terminal.expect(f"Received: {expected_time}")
             first_notice = age(terminal)
             age(terminal, first_notice)
             terminal.send("n")

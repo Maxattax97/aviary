@@ -841,13 +841,81 @@ fn current_unix_time() -> Option<i64> {
         .and_then(|time| i64::try_from(time.as_secs()).ok())
 }
 
+fn timestamp_with_offset(timestamp: i64, offset: i64) -> Option<String> {
+    if offset.unsigned_abs() > 86_340 || offset % 60 != 0 {
+        return None;
+    }
+    let adjusted: libc::time_t = timestamp.checked_add(offset)?.try_into().ok()?;
+    let mut calendar = std::mem::MaybeUninit::<libc::tm>::uninit();
+    // gmtime_r writes the caller-owned buffer and reports conversion failure.
+    if unsafe { libc::gmtime_r(&adjusted, calendar.as_mut_ptr()) }.is_null() {
+        return None;
+    }
+    let calendar = unsafe { calendar.assume_init() };
+    let year = calendar.tm_year.checked_add(1900)?;
+    if !(0..=9999).contains(&year) {
+        return None;
+    }
+    let sign = if offset < 0 { '-' } else { '+' };
+    let minutes = offset.unsigned_abs() / 60;
+    Some(format!(
+        "{year:04}-{:02}-{:02} {:02}:{:02}:{:02} {sign}{:02}:{:02}",
+        calendar.tm_mon + 1,
+        calendar.tm_mday,
+        calendar.tm_hour,
+        calendar.tm_min,
+        calendar.tm_sec,
+        minutes / 60,
+        minutes % 60
+    ))
+}
+
+fn local_offset(timestamp: i64) -> Option<i64> {
+    let raw: libc::time_t = timestamp.try_into().ok()?;
+    let mut calendar = std::mem::MaybeUninit::<libc::tm>::uninit();
+    // localtime_r computes the offset for this instant, including DST.
+    if unsafe { libc::localtime_r(&raw, calendar.as_mut_ptr()) }.is_null() {
+        return None;
+    }
+    let calendar = unsafe { calendar.assume_init() };
+    Some(calendar.tm_gmtoff as i64)
+}
+
+fn format_receipt_time(timestamp: i64) -> Option<String> {
+    format_receipt_time_with_offset(timestamp, local_offset(timestamp))
+}
+
+fn format_receipt_time_with_offset(timestamp: i64, offset: Option<i64>) -> Option<String> {
+    offset
+        .and_then(|offset| timestamp_with_offset(timestamp, offset))
+        .or_else(|| timestamp_with_offset(timestamp, 0))
+}
+
+fn human_duration(seconds: i64) -> String {
+    let days = seconds / 86_400;
+    let hours = seconds % 86_400 / 3_600;
+    let minutes = seconds % 3_600 / 60;
+    let seconds = seconds % 60;
+    if days > 0 {
+        format!("{days}d {hours}h {minutes}m {seconds}s")
+    } else if hours > 0 {
+        format!("{hours}h {minutes}m {seconds}s")
+    } else if minutes > 0 {
+        format!("{minutes}m {seconds}s")
+    } else {
+        format!("{seconds}s")
+    }
+}
+
 fn receipt_labels(received_at: Option<i64>, now: Option<i64>) -> (String, String) {
-    let received = received_at.map_or_else(|| "unknown".into(), |time| format!("Unix {time}"));
+    let received = received_at
+        .and_then(format_receipt_time)
+        .unwrap_or_else(|| "unknown".into());
     let age = received_at
         .zip(now)
         .and_then(|(received, now)| now.checked_sub(received))
         .filter(|age| *age >= 0)
-        .map_or_else(|| "unknown".into(), |age| format!("{age}s"));
+        .map_or_else(|| "unknown".into(), human_duration);
     (received, age)
 }
 
@@ -7369,14 +7437,56 @@ mod tests {
 
     #[test]
     fn receipt_labels_advance_and_keep_unknown_times_explicit() {
-        assert_eq!(
-            receipt_labels(Some(100), Some(105)),
-            ("Unix 100".into(), "5s".into())
-        );
+        assert_eq!(receipt_labels(Some(100), Some(105)).1, "5s");
         assert_eq!(receipt_labels(Some(100), Some(112)).1, "12s");
+        assert_eq!(receipt_labels(Some(100), Some(950)).1, "14m 10s");
         assert_eq!(receipt_labels(None, Some(112)).1, "unknown");
         assert_eq!(receipt_labels(Some(113), Some(112)).1, "unknown");
         assert_eq!(receipt_labels(Some(100), None).1, "unknown");
+        assert_eq!(
+            format_receipt_time_with_offset(0, Some(19_800)).as_deref(),
+            Some("1970-01-01 05:30:00 +05:30")
+        );
+        assert_eq!(
+            format_receipt_time_with_offset(0, Some(-18_000)).as_deref(),
+            Some("1969-12-31 19:00:00 -05:00")
+        );
+        assert_eq!(
+            format_receipt_time_with_offset(0, None).as_deref(),
+            Some("1970-01-01 00:00:00 +00:00")
+        );
+        assert_eq!(
+            format_receipt_time_with_offset(0, Some(31)).as_deref(),
+            Some("1970-01-01 00:00:00 +00:00")
+        );
+        assert_eq!(human_duration(90_061), "1d 1h 1m 1s");
+        assert!(format_receipt_time_with_offset(i64::MAX, None).is_none());
+    }
+
+    #[test]
+    fn local_receipt_offset_tracks_daylight_saving() -> Result<()> {
+        const CHILD: &str = "AVIARY_RECEIPT_TZ_TEST";
+        if std::env::var_os(CHILD).is_some() {
+            assert_eq!(
+                format_receipt_time(1_767_225_600).as_deref(),
+                Some("2025-12-31 19:00:00 -05:00")
+            );
+            assert_eq!(
+                format_receipt_time(1_782_864_000).as_deref(),
+                Some("2026-06-30 20:00:00 -04:00")
+            );
+            return Ok(());
+        }
+        let status = std::process::Command::new(std::env::current_exe()?)
+            .args([
+                "--exact",
+                "client::tests::local_receipt_offset_tracks_daylight_saving",
+            ])
+            .env(CHILD, "1")
+            .env("TZ", "EST5EDT,M3.2.0/2,M11.1.0/2")
+            .status()?;
+        assert!(status.success());
+        Ok(())
     }
 
     #[test]
@@ -7706,7 +7816,10 @@ mod tests {
         display_queue_at(&mut screen, &mut view, Some(105))?;
         let before = rendered(&screen);
         assert!(before.contains("[5s] [C] First decision"));
-        assert!(before.contains("Received: Unix 100"));
+        assert!(before.contains(&format!(
+            "Received: {}",
+            format_receipt_time(100).expect("valid timestamp")
+        )));
         assert!(before.contains("Age: 5s"));
         assert!(before.contains("Action details (escaped): echo hi\\nnext"));
         display_queue_at(&mut screen, &mut view, Some(112))?;
@@ -7735,7 +7848,12 @@ mod tests {
         )?];
         display_queue_at(&mut screen, &mut view, Some(112))?;
         let notice = rendered(&screen);
-        assert!(notice.contains("Received: Unix 100") && notice.contains("Age: 12s"));
+        assert!(
+            notice.contains(&format!(
+                "Received: {}",
+                format_receipt_time(100).expect("valid timestamp")
+            )) && notice.contains("Age: 12s")
+        );
         assert!(notice.contains("Priority: unspecified"));
         assert!(notice.contains("Decisions: 2"));
         view.notices

@@ -193,7 +193,7 @@ Active V1 scope. P-16.8 is a feasibility investigation; any replacement design m
 |---|---|---|---|---|---|---|
 | P-16.1 | P2 | P-09.2 | V1 | Align and emphasize detail properties | SYS-136 / T-145 | Planned / not run |
 | P-16.2 | P2 | P-09.3 | V1 | Clarify recommendation presentation | SYS-137 / T-146 | Planned / not run |
-| P-16.3 | P2 | P-14.1 | V1 | Format timestamps and durations | SYS-138 / T-147 | Planned / not run |
+| P-16.3 | P2 | P-14.1 | V1 | Format timestamps and durations | SYS-138 / T-147 | Controlled offset and duration checks and live receipt-age redraw passed locally without record or queue-order changes; broader platform and operator acceptance remain open. |
 | P-16.4 | P2 | P-14.4, P-01 | V1 | Order and reorder notices | SYS-139 / T-148 | Priority order, revision-checked swaps, migration and live local refresh exercised; revision-bound evidence and broader acceptance remain open. |
 | P-16.5 | P2 | P-04 | V1 | Wrap list navigation | SYS-140 / T-149 | Planned / not run |
 | P-16.6 | P2 | V1-14 | V1 | Expose client and service build identities | SYS-141 / T-150 | Distinct client/service revisions and old-service fallback exercised locally in CLI and tmux; revision-bound and representative acceptance remain open. |
