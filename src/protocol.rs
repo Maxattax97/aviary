@@ -197,6 +197,15 @@ pub enum Operation {
         offset: usize,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         include_seen: bool,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        include_order: bool,
+    },
+    SwapNotices {
+        first: i64,
+        first_version: i64,
+        second: i64,
+        second_version: i64,
+        identity: String,
     },
     SetImportance {
         id: i64,

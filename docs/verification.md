@@ -1058,3 +1058,6 @@ editor matrix and representative acceptance remain open.
 
 See [local decision authorship evidence](evidence/decision-authorship-local.md) for
 the installed skill example and its remaining acceptance gap.
+
+See [local notice-order evidence](evidence/notice-order-local.md) for the isolated
+ordering increment, its checks and limitations.

@@ -14,6 +14,10 @@ def main():
         db.execute("CREATE TABLE resurfacing_anchors(request_id INTEGER PRIMARY KEY, anchor INTEGER)")
         db.execute("CREATE TABLE resurfacing_policy(singleton INTEGER PRIMARY KEY)")
         db.execute("CREATE TABLE decision_corrections(id INTEGER PRIMARY KEY)")
+        db.execute("CREATE TABLE peer_followups(id INTEGER PRIMARY KEY)")
+        db.execute("CREATE TABLE operator_record_revisions(id INTEGER PRIMARY KEY)")
+        db.execute("CREATE TABLE notice_order(id INTEGER PRIMARY KEY)")
+        db.execute("CREATE TRIGGER notice_order_insert AFTER INSERT ON completion_notices BEGIN SELECT 1; END")
         db.execute("INSERT INTO requests VALUES(1, 'decision', 123)")
         db.execute("INSERT INTO completion_notices VALUES(2, 'notice', 456)")
         remove_post_v9_schema(db)
@@ -23,6 +27,9 @@ def main():
         assert "received_at" not in {row[1] for row in db.execute("PRAGMA table_info(completion_notices)")}
         assert not db.execute("SELECT 1 FROM sqlite_master WHERE name='shared_work_reports'").fetchall()
         assert not db.execute("SELECT 1 FROM sqlite_master WHERE name='independent_work_reports'").fetchall()
+        assert not db.execute("SELECT 1 FROM sqlite_master WHERE name='peer_followups'").fetchall()
+        assert not db.execute("SELECT 1 FROM sqlite_master WHERE name='operator_record_revisions'").fetchall()
+        assert not db.execute("SELECT 1 FROM sqlite_master WHERE name='notice_order'").fetchall()
     print("Legacy fixture preparation retained records and removed newer schema")
 
 

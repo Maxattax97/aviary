@@ -393,6 +393,7 @@ async fn fetch_notices(address: &str, offset: usize) -> Result<NoticePage> {
                 include_dismissed: false,
                 offset,
                 include_seen: true,
+                include_order: false,
             },
             READ_TIMEOUT_MS,
         )

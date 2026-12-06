@@ -82,6 +82,8 @@ aviary call "$AVIARY_ADDR" "$inbox"
 
 Use `inbox_page` and `notices_page` with `offset`, following `next_offset` until null. Submit completed work with `submit_notice`; use `decision_queue` to read pending decisions. For larger operations, pass JSON on stdin with `aviary call ADDRESS - < operation.json`.
 
+Notice queues sort priorities 5 through 0 before unspecified priority. To reorder two open notices within the same priority, read `notices_page` with `include_order:true`, then call `swap_notices` with their IDs, observed `order_version` values as `first_version` and `second_version`, and a fresh identity. Retry an uncertain swap with the same identity and fields; refresh after a stale rejection. Pages are separate snapshots. See `aviary skill --reference` for operation shapes.
+
 ## Recover after an agent restart
 
 Keep the service database identity, participant label, last **processed** inbox ID, last processed decision-event ID, and IDs of outstanding decision and reply requests in durable agent state. Preserve submission identities and exact payloads until their outcomes are known. The following single-pass example uses `AVIARY_AGENT`, `AVIARY_AFTER` (the last processed inbox ID, or 0), `AVIARY_EVENT_AFTER` (the last processed decision-event ID, or 0), `AVIARY_DECISION_ID` (an outstanding decision), and `AVIARY_REQUEST_ID` (an outstanding message expecting a reply). Repeat the decision and response lookups for each retained outstanding ID; omit a lookup when there is no such outstanding request.

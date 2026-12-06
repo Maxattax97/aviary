@@ -119,6 +119,10 @@ impl Storage {
 
 #[cfg(test)]
 pub(super) async fn remove_for_legacy_fixture(pool: &sqlx::SqlitePool) -> Result<()> {
+    sqlx::query("DROP TRIGGER notice_order_insert")
+        .execute(pool)
+        .await?;
+    sqlx::query("DROP TABLE notice_order").execute(pool).await?;
     let triggers: Vec<String> = sqlx::query_scalar(
         "SELECT name FROM sqlite_master WHERE type='trigger' AND name LIKE 'seen_%'",
     )
@@ -443,9 +447,9 @@ mod tests {
         let notice_id = db.submit_notice(notice).await?["id"]
             .as_i64()
             .ok_or("notice")?;
-        let page = db.notices_page(false, 0, true).await?;
+        let page = db.notices_page(false, 0, true, false).await?;
         assert_eq!(page["notices"][0]["operator_seen"]["revision"], 1);
-        let legacy = db.notices_page(false, 0, false).await?;
+        let legacy = db.notices_page(false, 0, false, false).await?;
         assert!(legacy["notices"][0].get("operator_seen").is_none());
         assert_eq!(
             db.mark_operator_seen(HistoryKind::Notice, notice_id, 1)

@@ -1997,10 +1997,10 @@
       "release": "V1",
       "criteria_reviewed": false,
       "criteria": [],
-      "blocker": "Criterion-level evidence audit required",
+      "blocker": "Audit revision-bound evidence and broader acceptance for notice ordering and swaps",
       "backlog_trace": "SYS-139 / T-148",
-      "backlog_state": "Planned / not run",
-      "scope_sha256": "1b14adcc91caa6c056fdba3250e996bcc9fe88f42423a8a98cf176038ec325f7"
+      "backlog_state": "Priority order, revision-checked swaps, migration and live local refresh exercised; revision-bound evidence and broader acceptance remain open.",
+      "scope_sha256": "de1753fe5f1383e05f5f704254f2a2e14067f7b8980f6d9c542bbd201d7ad393"
     },
     {
       "id": "P-16.5",

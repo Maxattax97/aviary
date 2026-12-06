@@ -226,8 +226,8 @@ fn notice_priorities_survive_retry_restart_and_independent_dismissal() -> TestRe
     );
     assert!(call(&address, json!({"op":"submit_notice","notice":{"identity":"notice-missing","agent":"a","work":"missing","result":"done","priority":0}}))?.get("error").is_some());
     let page = call(&address, json!({"op":"notices_page"}))?;
-    assert_eq!(page["notices"][0]["notice"]["priority"], 0);
-    assert_eq!(page["notices"][1]["notice"]["priority"], 5);
+    assert_eq!(page["notices"][0]["notice"]["priority"], 5);
+    assert_eq!(page["notices"][1]["notice"]["priority"], 0);
     assert!(page["notices"][2]["notice"].get("priority").is_none());
     assert_eq!(
         call(&address, json!({"op":"dismiss_notice","id":high_id}))?["id"],

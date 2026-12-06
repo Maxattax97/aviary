@@ -17,7 +17,7 @@ from support import BINARY
 def limited_file_size() -> None:
     # This applies only to the child service, never to the test runner or host.
     signal.signal(signal.SIGXFSZ, signal.SIG_IGN)
-    resource.setrlimit(resource.RLIMIT_FSIZE, (262_144, 262_144))
+    resource.setrlimit(resource.RLIMIT_FSIZE, (524_288, 524_288))
 
 
 def main() -> None:
@@ -66,7 +66,8 @@ def main() -> None:
 
         def call(operation: dict, *, success: bool = True) -> dict:
             result = subprocess.run(
-                [str(BINARY), "call", address, json.dumps(operation)],
+                [str(BINARY), "call", address, "-"],
+                input=json.dumps(operation),
                 capture_output=True,
                 text=True,
                 timeout=15,
@@ -98,7 +99,7 @@ def main() -> None:
                 "identity": "retry-after-limit",
                 "agent": "a",
                 "work": "Large write",
-                "result": "x" * 100_000,
+                "result": "x" * 400_000,
             },
         }
         process = start(limited=True)

@@ -39,6 +39,14 @@ def main() -> None:
             assert b"Refresh incomplete: notices:" in screen, screen
             with sqlite3.connect(database) as connection:
                 connection.execute(
+                    "DELETE FROM notice_order WHERE notice_id=(SELECT id FROM completion_notices WHERE identity=?)",
+                    (notice["identity"],),
+                )
+                connection.execute(
+                    "DELETE FROM operator_record_revisions WHERE kind='notice' AND record_id=(SELECT id FROM completion_notices WHERE identity=?)",
+                    (notice["identity"],),
+                )
+                connection.execute(
                     "DELETE FROM completion_notices WHERE identity = ?",
                     (notice["identity"],),
                 )

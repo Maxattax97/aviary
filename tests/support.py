@@ -25,6 +25,8 @@ BINARY = ROOT / "target" / "debug" / "aviary"
 
 def remove_post_v9_schema(db: Any) -> None:
     """Prepare a current disposable database for a pre-schema-10 fixture."""
+    db.execute("DROP TRIGGER notice_order_insert")
+    db.execute("DROP TABLE notice_order")
     for (name,) in db.execute("SELECT name FROM sqlite_master WHERE type='trigger' AND name LIKE 'seen_%'").fetchall():
         db.execute('DROP TRIGGER "' + name.replace('"', '""') + '"')
     db.execute("DROP TABLE operator_record_revisions")

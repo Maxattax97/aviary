@@ -91,6 +91,8 @@ Click the list or detail pane to focus it, click a list row to select it, or cli
 
 Decisions and notices show their service receipt time and an advancing age. Records created before receipt-time recording, future timestamps, and unavailable clocks display an unknown age; age does not alter queue ordering.
 
+Open notices appear by priority, from 5 through 0, followed by unspecified priority. Agents can inspect ordering revisions and swap two open notices within the same priority; see the CLI reference for the retry and stale-update contract.
+
 Resurfacing is disabled until configured with the [CLI policy operations](docs/cli.md). The `r` view groups exact matches and shows the policy, due and pending counts, and the oldest due original. It uses the same answer controls as the decision queue. Acknowledging with `a` schedules the displayed original's next interval without answering it or changing the ordinary queue order; other due originals remain visible. If its outcome is unconfirmed, `A` retries the same action while the terminal remains open. Unknown and future timestamps are counted in the view rather than treated as old. The view refreshes when the service reports the next time boundary and after change hints or reconnect; clock adjustments may affect timing.
 
 A brief `New decision received` notification can appear even if the decision belongs on another queue page; it does not move the current selection or draft. It is local to the open interface and can be delayed while reads pause or fail.

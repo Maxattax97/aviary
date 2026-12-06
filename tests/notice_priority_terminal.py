@@ -14,8 +14,6 @@ def main():
         with Terminal(service) as terminal:
             terminal.expect("No decisions")
             terminal.send("n")
-            terminal.expect("Priority: 0")
-            terminal.send("l")
             terminal.expect("Priority: 5")
             terminal.send("d")
             terminal.expect("Notice dismissed")

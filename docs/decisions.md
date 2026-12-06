@@ -631,7 +631,24 @@ Message history offers a fourth section for the accepted audience and recorded p
 
 Use aligned, table-like properties where they improve scanning; use terminal-scheme-aware emphasis with non-color cues. The actual recommended answer is distinguished in the choices, with its rationale retained and no redundant recommendation property; a fallback first selection is not a recommendation. Receipt times use a space-separated ISO 8601-style date/time, local offset when detectable and UTC otherwise; unknown remains unknown. Durations use human units. Exact layout and accessible emphasis require operator review.
 
-Notice priority is primary, with agent reordering confined to equal-priority groups as a provisional decision consistent with decisions. Define missing-priority semantics, stable initial tie order, concurrency, retry, pagination and migration before implementation. List wrap applies to selection, not text editing or scrolling; reconcile the requested h/up and l/down bindings with existing j/k and any horizontal-navigation bindings before changing keys.
+Notice priority is primary, with agent reordering confined to equal-priority groups, consistent with decisions. List wrap applies to selection, not text editing or scrolling; reconcile the requested h/up and l/down bindings with existing j/k and any horizontal-navigation bindings before changing keys.
+
+For P-16.4, use numeric priorities from 5 down to 0, followed by a distinct
+unspecified group; missing is not silently converted to a numeric priority.
+Within each group, use original notice ID order until an explicit swap. A swap
+names two distinct, open notices in the same group and includes both observed
+ordering revisions and a stable submission identity. In one transaction, check
+the identity and payload, validate both revisions and eligibility, exchange
+their durable position keys, increment both revisions, and commit the retry
+record before acknowledging. An identical retry returns the original result;
+a conflicting identity or stale, dismissed, missing, or differently prioritized
+target is rejected without changing order. New notices take a position after
+existing notices in their group. Dismissal removes a notice from the open view
+without deleting its retained record. The migration must assign positions in
+existing ID order and preserve all payloads and retry identities. Expose the
+ordering revisions needed for swaps to agents; document separate page snapshots
+and preserve legacy readers and history semantics. Test simultaneous swaps,
+insertion, dismissal and lost acknowledgments, including rollback and restart.
 
 Build identity should identify both actual client and running service, with an explicit unknown revision when unavailable. Investigate automatic replacement only for a positively identified local service: process ownership, version comparison, remote endpoints, schema compatibility, connected agents, in-flight acknowledgments, restart failure and recovery need design and evidence. Do not assume a mismatch means a compatible upgrade or authorize a restart from this request. Agent guidance should name actors explicitly; preserve submitted content verbatim rather than rewriting it.
 

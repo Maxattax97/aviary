@@ -1,5 +1,6 @@
 mod corrections;
 mod multi;
+mod notice_order;
 mod peer_exchange;
 mod queue;
 mod seen;
@@ -109,7 +110,7 @@ impl Storage {
     }
 
     async fn migrate(pool: &SqlitePool) -> Result<()> {
-        const CURRENT_SCHEMA_VERSION: i64 = 16;
+        const CURRENT_SCHEMA_VERSION: i64 = 17;
         let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
         let version: i64 = sqlx::query_scalar("PRAGMA user_version")
             .fetch_one(&mut *tx)
@@ -297,6 +298,17 @@ impl Storage {
                 .execute(&mut *tx)
                 .await?;
         }
+        if version < 17 {
+            sqlx::query("CREATE TABLE notice_order (notice_id INTEGER PRIMARY KEY REFERENCES completion_notices(id), position INTEGER NOT NULL CHECK(typeof(position)='integer'), version INTEGER NOT NULL DEFAULT 0 CHECK(typeof(version)='integer' AND version >= 0))").execute(&mut *tx).await?;
+            sqlx::query("INSERT INTO notice_order(notice_id, position) SELECT id, id FROM completion_notices").execute(&mut *tx).await?;
+            sqlx::query("CREATE INDEX notice_order_position ON notice_order(position)")
+                .execute(&mut *tx)
+                .await?;
+            sqlx::query("CREATE TRIGGER notice_order_insert AFTER INSERT ON completion_notices BEGIN INSERT INTO notice_order(notice_id, position) VALUES (NEW.id, COALESCE((SELECT MAX(position) FROM notice_order), 0) + 1); END").execute(&mut *tx).await?;
+            sqlx::query("PRAGMA user_version = 17")
+                .execute(&mut *tx)
+                .await?;
+        }
         tx.commit().await?;
         Ok(())
     }
@@ -453,8 +465,19 @@ impl Storage {
                 include_dismissed,
                 offset,
                 include_seen,
+                include_order,
             } => {
-                self.notices_page(include_dismissed, offset, include_seen)
+                self.notices_page(include_dismissed, offset, include_seen, include_order)
+                    .await
+            }
+            Operation::SwapNotices {
+                first,
+                first_version,
+                second,
+                second_version,
+                identity,
+            } => {
+                self.swap_notices(first, first_version, second, second_version, identity)
                     .await
             }
             Operation::SetImportance { id, importance } => {
@@ -1004,7 +1027,7 @@ impl Storage {
     }
 
     async fn list_notices(&self, include_dismissed: bool) -> Result<Value> {
-        let rows: Vec<(i64, String, bool, Option<i64>)> = sqlx::query_as("SELECT id, payload, dismissed, received_at FROM completion_notices WHERE ? OR dismissed = 0 ORDER BY id")
+        let rows: Vec<(i64, String, bool, Option<i64>)> = sqlx::query_as("SELECT n.id, n.payload, n.dismissed, n.received_at FROM completion_notices n JOIN notice_order o ON o.notice_id=n.id WHERE ? OR n.dismissed = 0 ORDER BY json_extract(n.payload, '$.priority') DESC, o.position, n.id")
             .bind(include_dismissed).fetch_all(&self.pool).await?;
         let notices = rows.into_iter().map(|(id, payload, dismissed, received_at)| -> Result<Value> { Ok(json!({"id":id, "notice":serde_json::from_str::<CompletionNotice>(&payload)?, "dismissed":dismissed, "received_at":received_at})) }).collect::<Result<Vec<_>>>()?;
         Ok(json!({"notices":notices}))
@@ -2162,19 +2185,30 @@ impl Storage {
         include_dismissed: bool,
         offset: usize,
         include_seen: bool,
+        include_order: bool,
     ) -> Result<Value> {
         let mut page = PageBuilder::new(offset);
         let Ok(sql_offset) = i64::try_from(offset) else {
             return Ok(page.finish("notices", false));
         };
-        let mut rows = sqlx::query_as::<_, (i64, String, bool, Option<i64>, i64, Option<i64>)>("SELECT n.id, n.payload, n.dismissed, n.received_at, s.revision, s.seen_revision FROM completion_notices n JOIN operator_record_revisions s ON s.kind='notice' AND s.record_id=n.id WHERE ? OR n.dismissed = 0 ORDER BY n.id LIMIT -1 OFFSET ?")
+        let mut rows = sqlx::query_as::<_, (i64, String, bool, Option<i64>, i64, Option<i64>, i64)>("SELECT n.id, n.payload, n.dismissed, n.received_at, s.revision, s.seen_revision, o.version FROM completion_notices n JOIN operator_record_revisions s ON s.kind='notice' AND s.record_id=n.id JOIN notice_order o ON o.notice_id=n.id WHERE ? OR n.dismissed = 0 ORDER BY json_extract(n.payload, '$.priority') DESC, o.position, n.id LIMIT -1 OFFSET ?")
             .bind(include_dismissed).bind(sql_offset).fetch(&self.pool);
-        while let Some((id, payload, dismissed, received_at, revision, seen_revision)) =
-            rows.try_next().await?
+        while let Some((
+            id,
+            payload,
+            dismissed,
+            received_at,
+            revision,
+            seen_revision,
+            order_version,
+        )) = rows.try_next().await?
         {
             let mut item = json!({"id":id, "notice":serde_json::from_str::<CompletionNotice>(&payload)?, "dismissed":dismissed, "received_at":received_at});
             if include_seen {
                 item["operator_seen"] = json!({"revision":revision,"seen_revision":seen_revision});
+            }
+            if include_order {
+                item["order_version"] = json!(order_version);
             }
             if !page.push(item)? {
                 return Ok(page.finish("notices", true));
@@ -3341,7 +3375,7 @@ mod tests {
             100
         );
         assert_eq!(
-            storage.notices_page(false, 0, false).await?["notices"][0]["received_at"],
+            storage.notices_page(false, 0, false, false).await?["notices"][0]["received_at"],
             101
         );
         storage.pool.close().await;
@@ -3398,7 +3432,7 @@ mod tests {
         storage.pool.close().await;
         let upgraded = Storage::open(database).await?;
         let decisions = upgraded.list_page(false, 0, false).await?;
-        let notices = upgraded.notices_page(false, 0, false).await?;
+        let notices = upgraded.notices_page(false, 0, false, false).await?;
         assert_eq!(decisions["requests"][0]["request"]["identity"], "v9-d");
         assert!(decisions["requests"][0]["received_at"].is_null());
         assert_eq!(notices["notices"][0]["notice"]["identity"], "v9-n");
@@ -3555,7 +3589,7 @@ mod tests {
         let requests = storage.handle(Operation::List).await?;
         assert_eq!(requests["requests"][0]["id"], 7);
         assert!(requests["requests"][0]["received_at"].is_null());
-        let notices = storage.notices_page(false, 0, false).await?;
+        let notices = storage.notices_page(false, 0, false, false).await?;
         assert!(notices["notices"][0]["received_at"].is_null());
         storage
             .handle(Operation::Answer { id: 7, index: 0 })
@@ -3610,7 +3644,7 @@ mod tests {
         )
         .fetch_one(&second.pool)
         .await?;
-        assert_eq!(version, 16);
+        assert_eq!(version, 17);
         assert_eq!(keys, 1);
         assert_eq!(positions, 1);
         first.pool.close().await;
