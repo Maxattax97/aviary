@@ -146,7 +146,7 @@
 | SYS-137 | US-013 | V1 | T-146 | P-16.2 | Recommendation presentation and explicit confirmation locally exercised; representative acceptance open |
 | SYS-138 | US-097 | V1 | T-147 | P-16.3 | Controlled formatting and local live redraw passed; broader platform and operator acceptance open |
 | SYS-139 | US-119 | V1 | T-148 | P-16.4 | Local ordering, swap, retry, migration and tmux refresh exercised; revision-bound and broader acceptance open. |
-| SYS-140 | US-122 | V1 | T-149 | P-16.5 | Choice and project boundary wrapping locally exercised; other lists and acceptance open |
+| SYS-140 | US-122 | V1 | T-149 | P-16.5 | Choice, project and primary queue wrapping locally exercised; other lists and acceptance open |
 | SYS-141 | US-123 | V1 | T-150 | P-16.6 | Build metadata and CLI/overview paths implemented; differing builds, compatibility and live terminal acceptance open |
 | SYS-142 | US-120 | V1 | T-151 | P-16.7 | Installed example and unchanged custom answer locally exercised; representative guidance review open |
 | SYS-143 | US-124 | V1 | T-152 | P-16.8 | Source investigation and conservative fallback documented against bc4e396; criterion audit and acceptance open |

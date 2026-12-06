@@ -699,3 +699,11 @@ Decision choices wrap between the recommendation-first first choice and the
 custom-answer last choice; moving selection never submits. The unpaged active
 project list wraps between its first and last active projects. Empty project
 lists retain no selected project. Other lists and paging remain open.
+
+## Primary queue wrapping (2026-12-05)
+
+Focused decision, inbox and notice lists wrap at boundaries. Reverse traversal
+across pages uses independent snapshots and stops on a change hint, read error,
+user cancellation or after 1,000 pages; cancellation reloads page zero and
+invalidates in-flight reads. Horizontal navigation retains its prior behavior.
+Other navigable lists and representative acceptance remain open.

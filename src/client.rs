@@ -2173,6 +2173,7 @@ impl Arrivals {
 }
 
 struct View {
+    wrap_scan: Option<(WrapQueue, usize)>,
     stale_after: u64,
     resurfacing: bool,
     resurfacing_policy: Option<(Option<u64>, u8, u64)>,
@@ -2245,6 +2246,14 @@ struct View {
     custom_selection_anchor: Option<usize>,
     draft_request_missing: bool,
 }
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum WrapQueue {
+    Decisions,
+    Inbox,
+    Notices,
+}
+
 impl View {
     fn mouse(&mut self, mouse: MouseEvent, width: u16, height: u16) -> Action {
         match mouse.kind {
@@ -2622,6 +2631,7 @@ impl View {
 
     fn new() -> Self {
         Self {
+            wrap_scan: None,
             stale_after: 3600,
             resurfacing: false,
             resurfacing_policy: None,
@@ -2761,6 +2771,9 @@ impl View {
         self.update(Vec::new());
     }
     fn restart_resurfacing_page(&mut self) {
+        if self.wrap_scan.take().is_some() {
+            self.status = Some("Last-page search stopped; queue changed".into());
+        }
         if self.request_offset != 0 {
             self.request_loaded = false;
         }
@@ -2866,6 +2879,85 @@ impl View {
         self.inbox_next = page.next_offset;
         self.inbox_loaded = true;
         changed
+    }
+    // A page is an independent snapshot. Bound traversal and stop on an error
+    // or a shifted-away page rather than implying a complete snapshot.
+    fn advance_wrap_scan(&mut self, success: bool) -> bool {
+        let Some((kind, pages)) = self.wrap_scan else {
+            return false;
+        };
+        let loaded = match kind {
+            WrapQueue::Decisions => self.request_loaded,
+            WrapQueue::Inbox => self.inbox_loaded,
+            WrapQueue::Notices => self.notice_loaded,
+        };
+        if !success || !loaded {
+            self.wrap_scan = None;
+            self.status = Some("Last-page search stopped; refresh and retry".into());
+            return false;
+        }
+        let next = match kind {
+            WrapQueue::Decisions => self.request_next,
+            WrapQueue::Inbox => self.inbox_next,
+            WrapQueue::Notices => self.notice_next,
+        };
+        let Some(next) = next else {
+            self.wrap_scan = None;
+            self.status = None;
+            return false;
+        };
+        if pages >= 999 {
+            self.wrap_scan = None;
+            self.status = Some("Last-page search stopped after 1000 pages".into());
+            return false;
+        }
+        self.wrap_scan = Some((kind, pages + 1));
+        match kind {
+            WrapQueue::Decisions => {
+                self.request_previous.push(self.request_offset);
+                self.request_offset = next;
+                self.request_loaded = false;
+                self.request_select_last = Some(true);
+            }
+            WrapQueue::Inbox => {
+                self.inbox_previous.push(self.inbox_offset);
+                self.inbox_offset = next;
+                self.inbox_loaded = false;
+                self.inbox_select_last = Some(true);
+            }
+            WrapQueue::Notices => {
+                self.notice_previous.push(self.notice_offset);
+                self.notice_offset = next;
+                self.notice_loaded = false;
+                self.notice_select_last = Some(true);
+            }
+        }
+        true
+    }
+    fn cancel_wrap_scan(&mut self, message: &str) -> Option<Action> {
+        let (kind, _) = self.wrap_scan.take()?;
+        self.status = Some(message.into());
+        let action = match kind {
+            WrapQueue::Decisions => {
+                self.request_offset = 0;
+                self.request_previous.clear();
+                self.request_loaded = false;
+                self.request_select_last = Some(false);
+                Action::ReloadRequests
+            }
+            WrapQueue::Inbox => {
+                self.inbox_offset = 0;
+                self.inbox_previous.clear();
+                self.inbox_loaded = false;
+                self.inbox_select_last = Some(false);
+                Action::ReloadInbox
+            }
+            WrapQueue::Notices => {
+                self.reset_notice_page();
+                Action::ReloadNotices
+            }
+        };
+        Some(action)
     }
     // Presentation position maps back to the original suggestion index; custom is last.
     fn choices(&self) -> Vec<usize> {
@@ -2976,6 +3068,9 @@ impl View {
         self.mouse_selection = None;
         if key.code == KeyCode::Char('c') && key.modifiers.contains(KeyModifiers::CONTROL) {
             return Action::Quit;
+        }
+        if let Some(action) = self.cancel_wrap_scan("Last-page search cancelled") {
+            return action;
         }
         if self.help {
             if matches!(key.code, KeyCode::Esc | KeyCode::Char('?'))
@@ -3786,6 +3881,12 @@ impl View {
         let queue_view = self.inbox_view
             || self.notice_view
             || (self.detail_page.is_none() && !self.editing && !self.priority_edit);
+        let wrapping_list_key = queue_view
+            && self.list_focus
+            && matches!(
+                key.code,
+                KeyCode::Char('j' | 'k') | KeyCode::Up | KeyCode::Down
+            );
         if queue_view && key.code == KeyCode::Tab {
             self.list_focus = !self.list_focus;
             return Action::Redraw;
@@ -3926,6 +4027,29 @@ impl View {
                             self.inbox_page = 0;
                             return Action::ReloadInbox;
                         }
+                        if wrapping_list_key
+                            && self.inbox_offset == 0
+                            && !self.inbox.is_empty()
+                            && self.inbox_next.is_some()
+                        {
+                            self.wrap_scan = Some((WrapQueue::Inbox, 0));
+                            self.status =
+                                Some("Finding last inbox item; press any key to stop".into());
+                            self.status_expires = None;
+                            self.inbox_previous.push(self.inbox_offset);
+                            self.inbox_offset = self.inbox_next.expect("checked next inbox page");
+                            self.inbox_loaded = false;
+                            self.inbox_select_last = Some(true);
+                            return Action::ReloadInbox;
+                        }
+                        if wrapping_list_key
+                            && self.inbox_offset == 0
+                            && self.inbox_next.is_none()
+                            && !self.inbox.is_empty()
+                        {
+                            self.inbox_current = self.inbox.len() - 1;
+                            self.inbox_page = 0;
+                        }
                     } else {
                         self.inbox_current -= 1;
                         self.inbox_page = 0;
@@ -3942,6 +4066,17 @@ impl View {
                         self.inbox_select_last = Some(false);
                         self.inbox_page = 0;
                         return Action::ReloadInbox;
+                    } else if wrapping_list_key && !self.inbox.is_empty() {
+                        if self.inbox_offset > 0 {
+                            self.inbox_offset = 0;
+                            self.inbox_previous.clear();
+                            self.inbox_loaded = false;
+                            self.inbox_select_last = Some(false);
+                            self.inbox_page = 0;
+                            return Action::ReloadInbox;
+                        }
+                        self.inbox_current = 0;
+                        self.inbox_page = 0;
                     }
                 }
                 KeyCode::Char('j') | KeyCode::Down => {
@@ -3989,6 +4124,29 @@ impl View {
                             self.notice_page = 0;
                             return Action::ReloadNotices;
                         }
+                        if wrapping_list_key
+                            && self.notice_offset == 0
+                            && !self.notices.is_empty()
+                            && self.notice_next.is_some()
+                        {
+                            self.wrap_scan = Some((WrapQueue::Notices, 0));
+                            self.status = Some("Finding last notice; press any key to stop".into());
+                            self.status_expires = None;
+                            self.notice_previous.push(self.notice_offset);
+                            self.notice_offset =
+                                self.notice_next.expect("checked next notice page");
+                            self.notice_loaded = false;
+                            self.notice_select_last = Some(true);
+                            return Action::ReloadNotices;
+                        }
+                        if wrapping_list_key
+                            && self.notice_offset == 0
+                            && self.notice_next.is_none()
+                            && !self.notices.is_empty()
+                        {
+                            self.notice_current = self.notices.len() - 1;
+                            self.notice_page = 0;
+                        }
                     } else {
                         self.notice_current -= 1;
                         self.notice_page = 0;
@@ -4005,6 +4163,13 @@ impl View {
                         self.notice_select_last = Some(false);
                         self.notice_page = 0;
                         return Action::ReloadNotices;
+                    } else if wrapping_list_key && !self.notices.is_empty() {
+                        if self.notice_offset > 0 {
+                            self.reset_notice_page();
+                            return Action::ReloadNotices;
+                        }
+                        self.notice_current = 0;
+                        self.notice_page = 0;
                     }
                 }
                 KeyCode::Char('j') | KeyCode::Down if self.notice_loaded => {
@@ -4342,6 +4507,30 @@ impl View {
                         self.request_select_last = Some(true);
                         return Action::ReloadRequests;
                     }
+                    if wrapping_list_key
+                        && self.request_offset == 0
+                        && !self.requests.is_empty()
+                        && self.request_next.is_some()
+                    {
+                        self.wrap_scan = Some((WrapQueue::Decisions, 0));
+                        self.status = Some("Finding last decision; press any key to stop".into());
+                        self.status_expires = None;
+                        self.request_previous.push(self.request_offset);
+                        self.request_offset =
+                            self.request_next.expect("checked next decision page");
+                        self.request_loaded = false;
+                        self.request_select_last = Some(true);
+                        return Action::ReloadRequests;
+                    }
+                    if wrapping_list_key
+                        && self.request_offset == 0
+                        && self.request_next.is_none()
+                        && !self.requests.is_empty()
+                    {
+                        self.current = self.requests.len() - 1;
+                        self.reset_selection();
+                        return Action::Redraw;
+                    }
                     return Action::None;
                 }
                 self.current -= 1;
@@ -4359,6 +4548,18 @@ impl View {
                         self.request_loaded = false;
                         self.request_select_last = Some(false);
                         return Action::ReloadRequests;
+                    }
+                    if wrapping_list_key && !self.requests.is_empty() {
+                        if self.request_offset > 0 {
+                            self.request_offset = 0;
+                            self.request_previous.clear();
+                            self.request_loaded = false;
+                            self.request_select_last = Some(false);
+                            return Action::ReloadRequests;
+                        }
+                        self.current = 0;
+                        self.reset_selection();
+                        return Action::Redraw;
                     }
                     return Action::None;
                 }
@@ -4641,6 +4842,13 @@ pub async fn terminal(address: &str, stale_after: u64) -> Result<()> {
                 let state = *changes.borrow_and_update();
                 let was_unavailable = view.connection_unavailable;
                 view.connection_unavailable = !state.connected;
+                if view.cancel_wrap_scan(if state.connected {
+                        "Last-page search stopped; queue may have changed"
+                    } else {
+                        "Last-page search stopped; connection unavailable"
+                    }).is_some() {
+                    generation = generation.wrapping_add(1);
+                }
                 if !state.connected { view.decision_count = None; }
                 if !state.connected && view.resurfacing { view.resurfacing_policy = None; resurfacing_deadline = None; }
                 if let Some(group) = &mut view.group {
@@ -4780,6 +4988,15 @@ pub async fn terminal(address: &str, stale_after: u64) -> Result<()> {
                         Err(error) => errors.push(("inbox", error.to_string())),
                     }
                 }
+                let scan_success = match view.wrap_scan.map(|(kind, _)| kind) {
+                    Some(WrapQueue::Decisions) => requests_ok,
+                    Some(WrapQueue::Inbox) => messages_ok,
+                    Some(WrapQueue::Notices) => notices_ok,
+                    None => false,
+                };
+                let scanning = view.wrap_scan.is_some();
+                let scan_next = view.advance_wrap_scan(scan_success);
+                if scanning { changed = true; }
                 let summary = if errors.is_empty() { None } else { Some(format!("Refresh: {}", errors.iter().map(|(name, _)| *name).collect::<Vec<_>>().join(", "))) };
                 let error = if errors.is_empty() { None } else { Some(format!("Refresh incomplete: {}; press R to retry", errors.iter().map(|(name, error)| format!("{name}: {error}")).collect::<Vec<_>>().join("; "))) };
                 if view.poll_summary != summary { view.poll_summary = summary; changed = true; }
@@ -4787,7 +5004,7 @@ pub async fn terminal(address: &str, stale_after: u64) -> Result<()> {
                 if changed { display(&mut screen, &mut view)?; }
                 // A successful page can reveal that an offset has moved beyond
                 // the end. Load the selected fallback page without a timer.
-                if (requests_ok && !view.request_loaded)
+                if scan_next || (requests_ok && !view.request_loaded)
                     || (notices_ok && !view.notice_loaded)
                     || (messages_ok && !view.inbox_loaded) {
                     refresh_trigger.notify_one();
@@ -4969,8 +5186,12 @@ pub async fn terminal(address: &str, stale_after: u64) -> Result<()> {
                     }
                     Event::Mouse(mouse) => {
                         if view.busy { continue; }
-                        let (width, height) = terminal::size().unwrap_or((0, 0));
-                        view.mouse(mouse, width, height)
+                        if let Some(action) = view.cancel_wrap_scan("Last-page search cancelled") {
+                            action
+                        } else {
+                            let (width, height) = terminal::size().unwrap_or((0, 0));
+                            view.mouse(mouse, width, height)
+                        }
                     }
                     Event::Paste(text) => {
                         if terminal::size().is_ok_and(|(w, h)| w < 40 || h < 12) { continue; }
@@ -8915,6 +9136,244 @@ mod tests {
                 .find(|row| row.contains("Result: done-value"))
                 .expect("result row");
             assert_eq!(work.find("work-value"), result.find("done-value"));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn queue_list_wraps_known_boundaries_without_submitting() -> Result<()> {
+        for kind in ["decision", "inbox", "notice"] {
+            let mut view = View::new();
+            view.list_focus = true;
+            match kind {
+                "decision" => {
+                    let first = request(None, 0);
+                    let mut second = request(None, 0);
+                    second.id = 43;
+                    second.request.question = "second decision".into();
+                    view.update(vec![first, second]);
+                    view.request_loaded = true;
+                }
+                "inbox" => {
+                    view.inbox_view = true;
+                    view.inbox_loaded = true;
+                    for id in [1, 2] {
+                        view.inbox.push(serde_json::from_value(serde_json::json!({"id":id,"message":{"identity":format!("m{id}"),"channel":"team","sender":"a","target":{"kind":"participant","name":"operator"},"body":format!("message {id}")}}))?);
+                    }
+                }
+                "notice" => {
+                    view.notice_view = true;
+                    view.notice_loaded = true;
+                    for id in [1, 2] {
+                        view.notices.push(serde_json::from_value(serde_json::json!({"id":id,"notice":{"identity":format!("n{id}"),"agent":"a","work":format!("work {id}"),"result":"done"},"dismissed":false}))?);
+                    }
+                }
+                _ => unreachable!(),
+            }
+            assert!(
+                matches!(view.key(key(KeyCode::Up)), Action::Redraw),
+                "{kind}"
+            );
+            assert_eq!(view.selected_index(), 1, "{kind}");
+            let mut screen = Terminal::new(ratatui::backend::TestBackend::new(100, 24))?;
+            display_queue_at(&mut screen, &mut view, Some(100))?;
+            let output = screen
+                .backend()
+                .buffer()
+                .content
+                .chunks(100)
+                .map(|row| row.iter().map(|cell| cell.symbol()).collect::<String>())
+                .collect::<Vec<_>>()
+                .join("\n");
+            let expected = match kind {
+                "decision" => "Question: second decision",
+                "inbox" => "Message: message 2",
+                "notice" => "Work: work 2",
+                _ => unreachable!(),
+            };
+            assert!(output.contains(expected), "{kind}: {output}");
+            assert!(
+                matches!(view.key(key(KeyCode::Down)), Action::Redraw),
+                "{kind}"
+            );
+            assert_eq!(view.selected_index(), 0, "{kind}");
+            // Existing horizontal navigation still stops at the boundary.
+            let action = view.key(key(KeyCode::Left));
+            assert!(!matches!(action, Action::Submit(_)), "{kind}");
+            assert_eq!(view.selected_index(), 0, "{kind}");
+            match kind {
+                "decision" => {
+                    view.request_offset = 20;
+                    view.request_previous = vec![0];
+                    view.current = 1;
+                }
+                "inbox" => {
+                    view.inbox_offset = 20;
+                    view.inbox_previous = vec![0];
+                    view.inbox_current = 1;
+                }
+                "notice" => {
+                    view.notice_offset = 20;
+                    view.notice_previous = vec![0];
+                    view.notice_current = 1;
+                }
+                _ => unreachable!(),
+            }
+            assert!(
+                matches!(
+                    view.key(key(KeyCode::Down)),
+                    Action::ReloadRequests | Action::ReloadInbox | Action::ReloadNotices
+                ),
+                "{kind}"
+            );
+            match kind {
+                "decision" => assert_eq!(
+                    (
+                        view.request_offset,
+                        view.request_loaded,
+                        view.request_select_last
+                    ),
+                    (0, false, Some(false))
+                ),
+                "inbox" => assert_eq!(
+                    (view.inbox_offset, view.inbox_loaded, view.inbox_select_last),
+                    (0, false, Some(false))
+                ),
+                "notice" => assert_eq!(
+                    (
+                        view.notice_offset,
+                        view.notice_loaded,
+                        view.notice_select_last
+                    ),
+                    (0, false, Some(false))
+                ),
+                _ => unreachable!(),
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn reverse_queue_wrap_walks_pages_and_stops_on_failure_or_cancel() {
+        let mut view = View::new();
+        view.list_focus = true;
+        view.update_request_page(RequestPage {
+            requests: vec![request(None, 0)],
+            next_offset: Some(1),
+            newest_id: None,
+        });
+        assert!(matches!(view.key(key(KeyCode::Up)), Action::ReloadRequests));
+        assert!(view.wrap_scan.is_some());
+        assert_eq!(view.request_offset, 1);
+        let mut middle = request(None, 0);
+        middle.id = 43;
+        view.update_request_page(RequestPage {
+            requests: vec![middle],
+            next_offset: Some(2),
+            newest_id: None,
+        });
+        assert!(view.advance_wrap_scan(true));
+        assert_eq!(view.request_offset, 2);
+        let mut last = request(None, 0);
+        last.id = 44;
+        view.update_request_page(RequestPage {
+            requests: vec![last],
+            next_offset: None,
+            newest_id: None,
+        });
+        assert!(!view.advance_wrap_scan(true));
+        assert!(view.wrap_scan.is_none());
+        assert_eq!(view.current().map(|item| item.id), Some(44));
+        assert_eq!(view.request_previous, vec![0, 1]);
+
+        view.wrap_scan = Some((WrapQueue::Decisions, 0));
+        assert!(!view.advance_wrap_scan(false));
+        assert!(view.wrap_scan.is_none());
+        assert!(view
+            .status
+            .as_deref()
+            .is_some_and(|s| s.contains("stopped")));
+        view.wrap_scan = Some((WrapQueue::Decisions, 0));
+        assert!(matches!(
+            view.key(key(KeyCode::Char('?'))),
+            Action::ReloadRequests
+        ));
+        assert!(view.wrap_scan.is_none());
+        assert_eq!(
+            (
+                view.request_offset,
+                view.request_loaded,
+                view.request_select_last
+            ),
+            (0, false, Some(false))
+        );
+        assert!(view
+            .status
+            .as_deref()
+            .is_some_and(|s| s.contains("cancelled")));
+        view.request_loaded = true;
+        view.request_next = Some(3);
+        view.wrap_scan = Some((WrapQueue::Decisions, 999));
+        assert!(!view.advance_wrap_scan(true));
+        assert!(view.wrap_scan.is_none());
+        assert!(view
+            .status
+            .as_deref()
+            .is_some_and(|s| s.contains("1000 pages")));
+    }
+
+    #[test]
+    fn reverse_inbox_and_notice_wrap_reaches_last_page() -> Result<()> {
+        for is_inbox in [true, false] {
+            let mut view = View::new();
+            view.list_focus = true;
+            let inbox_page = |id, next| -> Result<InboxPage> {
+                Ok(serde_json::from_value(
+                    serde_json::json!({"messages":[{"id":id,"message":{"identity":format!("m{id}"),"channel":"team","sender":"a","target":{"kind":"participant","name":"operator"},"body":"hello"}}],"next_offset":next}),
+                )?)
+            };
+            let notice_page = |id, next| -> Result<NoticePage> {
+                Ok(serde_json::from_value(
+                    serde_json::json!({"notices":[{"id":id,"notice":{"identity":format!("n{id}"),"agent":"a","work":"work","result":"done"},"dismissed":false}],"next_offset":next}),
+                )?)
+            };
+            if is_inbox {
+                view.inbox_view = true;
+                view.update_inbox(inbox_page(1, Some(1))?);
+            } else {
+                view.notice_view = true;
+                view.update_notices(notice_page(1, Some(1))?);
+            }
+            assert!(matches!(
+                view.key(key(KeyCode::Up)),
+                Action::ReloadInbox | Action::ReloadNotices
+            ));
+            if is_inbox {
+                view.update_inbox(inbox_page(2, Some(2))?);
+            } else {
+                view.update_notices(notice_page(2, Some(2))?);
+            }
+            assert!(view.advance_wrap_scan(true));
+            if is_inbox {
+                view.update_inbox(inbox_page(3, None)?);
+            } else {
+                view.update_notices(notice_page(3, None)?);
+            }
+            assert!(!view.advance_wrap_scan(true));
+            assert!(view.wrap_scan.is_none());
+            if is_inbox {
+                assert_eq!(
+                    view.inbox.get(view.inbox_current).map(|item| item.id),
+                    Some(3)
+                );
+                assert_eq!(view.inbox_previous, vec![0, 1]);
+            } else {
+                assert_eq!(
+                    view.notices.get(view.notice_current).map(|item| item.id),
+                    Some(3)
+                );
+                assert_eq!(view.notice_previous, vec![0, 1]);
+            }
         }
         Ok(())
     }

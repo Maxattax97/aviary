@@ -1085,3 +1085,6 @@ and narrow color and monochrome checks and remaining acceptance limits.
 
 See [local choice and project wrapping evidence](evidence/choice-project-wrap-local.md)
 for this initial T-149 increment and the remaining list and acceptance gaps.
+
+See [local primary queue wrapping evidence](evidence/primary-queue-wrap-local.md)
+for page traversal, cancellation, live tmux coverage and remaining limits.

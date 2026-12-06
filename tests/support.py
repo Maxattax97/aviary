@@ -16,6 +16,7 @@ import subprocess
 import tempfile
 import termios
 import time
+import unicodedata
 from types import TracebackType
 from typing import Any, Callable
 
@@ -181,9 +182,16 @@ class Terminal:
             elif char == "\n":
                 self.cursor[0] += 1
             elif ord(char) >= 32:
+                width = 0 if unicodedata.combining(char) else (2 if unicodedata.east_asian_width(char) in ("W", "F") else 1)
+                if width == 0:
+                    if 0 <= row < 24 and 0 < col <= 80:
+                        self.screen[row][col - 1] += char
+                    continue
                 if 0 <= row < 24 and 0 <= col < 80:
                     self.screen[row][col] = char
-                self.cursor[1] += 1
+                    if width == 2 and col + 1 < 80:
+                        self.screen[row][col + 1] = ""
+                self.cursor[1] += width
 
     def expect(self, marker: str, timeout: float = 8) -> bytes:
         deadline = time.monotonic() + timeout

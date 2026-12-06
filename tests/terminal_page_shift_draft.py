@@ -25,7 +25,7 @@ def main() -> None:
             service.call({"op": "answer_custom", "id": ids[0], "value": "other"})
             terminal.expect("Request not on this queue page", timeout=12)
             terminal.send("!")
-            terminal.expect("!_")
+            terminal.expect("鳥!")
             terminal.send("\r")
             service.wait_for(
                 lambda: service.call({"op": "get", "id": ids[boundary]})["answer"]

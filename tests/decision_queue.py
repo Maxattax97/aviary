@@ -97,6 +97,9 @@ def main() -> None:
             # Construct a genuine pre-versioned store. Dropping only the
             # queue tables from a current-version database is corruption,
             # not a legacy migration fixture.
+            triggers = db.execute("SELECT name FROM sqlite_master WHERE type='trigger'").fetchall()
+            for (name,) in triggers:
+                db.execute('DROP TRIGGER "' + name.replace('"', '""') + '"')
             tables = db.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'").fetchall()
             for (name,) in tables:
                 if name not in {"requests", "request_attention"}:
