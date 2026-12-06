@@ -2027,10 +2027,10 @@
       "release": "V1",
       "criteria_reviewed": false,
       "criteria": [],
-      "blocker": "Criterion-level evidence audit required",
+      "blocker": "Representative guidance review and criterion-level evidence audit remain open",
       "backlog_trace": "SYS-142 / T-151",
-      "backlog_state": "Planned / not run",
-      "scope_sha256": "71b64c48ffcd9276690497db3877ed5a7a0f1ddf19b6ceb74dc217a89fe18ff4"
+      "backlog_state": "Portable guidance and installed decision example exercised locally, including a recommendation and unchanged custom answer; representative guidance review remains open.",
+      "scope_sha256": "a4a57641611237102eb59f07ec7b8741d4b5a2f9f21f44df0015efe6fe051842"
     },
     {
       "id": "P-16.8",

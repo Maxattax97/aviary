@@ -61,6 +61,15 @@ def run_examples(directory: str, skill: str) -> None:
         assert len(decision) == 2
         assert decision[0]["id"] == decision[1]["id"]
         assert decision[1]["answer"] is None
+        authored = service.call({"op": "operator_record_snapshot", "kind": "decision", "id": decision[0]["id"]})["record"]["request"]
+        assert authored["question"] == "Should agent-a publish the report?"
+        assert authored["options"] == ["agent-a waits for operator review", "agent-a publishes the report"]
+        assert authored["recommendation"] == 1 and authored["reason"] == "The report checks passed"
+        custom = "Operator asks agent-a to publish only the summary."
+        service.call({"op": "answer_custom", "id": decision[0]["id"], "value": custom})
+        recorded = service.call({"op": "operator_record_snapshot", "kind": "decision", "id": decision[0]["id"]})["record"]
+        assert recorded["request"] == authored
+        assert recorded["answer"] == {"type": "custom", "value": custom}
 
         notice = run_example(1, "skill-notice")
         assert len(notice) == 1 and isinstance(notice[0]["id"], int)

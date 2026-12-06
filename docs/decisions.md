@@ -641,3 +641,8 @@ Use the terminal block cursor as the insertion indicator. Do not draw a second
 caret below text or an underscore inside the custom answer; retain a blank cell
 at an end-of-text insertion point. Cursor movement and terminal restoration remain
 part of T-153, including editor paths not yet exercised locally.
+
+## Decision authorship guidance (2026-12-05)
+
+Guide agents to name the acting person or agent in new questions and choices,
+including recommendations. Preserve submitted wording and custom answers.
