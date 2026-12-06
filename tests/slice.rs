@@ -2139,6 +2139,85 @@ fn recipient_retrieves_messages_accepted_while_disconnected() -> TestResult<()> 
 }
 
 #[test]
+fn inbox_wait_ignores_unrelated_group_and_receives_eligible_group() -> TestResult<()> {
+    let listener = TcpListener::bind("127.0.0.1:0")?;
+    let address = listener.local_addr()?.to_string();
+    drop(listener);
+    let directory = std::env::temp_dir().join(format!("aviary-group-wait-{}", std::process::id()));
+    std::fs::create_dir_all(&directory)?;
+    let path = directory.join("test.sqlite");
+    let database = path.to_str().ok_or("database path is not UTF-8")?;
+    let server = start_server(database, &address)?;
+    for (channel, members) in [("eligible", vec!["a", "b"]), ("unrelated", vec!["a", "c"])] {
+        let result = call(
+            &address,
+            json!({"op":"create_channel","channel":{"name":channel,"members":members}}),
+        )?;
+        assert!(
+            result.get("error").is_none(),
+            "channel creation failed: {result}"
+        );
+    }
+    let send = |identity: &str, channel: &str| -> TestResult<Value> {
+        call(
+            &address,
+            json!({"op":"send_message","message":{"identity":identity,
+            "channel":channel,"sender":"a","target":{"kind":"group"},"body":identity}}),
+        )
+    };
+    let earlier = send("unrelated-before", "unrelated")?["id"]
+        .as_i64()
+        .ok_or("missing id")?;
+    let mut waiter = Server(
+        Command::new(env!("CARGO_BIN_EXE_aviary"))
+            .args(["wait-inbox", &address, "b", "--after", "0"])
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()?,
+    );
+    thread::sleep(Duration::from_millis(250));
+    assert!(
+        waiter.0.try_wait()?.is_none(),
+        "unrelated retained group completed wait"
+    );
+    let later = send("unrelated-live", "unrelated")?["id"]
+        .as_i64()
+        .ok_or("missing id")?;
+    thread::sleep(Duration::from_millis(250));
+    assert!(
+        waiter.0.try_wait()?.is_none(),
+        "unrelated group arrival completed wait"
+    );
+    let eligible = send("eligible-live", "eligible")?["id"]
+        .as_i64()
+        .ok_or("missing id")?;
+    assert!(earlier < later && later < eligible);
+    let deadline = std::time::Instant::now() + Duration::from_secs(8);
+    let status = loop {
+        if let Some(status) = waiter.0.try_wait()? {
+            break status;
+        }
+        if std::time::Instant::now() >= deadline {
+            return Err("eligible group did not complete wait".into());
+        }
+        thread::sleep(Duration::from_millis(20));
+    };
+    assert!(status.success(), "waiter exited unsuccessfully: {status}");
+    let mut output = String::new();
+    std::io::Read::read_to_string(
+        &mut waiter.0.stdout.take().ok_or("missing stdout")?,
+        &mut output,
+    )?;
+    let item: Value = serde_json::from_str(&output)?;
+    assert_eq!(item["id"], eligible);
+    assert_eq!(item["message"]["body"], "eligible-live");
+    drop(waiter);
+    drop(server);
+    std::fs::remove_dir_all(directory)?;
+    Ok(())
+}
+
+#[test]
 #[cfg(unix)]
 fn signal_shutdown_preserves_acknowledged_submissions() -> TestResult<()> {
     let listener = TcpListener::bind("127.0.0.1:0")?;
