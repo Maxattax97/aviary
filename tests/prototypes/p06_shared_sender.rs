@@ -103,3 +103,126 @@ mod tests {
         assert_eq!(old_rx.try_recv().expect("old send"), 2);
     }
 }
+
+// An isolated retirement experiment. This does not make the backend's
+// publication, receive callbacks or durable submission outcomes atomic.
+#[cfg(test)]
+mod retirement_experiment {
+    use super::*;
+    use futures::{channel::oneshot, future::BoxFuture, FutureExt};
+
+    #[derive(Clone)]
+    struct RetiringSender {
+        shared: SharedSender,
+        retire: Arc<std::sync::Mutex<Option<oneshot::Sender<()>>>>,
+        retired: futures::future::Shared<BoxFuture<'static, ()>>,
+    }
+
+    #[derive(Debug, PartialEq)]
+    enum Outcome {
+        Queued,
+        Retired,
+        Unknown,
+        Closed,
+    }
+
+    impl RetiringSender {
+        fn new(sender: mpsc::Sender<u8>) -> Self {
+            let (tx, rx) = oneshot::channel();
+            let retired = async move {
+                let _ = rx.await;
+            }
+            .boxed()
+            .shared();
+            Self {
+                shared: SharedSender::new(sender),
+                retire: Arc::new(std::sync::Mutex::new(Some(tx))),
+                retired,
+            }
+        }
+
+        fn retire(&self) {
+            if let Some(tx) = self.retire.lock().expect("retirement lock").take() {
+                let _ = tx.send(());
+            }
+        }
+
+        async fn send(&self, value: u8) -> Outcome {
+            let retired = self.retired.clone().fuse();
+            let send = self.shared.send(value).fuse();
+            futures::pin_mut!(retired, send);
+            futures::select_biased! {
+                () = retired => Outcome::Retired,
+                result = send => {
+                    if self.retired.clone().now_or_never().is_some() { Outcome::Unknown }
+                    else if result.is_ok() { Outcome::Queued }
+                    else { Outcome::Closed }
+                },
+            }
+        }
+    }
+
+    #[test]
+    fn retirement_cancels_a_blocked_old_send() {
+        use std::{
+            future::Future,
+            task::{Context, Poll},
+        };
+        let (old_tx, mut old_rx) = mpsc::channel(1);
+        let old = RetiringSender::new(old_tx);
+        while old.shared.try_send(1).is_ok() {}
+        let waker = futures::task::noop_waker();
+        let mut cx = Context::from_waker(&waker);
+        let mut pending = Box::pin(old.send(2));
+        assert!(matches!(pending.as_mut().poll(&mut cx), Poll::Pending));
+        old.retire();
+        assert!(matches!(
+            pending.as_mut().poll(&mut cx),
+            Poll::Ready(Outcome::Retired)
+        ));
+        while let Ok(value) = old_rx.try_recv() {
+            assert_ne!(value, 2);
+        }
+    }
+
+    #[test]
+    fn a_retired_session_does_not_start_a_new_send() {
+        let (tx, mut rx) = mpsc::channel(1);
+        let session = RetiringSender::new(tx);
+        session.retire();
+        assert_eq!(
+            futures::executor::block_on(session.send(5)),
+            Outcome::Retired
+        );
+        assert!(rx.try_recv().is_err());
+    }
+
+    #[test]
+    fn retirement_is_observed_by_each_polled_waiter() {
+        use std::{
+            future::Future,
+            task::{Context, Poll},
+        };
+        let (tx, mut rx) = mpsc::channel(1);
+        let session = RetiringSender::new(tx);
+        while session.shared.try_send(1).is_ok() {}
+        let waker = futures::task::noop_waker();
+        let mut cx = Context::from_waker(&waker);
+        let mut first = Box::pin(session.send(2));
+        let mut second = Box::pin(session.send(3));
+        assert!(matches!(first.as_mut().poll(&mut cx), Poll::Pending));
+        assert!(matches!(second.as_mut().poll(&mut cx), Poll::Pending));
+        session.retire();
+        assert!(matches!(
+            first.as_mut().poll(&mut cx),
+            Poll::Ready(Outcome::Retired)
+        ));
+        assert!(matches!(
+            second.as_mut().poll(&mut cx),
+            Poll::Ready(Outcome::Retired)
+        ));
+        while let Ok(value) = rx.try_recv() {
+            assert_eq!(value, 1);
+        }
+    }
+}
