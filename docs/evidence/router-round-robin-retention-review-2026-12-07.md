@@ -28,3 +28,20 @@ churn. An implementation must preserve round-robin semantics where used and
 coordinate session fencing across the backend and fair queue. Existing live
 checks require loopback access, which failed with `EPERM` during this run. P-06
 remains OPEN; no implementation or acceptance is claimed by this review.
+
+## Offline backend reproduction
+
+At 09:31 UTC, `CARGO_TARGET_DIR=/tmp/aviary-20261207-snapshot-target
+python3 scripts/router_queue_retention_diagnostic.py` ran on an archive of
+`39a42838c8e946d85e27eec6daf6d3ae3fcdfe33`. It injects a diagnostic helper
+into the temporary copy only, then invokes the actual generic backend's
+`peer_connected` and `peer_disconnected` methods with 10,000 distinct
+identities and in-memory framed I/O. It observed `peers=0` and
+`round_robin_entries=10000` and exited successfully after asserting that
+observation. Exit zero reproduces the current defect; it is not an acceptance
+pass. The procedure does not use a ROUTER handshake or live socket, measure
+bytes retained, send messages, verify races, or establish a production workload.
+The injected helper and binary are discarded with the temporary archive. The
+script intentionally archives committed HEAD and does not test dirty worktree
+source; the vendor source was unchanged in this run. P-06 and its live,
+remote, memory-bound and session-fencing criteria remain OPEN.
