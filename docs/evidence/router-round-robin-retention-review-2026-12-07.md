@@ -45,3 +45,28 @@ The injected helper and binary are discarded with the temporary archive. The
 script intentionally archives committed HEAD and does not test dirty worktree
 source; the vendor source was unchanged in this run. P-06 and its live,
 remote, memory-bound and session-fencing criteria remain OPEN.
+
+## Isolated socket-type candidate
+
+At 09:33 UTC, an archive of `06851f0254cfdaec2d2899a6e93a7780ccb6f3d2`
+was modified only under `/tmp/aviary-router-candidate`. A candidate changed
+`peer_connected` to enqueue for `SocketType::PUSH | SocketType::DEALER` only.
+An injected temporary helper called the actual backend's connect and
+disconnect methods with 100 distinct identities and in-memory framed I/O for
+each of ROUTER, PULL, PUSH and DEALER. ROUTER and PULL each had zero peers and
+zero round-robin entries after churn; PUSH and DEALER each had zero peers and
+100 entries. With two newly connected peers, one targeted ROUTER send and four
+round-robin sends for each of PUSH and DEALER returned success. These sends
+were accepted by in-memory queues; the probe did not verify frame delivery,
+selection order, fairness, concurrent replacement or actual sockets.
+
+The experiment ran with `CCACHE_DISABLE=1
+CARGO_TARGET_DIR=/tmp/aviary-20261207-snapshot-target cargo run --locked
+--offline --bin router_candidate` in the temporary archive. It passed its
+explicit assertions. The candidate addresses only unused queue entries for
+ROUTER and PULL; it does not bound disconnected PUSH/DEALER entries or fix
+session replacement, stale callbacks, fair-queue retention or subscriber
+bookkeeping. It has not been applied to the checkout or accepted. A complete
+candidate needs a reclaimable, duplicate-safe scheduling structure, tests for
+concurrent disconnect and selection, and the normal-entry checks described
+above. P-06 remains OPEN.
