@@ -309,7 +309,12 @@ impl MultiPeerBackend for GenericSocketBackend {
                 writer_backend.peer_disconnected(&writer_peer_id);
             }
         });
-        self.round_robin.push(peer_id.clone());
+        // Only PUSH and DEALER use round-robin sends. ROUTER routes by
+        // identity and PULL never sends, so queuing their peers would retain
+        // one unused entry for every connection for the backend's lifetime.
+        if matches!(self.socket_type, SocketType::PUSH | SocketType::DEALER) {
+            self.round_robin.push(peer_id.clone());
+        }
         match &self.fair_queue_inner {
             None => {}
             Some(inner) => {
@@ -350,6 +355,42 @@ mod tests {
 
     use bytes::Bytes;
     use futures::StreamExt;
+
+    #[crate::async_rt::test]
+    async fn connection_churn_only_schedules_round_robin_socket_types() {
+        use futures::io::Cursor;
+
+        for socket_type in [
+            SocketType::ROUTER,
+            SocketType::PULL,
+            SocketType::PUSH,
+            SocketType::DEALER,
+        ] {
+            let backend = Arc::new(GenericSocketBackend::with_options(
+                None,
+                socket_type,
+                SocketOptions::default(),
+            ));
+            for number in 0..100 {
+                let peer_id: PeerIdentity =
+                    format!("churn-{number}").parse().expect("peer identity");
+                let io = FramedIo::new(
+                    Box::new(Cursor::new(Vec::<u8>::new())),
+                    Box::new(Cursor::new(Vec::<u8>::new())),
+                    Arc::new(SocketOptions::default()),
+                );
+                backend.clone().peer_connected(&peer_id, io).await;
+                if number == 0 && matches!(socket_type, SocketType::PUSH | SocketType::DEALER) {
+                    assert_eq!(backend.round_robin.len(), 1, "{socket_type:?}");
+                }
+                backend.peer_disconnected(&peer_id);
+            }
+            assert_eq!(backend.peers.len(), 0, "{socket_type:?}");
+            if matches!(socket_type, SocketType::ROUTER | SocketType::PULL) {
+                assert_eq!(backend.round_robin.len(), 0, "{socket_type:?}");
+            }
+        }
+    }
 
     fn message_with_frame(frame: &'static [u8]) -> Message {
         Message::Message(ZmqMessage::from(Bytes::from_static(frame)))

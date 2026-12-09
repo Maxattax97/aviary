@@ -175,10 +175,80 @@ mod aviary_backpressure_tests {
     use bytes::Bytes;
     use futures::StreamExt;
 
+    #[cfg(feature = "tokio-runtime")]
+    #[derive(Clone, Default)]
+    struct RecordingWrite(Arc<parking_lot::Mutex<Vec<u8>>>);
+
+    #[cfg(feature = "tokio-runtime")]
+    impl futures::AsyncWrite for RecordingWrite {
+        fn poll_write(
+            self: std::pin::Pin<&mut Self>,
+            _cx: &mut std::task::Context<'_>,
+            bytes: &[u8],
+        ) -> std::task::Poll<std::io::Result<usize>> {
+            self.0.lock().extend_from_slice(bytes);
+            std::task::Poll::Ready(Ok(bytes.len()))
+        }
+
+        fn poll_flush(
+            self: std::pin::Pin<&mut Self>,
+            _cx: &mut std::task::Context<'_>,
+        ) -> std::task::Poll<std::io::Result<()>> {
+            std::task::Poll::Ready(Ok(()))
+        }
+
+        fn poll_close(
+            self: std::pin::Pin<&mut Self>,
+            _cx: &mut std::task::Context<'_>,
+        ) -> std::task::Poll<std::io::Result<()>> {
+            std::task::Poll::Ready(Ok(()))
+        }
+    }
+
     fn routed(peer: &str, payload: &'static [u8]) -> ZmqMessage {
         let mut message = ZmqMessage::from(Bytes::copy_from_slice(peer.as_bytes()));
         message.push_back(Bytes::from_static(payload));
         message
+    }
+
+    #[cfg(feature = "tokio-runtime")]
+    #[crate::async_rt::test]
+    async fn routed_send_after_peer_registration_reaches_only_target() {
+        use futures::io::Cursor;
+
+        let mut router = RouterSocket::with_options(SocketOptions::default());
+        let first = RecordingWrite::default();
+        let second = RecordingWrite::default();
+        for (identity, output) in [("first", first.clone()), ("second", second.clone())] {
+            let peer_id: PeerIdentity = identity.parse().expect("peer identity");
+            let io = FramedIo::new(
+                Box::new(Cursor::new(Vec::<u8>::new())),
+                Box::new(output),
+                Arc::new(SocketOptions::default()),
+            );
+            router.backend.clone().peer_connected(&peer_id, io).await;
+        }
+        assert_eq!(router.backend.round_robin.len(), 0);
+        router
+            .send(routed("second", b"payload"))
+            .await
+            .expect("routed send");
+
+        // The writer runs on a background task. Verify its encoded output,
+        // rather than treating queue acceptance as delivery.
+        let encoded = tokio::time::timeout(std::time::Duration::from_secs(2), async {
+            loop {
+                let bytes = second.0.lock().clone();
+                if !bytes.is_empty() {
+                    break bytes;
+                }
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .expect("writer produced a frame");
+        assert_eq!(encoded, b"\x00\x07payload");
+        assert!(first.0.lock().is_empty());
     }
 
     #[crate::async_rt::test]

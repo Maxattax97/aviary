@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Reproduce ROUTER backend queue retention in a disposable HEAD archive.
+"""Check ROUTER backend queue retention in a disposable HEAD archive.
 
 This invokes real backend connection/disconnection methods with in-memory I/O.
-A zero exit means the observation was reproduced, not that P-06 passed.
+A zero exit checks this one retention case, not complete P-06 acceptance.
 """
 import io
 import os
@@ -35,7 +35,7 @@ async fn main() {
     let (peers, entries) = zeromq::diagnostic_router_queue_churn(10_000).await;
     println!("after 10000 connection/disconnect pairs: peers={peers}, round_robin_entries={entries}");
     assert_eq!(peers, 0);
-    assert_eq!(entries, 10_000);
+    assert_eq!(entries, 0);
 }
 '''
 
