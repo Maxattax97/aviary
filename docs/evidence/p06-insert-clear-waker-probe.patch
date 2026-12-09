@@ -1,0 +1,27 @@
+--- a/src/fair_queue.rs
++++ b/src/fair_queue.rs
+@@ -765,6 +765,24 @@
+         }
+     }
+     #[test]
++    fn insert_notifies_outer_waker_without_queue_lock() {
++        let queue: FairQueue<stream::Pending<()>, u8> = FairQueue::new(true);
++        let inner = queue.inner();
++        let probe = Arc::new(Probe { inner: inner.clone(), acquired: AtomicBool::new(false) });
++        inner.lock().waker = Some(waker(probe.clone()));
++        inner.lock().insert(1, stream::pending());
++        assert!(probe.acquired.load(Ordering::SeqCst), "insert invoked outer waker under queue lock");
++    }
++    #[test]
++    fn clear_notifies_outer_waker_without_queue_lock() {
++        let queue: FairQueue<stream::Pending<()>, u8> = FairQueue::new(true);
++        let inner = queue.inner();
++        let probe = Arc::new(Probe { inner: inner.clone(), acquired: AtomicBool::new(false) });
++        inner.lock().waker = Some(waker(probe.clone()));
++        inner.lock().clear();
++        assert!(probe.acquired.load(Ordering::SeqCst), "clear invoked outer waker under queue lock");
++    }
++    #[test]
+     fn stream_waker_notifies_outer_waker_without_queue_lock() {
+         let mut queue: FairQueue<stream::Pending<()>, u8> = FairQueue::new(true);
+         let inner = queue.inner();

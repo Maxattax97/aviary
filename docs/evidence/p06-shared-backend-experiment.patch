@@ -1,0 +1,586 @@
+--- a/vendor/zeromq/src/backend.rs
++++ b/vendor/zeromq/src/backend.rs
+@@ -21,25 +21,28 @@
+ pub(crate) type DisconnectNotifier = mpsc::Sender<PeerIdentity>;
+ pub(crate) const PEER_SEND_QUEUE_CAPACITY: usize = 64;
+ 
++pub(crate) type SharedSender = Arc<futures::lock::Mutex<mpsc::Sender<Message>>>;
++
+ pub(crate) struct Peer {
+-    pub(crate) send_queue: mpsc::Sender<Message>,
++    pub(crate) send_queue: SharedSender,
+ }
+ 
+ #[derive(Clone)]
+ struct SinglePeer {
+     peer_id: PeerIdentity,
+-    send_queue: mpsc::Sender<Message>,
++    send_queue: SharedSender,
+ }
+ 
+ enum CachedSend {
+     Sent,
+     Full {
+         peer_id: PeerIdentity,
+-        send_queue: mpsc::Sender<Message>,
++        send_queue: SharedSender,
+         message: Message,
+     },
+     Disconnected {
+         peer_id: PeerIdentity,
++        send_queue: SharedSender,
+         error: mpsc::SendError,
+     },
+     Miss(Message),
+@@ -52,6 +55,9 @@
+ 
+ pub(crate) struct GenericSocketBackend {
+     pub(crate) peers: scc::HashMap<PeerIdentity, Peer>,
++    lifecycle: Mutex<()>,
++    #[cfg(all(test, feature = "tokio-runtime"))]
++    writer_failure_done: tokio::sync::Notify,
+     fair_queue_inner: Option<Arc<Mutex<QueueInner<ZmqFramedRead, PeerIdentity>>>>,
+     pub(crate) round_robin: SegQueue<PeerIdentity>,
+     socket_type: SocketType,
+@@ -71,6 +77,9 @@
+     ) -> Self {
+         Self {
+             peers: scc::HashMap::new(),
++            lifecycle: Mutex::new(()),
++            #[cfg(all(test, feature = "tokio-runtime"))]
++            writer_failure_done: tokio::sync::Notify::new(),
+             fair_queue_inner,
+             round_robin: SegQueue::new(),
+             socket_type,
+@@ -82,6 +91,41 @@
+         }
+     }
+ 
++    fn disconnect_if_current(&self, peer_id: &PeerIdentity, session: &SharedSender) {
++        let _lifecycle = self.lifecycle.lock();
++        let is_current = self
++            .peers
++            .read_sync(peer_id, |_, peer| Arc::ptr_eq(&peer.send_queue, session))
++            .unwrap_or(false);
++        if is_current {
++            self.disconnect_peer_unlocked(peer_id);
++        }
++    }
++
++    fn disconnect_peer_unlocked(&self, peer_id: &PeerIdentity) {
++        let peer_removed = self.peers.remove_sync(peer_id).is_some();
++        self.refresh_single_peer_cache();
++        match &self.fair_queue_inner {
++            None => {}
++            Some(inner) => {
++                inner.lock().remove(peer_id);
++            }
++        };
++
++        if peer_removed {
++            if let Some(monitor) = self.monitor().lock().as_mut() {
++                let _ = monitor.try_send(SocketEvent::Disconnected(peer_id.clone()));
++            }
++        }
++
++        // Notify reconnection task if registered
++        if let Some(mut notifier) = self.disconnect_notifiers.lock().remove(peer_id) {
++            // Use try_send to avoid blocking - if channel is full, the reconnect task
++            // will eventually notice the peer is gone
++            let _ = notifier.try_send(peer_id.clone());
++        }
++    }
++
+     /// Register a notifier to be called when a peer disconnects.
+     ///
+     /// Used by reconnection tasks to be notified when they should attempt reconnection.
+@@ -132,17 +176,18 @@
+                     }
+                 },
+             };
+-            let send_result = match self.peers.get_async(&next_peer_id).await {
+-                Some(mut peer) => send_to_peer_queue(&mut peer.send_queue, message).await,
++            let send_queue = match self.peers.get_async(&next_peer_id).await {
++                Some(peer) => peer.send_queue.clone(),
+                 None => continue,
+             };
++            let send_result = send_to_peer_queue(&mut *send_queue.lock().await, message).await;
+             return match send_result {
+                 Ok(()) => {
+                     self.round_robin.push(next_peer_id);
+                     Ok(())
+                 }
+                 Err(e) => {
+-                    self.peer_disconnected(&next_peer_id);
++                    self.disconnect_if_current(&next_peer_id, &send_queue);
+                     Err(e.into())
+                 }
+             };
+@@ -162,14 +207,15 @@
+             SendResolution::Miss(message) => message,
+         };
+ 
+-        let send_result = match self.peers.get_async(peer_id).await {
+-            Some(mut peer) => send_to_peer_queue(&mut peer.send_queue, message).await,
++        let send_queue = match self.peers.get_async(peer_id).await {
++            Some(peer) => peer.send_queue.clone(),
+             None => return Err(ZmqError::Other("Destination client not found by identity")),
+         };
++        let send_result = send_to_peer_queue(&mut *send_queue.lock().await, message).await;
+         match send_result {
+             Ok(()) => Ok(()),
+             Err(e) => {
+-                self.peer_disconnected(peer_id);
++                self.disconnect_if_current(peer_id, &send_queue);
+                 Err(e.into())
+             }
+         }
+@@ -195,7 +241,10 @@
+             }
+         }
+ 
+-        match single_peer.send_queue.try_send(message) {
++        let Some(mut queue) = single_peer.send_queue.try_lock() else {
++            return CachedSend::Miss(message);
++        };
++        match queue.try_send(message) {
+             Ok(()) => CachedSend::Sent,
+             Err(error) if error.is_full() => CachedSend::Full {
+                 peer_id: single_peer.peer_id.clone(),
+@@ -204,6 +253,7 @@
+             },
+             Err(error) => CachedSend::Disconnected {
+                 peer_id: single_peer.peer_id.clone(),
++                send_queue: single_peer.send_queue.clone(),
+                 error: error.into_send_error(),
+             },
+         }
+@@ -214,17 +264,21 @@
+             CachedSend::Sent => Ok(SendResolution::Sent),
+             CachedSend::Full {
+                 peer_id,
+-                mut send_queue,
++                send_queue,
+                 message,
+-            } => match send_queue.send(message).await {
++            } => match send_queue.lock().await.send(message).await {
+                 Ok(()) => Ok(SendResolution::Sent),
+                 Err(e) => {
+-                    self.peer_disconnected(&peer_id);
++                    self.disconnect_if_current(&peer_id, &send_queue);
+                     Err(e.into())
+                 }
+             },
+-            CachedSend::Disconnected { peer_id, error } => {
+-                self.peer_disconnected(&peer_id);
++            CachedSend::Disconnected {
++                peer_id,
++                send_queue,
++                error,
++            } => {
++                self.disconnect_if_current(&peer_id, &send_queue);
+                 Err(error.into())
+             }
+             CachedSend::Miss(message) => Ok(SendResolution::Miss(message)),
+@@ -288,14 +342,14 @@
+     async fn peer_connected(self: Arc<Self>, peer_id: &PeerIdentity, io: FramedIo) {
+         let (recv_queue, send_queue) = io.into_parts();
+         let (queue_sender, queue_receiver) = mpsc::channel(PEER_SEND_QUEUE_CAPACITY);
+-        self.peers
+-            .upsert_async(
+-                peer_id.clone(),
+-                Peer {
+-                    send_queue: queue_sender,
+-                },
+-            )
+-            .await;
++        let lifecycle = self.lifecycle.lock();
++        let session = Arc::new(futures::lock::Mutex::new(queue_sender));
++        self.peers.upsert_sync(
++            peer_id.clone(),
++            Peer {
++                send_queue: session.clone(),
++            },
++        );
+         self.refresh_single_peer_cache();
+         let writer_backend = self.clone();
+         let writer_peer_id = peer_id.clone();
+@@ -306,7 +360,9 @@
+                     writer_peer_id,
+                     error
+                 );
+-                writer_backend.peer_disconnected(&writer_peer_id);
++                writer_backend.disconnect_if_current(&writer_peer_id, &session);
++                #[cfg(all(test, feature = "tokio-runtime"))]
++                writer_backend.writer_failure_done.notify_one();
+             }
+         });
+         // Only PUSH and DEALER use round-robin sends. ROUTER routes by
+@@ -321,30 +377,12 @@
+                 inner.lock().insert(peer_id.clone(), recv_queue);
+             }
+         };
++        drop(lifecycle);
+     }
+ 
+     fn peer_disconnected(&self, peer_id: &PeerIdentity) {
+-        let peer_removed = self.peers.remove_sync(peer_id).is_some();
+-        self.refresh_single_peer_cache();
+-        match &self.fair_queue_inner {
+-            None => {}
+-            Some(inner) => {
+-                inner.lock().remove(peer_id);
+-            }
+-        };
+-
+-        if peer_removed {
+-            if let Some(monitor) = self.monitor().lock().as_mut() {
+-                let _ = monitor.try_send(SocketEvent::Disconnected(peer_id.clone()));
+-            }
+-        }
+-
+-        // Notify reconnection task if registered
+-        if let Some(mut notifier) = self.disconnect_notifiers.lock().remove(peer_id) {
+-            // Use try_send to avoid blocking - if channel is full, the reconnect task
+-            // will eventually notice the peer is gone
+-            let _ = notifier.try_send(peer_id.clone());
+-        }
++        let _lifecycle = self.lifecycle.lock();
++        self.disconnect_peer_unlocked(peer_id);
+     }
+ }
+ 
+@@ -410,7 +448,12 @@
+         let (send_queue, recv_queue) = mpsc::channel(8);
+         backend
+             .peers
+-            .upsert_async(peer_id.clone(), Peer { send_queue })
++            .upsert_async(
++                peer_id.clone(),
++                Peer {
++                    send_queue: Arc::new(futures::lock::Mutex::new(send_queue)),
++                },
++            )
+             .await;
+         backend.refresh_single_peer_cache();
+         backend.round_robin.push(peer_id.clone());
+@@ -494,7 +537,12 @@
+             .expect("prefill peer queue");
+         backend
+             .peers
+-            .upsert_async(peer_id.clone(), Peer { send_queue })
++            .upsert_async(
++                peer_id.clone(),
++                Peer {
++                    send_queue: Arc::new(futures::lock::Mutex::new(send_queue)),
++                },
++            )
+             .await;
+         backend.refresh_single_peer_cache();
+         backend.round_robin.push(peer_id.clone());
+@@ -525,7 +573,12 @@
+         drop(recv_queue);
+         backend
+             .peers
+-            .upsert_async(peer_id.clone(), Peer { send_queue })
++            .upsert_async(
++                peer_id.clone(),
++                Peer {
++                    send_queue: Arc::new(futures::lock::Mutex::new(send_queue)),
++                },
++            )
+             .await;
+         backend.refresh_single_peer_cache();
+         backend.round_robin.push(peer_id.clone());
+@@ -562,3 +615,223 @@
+         assert!(monitor_receiver.try_recv().is_err());
+     }
+ }
++
++#[cfg(all(test, feature = "tokio-runtime"))]
++mod shared_backend_experiment_tests {
++    use super::*;
++    use futures::io::Cursor;
++    use std::future::Future;
++    use std::task::{Context, Poll};
++
++    async fn run_pending_send_replacement(round_robin: bool) {
++        let backend = Arc::new(GenericSocketBackend::with_options(
++            None,
++            SocketType::PUSH,
++            SocketOptions::default(),
++        ));
++        let first: PeerIdentity = "first".parse().expect("identity");
++        let second: PeerIdentity = "second".parse().expect("identity");
++        let (mut first_tx, first_rx) = mpsc::channel(1);
++        while first_tx.try_send(Message::Message("fill".into())).is_ok() {}
++        let (second_tx, _second_rx) = mpsc::channel(1);
++        backend
++            .peers
++            .upsert_async(
++                first.clone(),
++                Peer {
++                    send_queue: Arc::new(futures::lock::Mutex::new(first_tx)),
++                },
++            )
++            .await;
++        backend
++            .peers
++            .upsert_async(
++                second.clone(),
++                Peer {
++                    send_queue: Arc::new(futures::lock::Mutex::new(second_tx)),
++                },
++            )
++            .await;
++        backend.refresh_single_peer_cache();
++        backend.round_robin.push(first.clone());
++        backend.round_robin.push(second);
++        let message = Message::Message("pending".into());
++        let mut send = Box::pin(async {
++            if round_robin {
++                backend.send_round_robin(message).await
++            } else {
++                backend.send_to_peer(&first, message).await
++            }
++        });
++        let waker = futures::task::noop_waker();
++        let mut cx = Context::from_waker(&waker);
++        assert!(matches!(send.as_mut().poll(&mut cx), Poll::Pending));
++        let io = FramedIo::new(
++            Box::new(Cursor::new(Vec::<u8>::new())),
++            Box::new(Cursor::new(Vec::<u8>::new())),
++            Arc::new(SocketOptions::default()),
++        );
++        backend.clone().peer_connected(&first, io).await;
++        assert!(backend.peers.contains_sync(&first));
++        drop(first_rx);
++        send.await.expect_err("old receiver closed");
++        assert!(
++            backend.peers.contains_sync(&first),
++            "replacement survives old send failure"
++        );
++    }
++    #[crate::async_rt::test]
++    async fn targeted_pending_send_replacement_diagnostic() {
++        run_pending_send_replacement(false).await;
++    }
++    #[crate::async_rt::test]
++    async fn round_robin_pending_send_replacement_diagnostic() {
++        run_pending_send_replacement(true).await;
++    }
++}
++
++#[cfg(all(test, feature = "tokio-runtime"))]
++mod delayed_writer_diagnostic {
++    use super::*;
++    use futures::io::Cursor;
++    use futures::AsyncWrite;
++    use std::io;
++    use std::pin::Pin;
++    use std::sync::atomic::{AtomicBool, Ordering};
++    use std::task::{Context, Poll, Waker};
++    use std::time::Duration;
++    use tokio::sync::Notify;
++
++    struct DelayedFailure {
++        started: Arc<Notify>,
++        released: Arc<AtomicBool>,
++        waker: Arc<Mutex<Option<Waker>>>,
++    }
++    impl AsyncWrite for DelayedFailure {
++        fn poll_write(
++            self: Pin<&mut Self>,
++            cx: &mut Context<'_>,
++            _: &[u8],
++        ) -> Poll<io::Result<usize>> {
++            if self.released.load(Ordering::SeqCst) {
++                return Poll::Ready(Err(io::Error::new(
++                    io::ErrorKind::BrokenPipe,
++                    "injected old writer failure",
++                )));
++            }
++            *self.waker.lock() = Some(cx.waker().clone());
++            self.started.notify_one();
++            Poll::Pending
++        }
++        fn poll_flush(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<io::Result<()>> {
++            Poll::Ready(Ok(()))
++        }
++        fn poll_close(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<io::Result<()>> {
++            Poll::Ready(Ok(()))
++        }
++    }
++    #[crate::async_rt::test]
++    async fn old_writer_failure_keeps_new_peer() {
++        let backend = Arc::new(GenericSocketBackend::with_options(
++            None,
++            SocketType::ROUTER,
++            SocketOptions::default(),
++        ));
++        let peer: PeerIdentity = "reused-identity".parse().expect("identity");
++        let started = Arc::new(Notify::new());
++        let released = Arc::new(AtomicBool::new(false));
++        let waker = Arc::new(Mutex::new(None::<Waker>));
++        let old_io = FramedIo::new(
++            Box::new(Cursor::new(Vec::<u8>::new())),
++            Box::new(DelayedFailure {
++                started: started.clone(),
++                released: released.clone(),
++                waker: waker.clone(),
++            }),
++            Arc::new(SocketOptions::default()),
++        );
++        backend.clone().peer_connected(&peer, old_io).await;
++        backend
++            .send_to_peer(&peer, Message::Message("old-send".into()))
++            .await
++            .expect("queue old send");
++        tokio::time::timeout(Duration::from_secs(2), started.notified())
++            .await
++            .expect("old writer entered poll");
++        let new_io = FramedIo::new(
++            Box::new(Cursor::new(Vec::<u8>::new())),
++            Box::new(Cursor::new(Vec::<u8>::new())),
++            Arc::new(SocketOptions::default()),
++        );
++        backend.clone().peer_connected(&peer, new_io).await;
++        assert!(backend.peers.contains_sync(&peer));
++        released.store(true, Ordering::SeqCst);
++        waker.lock().take().expect("old writer waker").wake();
++        tokio::time::timeout(
++            Duration::from_secs(2),
++            backend.writer_failure_done.notified(),
++        )
++        .await
++        .expect("writer handler completed");
++        assert!(
++            backend.peers.contains_sync(&peer),
++            "replacement survives old writer failure"
++        );
++    }
++}
++
++#[cfg(all(test, feature = "tokio-runtime"))]
++mod shared_queue_bound_tests {
++    use super::*;
++    use std::future::Future;
++    use std::task::{Context, Poll};
++
++    #[crate::async_rt::test]
++    async fn repeated_sends_to_unread_peer_remain_bounded() {
++        let backend =
++            GenericSocketBackend::with_options(None, SocketType::ROUTER, SocketOptions::default());
++        let first: PeerIdentity = "first".parse().expect("identity");
++        let second: PeerIdentity = "second".parse().expect("identity");
++        let (first_tx, mut first_rx) = mpsc::channel(1);
++        let (second_tx, _second_rx) = mpsc::channel(1);
++        backend
++            .peers
++            .upsert_async(
++                first.clone(),
++                Peer {
++                    send_queue: Arc::new(futures::lock::Mutex::new(first_tx)),
++                },
++            )
++            .await;
++        backend
++            .peers
++            .upsert_async(
++                second,
++                Peer {
++                    send_queue: Arc::new(futures::lock::Mutex::new(second_tx)),
++                },
++            )
++            .await;
++        backend.refresh_single_peer_cache();
++        let waker = futures::task::noop_waker();
++        let mut cx = Context::from_waker(&waker);
++        let mut accepted = 0;
++        for _ in 0..100 {
++            let mut send = Box::pin(backend.send_to_peer(&first, Message::Message("data".into())));
++            match send.as_mut().poll(&mut cx) {
++                Poll::Ready(Ok(())) => accepted += 1,
++                Poll::Pending => break,
++                other => panic!("unexpected send result: {other:?}"),
++            }
++        }
++        assert!(
++            accepted > 0 && accepted < 100,
++            "unread bounded queue must eventually block"
++        );
++        let mut received = 0;
++        while first_rx.try_recv().is_ok() {
++            received += 1;
++        }
++        assert_eq!(received, accepted);
++    }
++}
+--- a/vendor/zeromq/src/router.rs
++++ b/vendor/zeromq/src/router.rs
+@@ -128,10 +128,15 @@
+             .pop_front()
+             .ok_or(ZmqError::PeerIdentity)?
+             .try_into()?;
+-        let Some(mut peer) = self.backend.peers.get_async(&identity).await else {
++        let Some(peer) = self.backend.peers.get_async(&identity).await else {
+             return Err(ZmqError::Other("Destination client not found by identity"));
+         };
+-        match peer.send_queue.try_send(Message::Message(message)) {
++        let queue = peer.send_queue.clone();
++        drop(peer);
++        let Some(mut queue) = queue.try_lock() else {
++            return Err(ZmqError::Other("peer send queue busy"));
++        };
++        match queue.try_send(Message::Message(message)) {
+             Ok(()) => Ok(()),
+             Err(error) if error.is_full() => Err(ZmqError::BufferFull("peer send queue full")),
+             Err(_) => Err(ZmqError::Other("peer send queue disconnected")),
+@@ -264,7 +269,7 @@
+             .upsert_async(
+                 slow,
+                 Peer {
+-                    send_queue: slow_sender,
++                    send_queue: Arc::new(futures::lock::Mutex::new(slow_sender)),
+                 },
+             )
+             .await;
+@@ -274,7 +279,7 @@
+             .upsert_async(
+                 fast,
+                 Peer {
+-                    send_queue: fast_sender,
++                    send_queue: Arc::new(futures::lock::Mutex::new(fast_sender)),
+                 },
+             )
+             .await;
+--- a/vendor/zeromq/src/lib.rs
++++ b/vendor/zeromq/src/lib.rs
+@@ -71,7 +71,12 @@
+                 let (send_queue, recv_queue) = mpsc::channel(queue_capacity);
+                 backend
+                     .peers
+-                    .upsert_async(peer_id.clone(), Peer { send_queue })
++                    .upsert_async(
++                        peer_id.clone(),
++                        Peer {
++                            send_queue: Arc::new(futures::lock::Mutex::new(send_queue)),
++                        },
++                    )
+                     .await;
+                 backend.round_robin.push(peer_id);
+                 receivers.push(recv_queue);
+@@ -375,7 +380,12 @@
+ 
+ impl SocketOptions {
+     /// Set receive limits. Oversize frames disconnect the peer; excessive multipart messages are drained.
+-    pub fn message_limits(&mut self, max_frame: usize, max_message: usize, max_frames: usize) -> &mut Self {
++    pub fn message_limits(
++        &mut self,
++        max_frame: usize,
++        max_message: usize,
++        max_frames: usize,
++    ) -> &mut Self {
+         self.max_frame_size = max_frame;
+         self.max_message_size = max_message;
+         self.max_frames = max_frames;

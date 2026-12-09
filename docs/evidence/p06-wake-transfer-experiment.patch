@@ -1,0 +1,182 @@
+--- a/src/fair_queue.rs
++++ b/src/fair_queue.rs
+@@ -22,18 +22,16 @@
+ }
+ 
+ impl<S, K: Clone + Eq + Hash> QueueInner<S, K> {
+-    pub fn insert(&mut self, k: K, s: S) {
+-        self.insert_with_generation(k, s, Arc::new(()));
++    pub fn insert(&mut self, k: K, s: S) -> Option<Waker> {
++        self.insert_with_generation(k, s, Arc::new(()))
+     }
+ 
+-    pub fn insert_with_generation(&mut self, k: K, s: S, generation: SessionTag) {
++    pub fn insert_with_generation(&mut self, k: K, s: S, generation: SessionTag) -> Option<Waker> {
+         self.remove(&k);
+         self.generations.insert(k.clone(), generation.clone());
+         self.streams.insert(k.clone(), Box::pin(s));
+         self.push_ready(k, generation);
+-        if let Some(w) = &self.waker {
+-            w.wake_by_ref();
+-        }
++        self.waker.take()
+     }
+ 
+     pub fn remove(&mut self, k: &K) {
+@@ -47,15 +45,13 @@
+     ///
+     /// Used during shutdown to ensure TCP connections are closed even when
+     /// other components (like reconnect tasks) hold Arc references to the inner.
+-    pub fn clear(&mut self) {
++    pub fn clear(&mut self) -> Option<Waker> {
+         self.generations.clear();
+         self.streams.clear();
+         self.ready_queue.clear();
+         self.queued.clear();
+-        // Wake the waker so any pending poll_next returns
+-        if let Some(w) = self.waker.take() {
+-            w.wake();
+-        }
++        // The caller wakes after releasing queue and lifecycle locks.
++        self.waker.take()
+     }
+ 
+     fn push_ready(&mut self, k: K, generation: SessionTag) {
+--- a/src/backend.rs
++++ b/src/backend.rs
+@@ -481,9 +481,9 @@
+         self.peer_count.store(0, Ordering::Release);
+         // Clear fair_queue streams to ensure TCP connections are closed
+         // even when reconnect tasks still hold Arc references to the backend
+-        if let Some(inner) = &self.fair_queue_inner {
+-            inner.lock().clear();
+-        }
++        let waker = self.fair_queue_inner.as_ref().and_then(|inner| inner.lock().clear());
++        drop(lifecycle);
++        if let Some(waker) = waker { waker.wake(); }
+     }
+ 
+     fn monitor(&self) -> &Mutex<Option<mpsc::Sender<SocketEvent>>> {
+@@ -536,15 +536,11 @@
+             self.round_robin
+                 .register(peer_id.clone(), scheduler_session);
+         }
+-        match &self.fair_queue_inner {
+-            None => {}
+-            Some(inner) => {
+-                inner
+-                    .lock()
+-                    .insert_with_generation(peer_id.clone(), recv_queue, recv_session);
+-            }
+-        };
++        let waker = self.fair_queue_inner.as_ref().and_then(|inner| {
++            inner.lock().insert_with_generation(peer_id.clone(), recv_queue, recv_session)
++        });
+         drop(lifecycle);
++        if let Some(waker) = waker { waker.wake(); }
+     }
+ 
+     fn peer_disconnected(&self, peer_id: &PeerIdentity) {
+@@ -1205,3 +1201,40 @@
+         assert!(new_rx.try_recv().is_ok(), "replacement receives payload");
+     }
+ }
++
++#[cfg(all(test, feature = "tokio-runtime"))]
++mod wake_transfer_probe_20261209 {
++    use super::*;
++    use crate::fair_queue::FairQueue;
++    use futures::{io::Cursor, task::{waker, ArcWake}, Stream};
++    use std::{pin::Pin, sync::atomic::{AtomicBool, Ordering}, task::{Context, Poll}};
++    struct Probe { backend: Arc<GenericSocketBackend>, acquired: AtomicBool }
++    impl ArcWake for Probe {
++        fn wake_by_ref(arc_self: &Arc<Self>) {
++            let lifecycle = arc_self.backend.lifecycle.try_lock();
++            let queue = arc_self.backend.fair_queue_inner.as_ref().expect("queue").try_lock();
++            arc_self.acquired.store(lifecycle.is_some() && queue.is_some(), Ordering::SeqCst);
++        }
++    }
++    #[tokio::test]
++    async fn registration_and_shutdown_wake_after_both_locks_are_released() {
++        let mut queue = FairQueue::<ZmqFramedRead, PeerIdentity>::new(true);
++        let backend = Arc::new(GenericSocketBackend::with_options(Some(queue.inner()), SocketType::ROUTER, SocketOptions::default()));
++        let probe = Arc::new(Probe { backend: backend.clone(), acquired: AtomicBool::new(false) });
++        let outer = waker(probe.clone());
++        let mut cx = Context::from_waker(&outer);
++        assert!(matches!(Pin::new(&mut queue).poll_next(&mut cx), Poll::Pending));
++        let id: PeerIdentity = "wake-test".parse().expect("identity");
++        let io = FramedIo::new(Box::new(Cursor::new(Vec::<u8>::new())), Box::new(Cursor::new(Vec::<u8>::new())), Arc::new(SocketOptions::default()));
++        backend.clone().peer_connected(&id, io).await;
++        assert!(probe.acquired.swap(false, Ordering::SeqCst), "registration woke while locked");
++        let mut shutdown_queue = FairQueue::<ZmqFramedRead, PeerIdentity>::new(true);
++        let shutdown_backend = Arc::new(GenericSocketBackend::with_options(Some(shutdown_queue.inner()), SocketType::ROUTER, SocketOptions::default()));
++        let shutdown_probe = Arc::new(Probe { backend: shutdown_backend.clone(), acquired: AtomicBool::new(false) });
++        let shutdown_outer = waker(shutdown_probe.clone());
++        let mut shutdown_cx = Context::from_waker(&shutdown_outer);
++        assert!(matches!(Pin::new(&mut shutdown_queue).poll_next(&mut shutdown_cx), Poll::Pending));
++        shutdown_backend.shutdown();
++        assert!(shutdown_probe.acquired.load(Ordering::SeqCst), "shutdown woke while locked");
++    }
++}
+--- a/src/sub_backend.rs
++++ b/src/sub_backend.rs
+@@ -268,7 +268,8 @@
+         // Clear fair_queue streams to ensure TCP connections are closed
+         // even when reconnect tasks still hold Arc references to the backend
+         if let Some(inner) = &self.fair_queue_inner {
+-            inner.lock().clear();
++            let waker = inner.lock().clear();
++            if let Some(waker) = waker { waker.wake(); }
+         }
+     }
+ 
+@@ -299,7 +300,8 @@
+             .await;
+ 
+         if let Some(inner) = &self.fair_queue_inner {
+-            inner.lock().insert(peer_id.clone(), recv_queue);
++            let waker = inner.lock().insert(peer_id.clone(), recv_queue);
++            if let Some(waker) = waker { waker.wake(); }
+         }
+     }
+ 
+--- a/src/rep.rs
++++ b/src/rep.rs
+@@ -95,9 +95,8 @@
+                 },
+             )
+             .await;
+-        self.fair_queue_inner
+-            .lock()
+-            .insert(peer_id.clone(), recv_queue);
++        let waker = self.fair_queue_inner.lock().insert(peer_id.clone(), recv_queue);
++        if let Some(waker) = waker { waker.wake(); }
+     }
+ 
+     fn peer_disconnected(&self, peer_id: &PeerIdentity) {
+--- a/src/xpub.rs
++++ b/src/xpub.rs
+@@ -104,9 +104,8 @@
+             )
+             .await;
+ 
+-        self.fair_queue_inner
+-            .lock()
+-            .insert(peer_id.clone(), recv_queue);
++        let waker = self.fair_queue_inner.lock().insert(peer_id.clone(), recv_queue);
++        if let Some(waker) = waker { waker.wake(); }
+     }
+ 
+     fn peer_disconnected(&self, peer_id: &PeerIdentity) {
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -175,7 +175,8 @@
+     where
+         K: Clone + Eq + std::hash::Hash,
+     {
+-        queue.inner().lock().insert(key, stream);
++        let waker = queue.inner().lock().insert(key, stream);
++        if let Some(waker) = waker { waker.wake(); }
+     }
+ 
+     pub fn fair_queue<S, K>(block_on_no_clients: bool) -> FairQueue<S, K>

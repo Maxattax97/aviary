@@ -1,0 +1,289 @@
+--- a/vendor/zeromq/src/backend.rs
++++ b/vendor/zeromq/src/backend.rs
+@@ -52,6 +52,9 @@
+ 
+ pub(crate) struct GenericSocketBackend {
+     pub(crate) peers: scc::HashMap<PeerIdentity, Peer>,
++    writer_sessions: Mutex<HashMap<PeerIdentity, Arc<()>>>,
++    #[cfg(test)]
++    writer_failure_done: tokio::sync::Notify,
+     fair_queue_inner: Option<Arc<Mutex<QueueInner<ZmqFramedRead, PeerIdentity>>>>,
+     pub(crate) round_robin: SegQueue<PeerIdentity>,
+     socket_type: SocketType,
+@@ -71,6 +74,9 @@
+     ) -> Self {
+         Self {
+             peers: scc::HashMap::new(),
++            writer_sessions: Mutex::new(HashMap::new()),
++            #[cfg(test)]
++            writer_failure_done: tokio::sync::Notify::new(),
+             fair_queue_inner,
+             round_robin: SegQueue::new(),
+             socket_type,
+@@ -82,6 +88,30 @@
+         }
+     }
+ 
++    fn disconnect_peer_locked(&self, peer_id: &PeerIdentity) {
++        let peer_removed = self.peers.remove_sync(peer_id).is_some();
++        self.refresh_single_peer_cache();
++        match &self.fair_queue_inner {
++            None => {}
++            Some(inner) => {
++                inner.lock().remove(peer_id);
++            }
++        };
++
++        if peer_removed {
++            if let Some(monitor) = self.monitor().lock().as_mut() {
++                let _ = monitor.try_send(SocketEvent::Disconnected(peer_id.clone()));
++            }
++        }
++
++        // Notify reconnection task if registered
++        if let Some(mut notifier) = self.disconnect_notifiers.lock().remove(peer_id) {
++            // Use try_send to avoid blocking - if channel is full, the reconnect task
++            // will eventually notice the peer is gone
++            let _ = notifier.try_send(peer_id.clone());
++        }
++    }
++
+     /// Register a notifier to be called when a peer disconnects.
+     ///
+     /// Used by reconnection tasks to be notified when they should attempt reconnection.
+@@ -288,14 +318,15 @@
+     async fn peer_connected(self: Arc<Self>, peer_id: &PeerIdentity, io: FramedIo) {
+         let (recv_queue, send_queue) = io.into_parts();
+         let (queue_sender, queue_receiver) = mpsc::channel(PEER_SEND_QUEUE_CAPACITY);
+-        self.peers
+-            .upsert_async(
+-                peer_id.clone(),
+-                Peer {
+-                    send_queue: queue_sender,
+-                },
+-            )
+-            .await;
++        let writer_session = Arc::new(());
++        let mut sessions = self.writer_sessions.lock();
++        sessions.insert(peer_id.clone(), writer_session.clone());
++        self.peers.upsert_sync(
++            peer_id.clone(),
++            Peer {
++                send_queue: queue_sender,
++            },
++        );
+         self.refresh_single_peer_cache();
+         let writer_backend = self.clone();
+         let writer_peer_id = peer_id.clone();
+@@ -306,7 +337,16 @@
+                     writer_peer_id,
+                     error
+                 );
+-                writer_backend.peer_disconnected(&writer_peer_id);
++                let mut sessions = writer_backend.writer_sessions.lock();
++                if sessions
++                    .get(&writer_peer_id)
++                    .is_some_and(|current| Arc::ptr_eq(current, &writer_session))
++                {
++                    sessions.remove(&writer_peer_id);
++                    writer_backend.disconnect_peer_locked(&writer_peer_id);
++                }
++                #[cfg(test)]
++                writer_backend.writer_failure_done.notify_one();
+             }
+         });
+         // Only PUSH and DEALER use round-robin sends. ROUTER routes by
+@@ -321,30 +361,13 @@
+                 inner.lock().insert(peer_id.clone(), recv_queue);
+             }
+         };
++        drop(sessions);
+     }
+ 
+     fn peer_disconnected(&self, peer_id: &PeerIdentity) {
+-        let peer_removed = self.peers.remove_sync(peer_id).is_some();
+-        self.refresh_single_peer_cache();
+-        match &self.fair_queue_inner {
+-            None => {}
+-            Some(inner) => {
+-                inner.lock().remove(peer_id);
+-            }
+-        };
+-
+-        if peer_removed {
+-            if let Some(monitor) = self.monitor().lock().as_mut() {
+-                let _ = monitor.try_send(SocketEvent::Disconnected(peer_id.clone()));
+-            }
+-        }
+-
+-        // Notify reconnection task if registered
+-        if let Some(mut notifier) = self.disconnect_notifiers.lock().remove(peer_id) {
+-            // Use try_send to avoid blocking - if channel is full, the reconnect task
+-            // will eventually notice the peer is gone
+-            let _ = notifier.try_send(peer_id.clone());
+-        }
++        let mut sessions = self.writer_sessions.lock();
++        sessions.remove(peer_id);
++        self.disconnect_peer_locked(peer_id);
+     }
+ }
+ 
+@@ -562,3 +585,158 @@
+         assert!(monitor_receiver.try_recv().is_err());
+     }
+ }
++
++#[cfg(all(test, feature = "tokio-runtime"))]
++mod delayed_writer_diagnostic {
++    use super::*;
++    use futures::io::Cursor;
++    use futures::AsyncWrite;
++    use std::io;
++    use std::pin::Pin;
++    use std::sync::atomic::{AtomicBool, Ordering};
++    use std::task::{Context, Poll, Waker};
++    use std::time::Duration;
++    use tokio::sync::Notify;
++
++    struct DelayedFailure {
++        started: Arc<Notify>,
++        released: Arc<AtomicBool>,
++        waker: Arc<Mutex<Option<Waker>>>,
++    }
++    impl AsyncWrite for DelayedFailure {
++        fn poll_write(
++            self: Pin<&mut Self>,
++            cx: &mut Context<'_>,
++            _: &[u8],
++        ) -> Poll<io::Result<usize>> {
++            if self.released.load(Ordering::SeqCst) {
++                return Poll::Ready(Err(io::Error::new(
++                    io::ErrorKind::BrokenPipe,
++                    "injected old writer failure",
++                )));
++            }
++            *self.waker.lock() = Some(cx.waker().clone());
++            self.started.notify_one();
++            Poll::Pending
++        }
++        fn poll_flush(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<io::Result<()>> {
++            Poll::Ready(Ok(()))
++        }
++        fn poll_close(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<io::Result<()>> {
++            Poll::Ready(Ok(()))
++        }
++    }
++    #[crate::async_rt::test]
++    async fn old_writer_failure_keeps_replacement() {
++        let backend = Arc::new(GenericSocketBackend::with_options(
++            None,
++            SocketType::ROUTER,
++            SocketOptions::default(),
++        ));
++        let peer: PeerIdentity = "reused-identity".parse().expect("identity");
++        let started = Arc::new(Notify::new());
++        let released = Arc::new(AtomicBool::new(false));
++        let waker = Arc::new(Mutex::new(None::<Waker>));
++        let old_io = FramedIo::new(
++            Box::new(Cursor::new(Vec::<u8>::new())),
++            Box::new(DelayedFailure {
++                started: started.clone(),
++                released: released.clone(),
++                waker: waker.clone(),
++            }),
++            Arc::new(SocketOptions::default()),
++        );
++        backend.clone().peer_connected(&peer, old_io).await;
++        backend
++            .send_to_peer(&peer, Message::Message("old-send".into()))
++            .await
++            .expect("queue old send");
++        tokio::time::timeout(Duration::from_secs(2), started.notified())
++            .await
++            .expect("old writer entered poll");
++        let new_io = FramedIo::new(
++            Box::new(Cursor::new(Vec::<u8>::new())),
++            Box::new(Cursor::new(Vec::<u8>::new())),
++            Arc::new(SocketOptions::default()),
++        );
++        backend.clone().peer_connected(&peer, new_io).await;
++        assert!(backend.peers.contains_sync(&peer));
++        released.store(true, Ordering::SeqCst);
++        waker.lock().take().expect("old writer waker").wake();
++        tokio::time::timeout(
++            Duration::from_secs(2),
++            backend.writer_failure_done.notified(),
++        )
++        .await
++        .expect("old writer failure handled");
++        assert!(
++            backend.peers.contains_sync(&peer),
++            "replacement survives old writer failure"
++        );
++    }
++    #[crate::async_rt::test]
++    async fn current_writer_failure_removes_current_peer() {
++        let backend = Arc::new(GenericSocketBackend::with_options(
++            None,
++            SocketType::ROUTER,
++            SocketOptions::default(),
++        ));
++        let peer: PeerIdentity = "reused-identity".parse().expect("identity");
++        let started = Arc::new(Notify::new());
++        let released = Arc::new(AtomicBool::new(false));
++        let waker = Arc::new(Mutex::new(None::<Waker>));
++        let old_io = FramedIo::new(
++            Box::new(Cursor::new(Vec::<u8>::new())),
++            Box::new(DelayedFailure {
++                started: started.clone(),
++                released: released.clone(),
++                waker: waker.clone(),
++            }),
++            Arc::new(SocketOptions::default()),
++        );
++        backend.clone().peer_connected(&peer, old_io).await;
++        backend
++            .send_to_peer(&peer, Message::Message("old-send".into()))
++            .await
++            .expect("queue old send");
++        tokio::time::timeout(Duration::from_secs(2), started.notified())
++            .await
++            .expect("old writer entered poll");
++        released.store(true, Ordering::SeqCst);
++        waker.lock().take().expect("old writer waker").wake();
++        tokio::time::timeout(
++            Duration::from_secs(2),
++            backend.writer_failure_done.notified(),
++        )
++        .await
++        .expect("old writer failure handled");
++        assert!(
++            !backend.peers.contains_sync(&peer),
++            "current writer failure removes its peer"
++        );
++    }
++    #[crate::async_rt::test]
++    async fn normal_disconnect_reclaims_writer_session_entries() {
++        let backend = Arc::new(GenericSocketBackend::with_options(
++            None,
++            SocketType::ROUTER,
++            SocketOptions::default(),
++        ));
++        for number in 0..100 {
++            let peer: PeerIdentity = format!("peer-{number}").parse().expect("identity");
++            let io = FramedIo::new(
++                Box::new(Cursor::new(Vec::<u8>::new())),
++                Box::new(Cursor::new(Vec::<u8>::new())),
++                Arc::new(SocketOptions::default()),
++            );
++            backend.clone().peer_connected(&peer, io).await;
++            backend.peer_disconnected(&peer);
++        }
++        assert_eq!(backend.peers.len(), 0);
++        assert_eq!(
++            backend.writer_sessions.lock().len(),
++            0,
++            "normal disconnect reclaims session state"
++        );
++    }
++}

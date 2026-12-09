@@ -1,0 +1,104 @@
+--- a/src/backend.rs
++++ b/src/backend.rs
+@@ -133,6 +133,10 @@
+     writer_failure_entered: tokio::sync::Notify,
+     #[cfg(all(test, feature = "tokio-runtime"))]
+     writer_failure_resume: tokio::sync::Notify,
++    #[cfg(all(test, feature = "tokio-runtime"))]
++    retired_abort_pause: Mutex<Option<std::sync::mpsc::Receiver<()>>>,
++    #[cfg(all(test, feature = "tokio-runtime"))]
++    retired_abort_entered: tokio::sync::Notify,
+     fair_queue_inner: Option<Arc<Mutex<QueueInner<ZmqFramedRead, PeerIdentity>>>>,
+     pub(crate) round_robin: RoundRobin,
+     socket_type: SocketType,
+@@ -162,6 +166,10 @@
+             writer_failure_entered: tokio::sync::Notify::new(),
+             #[cfg(all(test, feature = "tokio-runtime"))]
+             writer_failure_resume: tokio::sync::Notify::new(),
++            #[cfg(all(test, feature = "tokio-runtime"))]
++            retired_abort_pause: Mutex::new(None),
++            #[cfg(all(test, feature = "tokio-runtime"))]
++            retired_abort_entered: tokio::sync::Notify::new(),
+             fair_queue_inner,
+             round_robin: RoundRobin::default(),
+             socket_type,
+@@ -540,6 +548,14 @@
+             inner.lock().insert_with_generation(peer_id.clone(), recv_queue, recv_session)
+         }).unwrap_or_default();
+         drop(lifecycle);
++        #[cfg(all(test, feature = "tokio-runtime"))]
++        if old_abort.is_some() {
++            let pause = self.retired_abort_pause.lock().take();
++            if let Some(resume) = pause {
++                self.retired_abort_entered.notify_one();
++                resume.recv().expect("resume retirement");
++            }
++        }
+         if let Some(abort) = old_abort { abort.abort(); }
+         drop(retired);
+         if let Some(waker) = waker { waker.wake(); }
+@@ -1322,3 +1338,64 @@
+         assert_eq!(observations, vec![(true, true); 3], "abort must wake without backend locks");
+     }
+ }
++
++#[cfg(all(test, feature = "tokio-runtime"))]
++mod retired_writer_window_probe_20261209 {
++    use super::*;
++    use futures::{io::{AsyncWrite, Cursor}, task::Waker};
++    use std::{pin::Pin, sync::atomic::{AtomicBool, AtomicUsize, Ordering}, task::{Context, Poll}, time::Duration};
++    use tokio::sync::Notify;
++    struct GatedWriter {
++        released: Arc<AtomicBool>, started: Arc<Notify>, wrote: Arc<Notify>,
++        waker: Arc<Mutex<Option<Waker>>>, bytes: Arc<AtomicUsize>,
++    }
++    impl AsyncWrite for GatedWriter {
++        fn poll_write(self: Pin<&mut Self>, cx: &mut Context<'_>, bytes: &[u8]) -> Poll<std::io::Result<usize>> {
++            if !self.released.load(Ordering::SeqCst) {
++                *self.waker.lock() = Some(cx.waker().clone());
++                self.started.notify_one();
++                return Poll::Pending;
++            }
++            self.bytes.fetch_add(bytes.len(), Ordering::SeqCst);
++            self.wrote.notify_one();
++            Poll::Ready(Ok(bytes.len()))
++        }
++        fn poll_flush(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<std::io::Result<()>> { Poll::Ready(Ok(())) }
++        fn poll_close(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<std::io::Result<()>> { Poll::Ready(Ok(())) }
++    }
++    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
++    async fn old_writer_can_emit_after_replacement_before_deferred_abort() {
++        let backend = Arc::new(GenericSocketBackend::with_options(None, SocketType::ROUTER, SocketOptions::default()));
++        let id: PeerIdentity = "same".parse().expect("identity");
++        let released = Arc::new(AtomicBool::new(false));
++        let started = Arc::new(Notify::new());
++        let wrote = Arc::new(Notify::new());
++        let old_waker = Arc::new(Mutex::new(None));
++        let bytes = Arc::new(AtomicUsize::new(0));
++        let old = FramedIo::new(Box::new(Cursor::new(Vec::<u8>::new())), Box::new(GatedWriter {
++            released: released.clone(), started: started.clone(), wrote: wrote.clone(), waker: old_waker.clone(), bytes: bytes.clone(),
++        }), Arc::new(SocketOptions::default()));
++        backend.clone().peer_connected(&id, old).await;
++        let old_session = backend.peers.get_sync(&id).expect("old peer").send_queue.clone();
++        backend.send_to_peer(&id, Message::Message("old-payload".into())).await.expect("enqueue");
++        tokio::time::timeout(Duration::from_secs(2), started.notified()).await.expect("old writer pending");
++        let (resume_tx, resume_rx) = std::sync::mpsc::channel();
++        *backend.retired_abort_pause.lock() = Some(resume_rx);
++        let replacement_backend = backend.clone();
++        let replacement_id = id.clone();
++        let replace = tokio::spawn(async move {
++            let io = FramedIo::new(Box::new(Cursor::new(Vec::<u8>::new())), Box::new(Cursor::new(Vec::<u8>::new())), Arc::new(SocketOptions::default()));
++            replacement_backend.peer_connected(&replacement_id, io).await;
++        });
++        tokio::time::timeout(Duration::from_secs(2), backend.retired_abort_entered.notified()).await.expect("replacement paused before abort");
++        let current = backend.peers.get_sync(&id).expect("replacement").send_queue.clone();
++        assert!(!Arc::ptr_eq(&old_session, &current), "replacement must be published");
++        released.store(true, Ordering::SeqCst);
++        old_waker.lock().take().expect("old writer waker").wake();
++        let wrote_result = tokio::time::timeout(Duration::from_secs(2), wrote.notified()).await;
++        resume_tx.send(()).expect("resume abort");
++        tokio::time::timeout(Duration::from_secs(2), replace).await.expect("replace completes").expect("task");
++        wrote_result.expect("old writer emits before abort");
++        assert!(bytes.load(Ordering::SeqCst) > 0);
++    }
++}

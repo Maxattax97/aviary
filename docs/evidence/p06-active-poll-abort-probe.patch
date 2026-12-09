@@ -1,0 +1,47 @@
+--- a/src/backend.rs
++++ b/src/backend.rs
+@@ -1399,3 +1399,44 @@
+         assert!(bytes.load(Ordering::SeqCst) > 0);
+     }
+ }
++
++#[cfg(all(test, feature = "tokio-runtime"))]
++mod active_poll_abort_probe_20261209 {
++    use super::*;
++    use futures::io::{AsyncWrite, Cursor};
++    use std::{pin::Pin, sync::atomic::{AtomicUsize, Ordering}, task::{Context, Poll}, time::Duration};
++    use tokio::sync::Notify;
++    struct PausedPollWriter { started: Arc<Notify>, release: Mutex<std::sync::mpsc::Receiver<()>>, wrote: Arc<Notify>, bytes: Arc<AtomicUsize> }
++    impl AsyncWrite for PausedPollWriter {
++        fn poll_write(self: Pin<&mut Self>, _: &mut Context<'_>, data: &[u8]) -> Poll<std::io::Result<usize>> {
++            self.started.notify_one();
++            self.release.lock().recv().expect("release active poll");
++            self.bytes.fetch_add(data.len(), Ordering::SeqCst);
++            self.wrote.notify_one();
++            Poll::Ready(Ok(data.len()))
++        }
++        fn poll_flush(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<std::io::Result<()>> { Poll::Ready(Ok(())) }
++        fn poll_close(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<std::io::Result<()>> { Poll::Ready(Ok(())) }
++    }
++    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
++    async fn already_running_write_poll_can_finish_after_replacement_and_abort() {
++        let backend = Arc::new(GenericSocketBackend::with_options(None, SocketType::ROUTER, SocketOptions::default()));
++        let id: PeerIdentity = "same".parse().expect("identity");
++        let started = Arc::new(Notify::new());
++        let wrote = Arc::new(Notify::new());
++        let bytes = Arc::new(AtomicUsize::new(0));
++        let (release_tx, release_rx) = std::sync::mpsc::channel();
++        let old = FramedIo::new(Box::new(Cursor::new(Vec::<u8>::new())), Box::new(PausedPollWriter { started: started.clone(), release: Mutex::new(release_rx), wrote: wrote.clone(), bytes: bytes.clone() }), Arc::new(SocketOptions::default()));
++        backend.clone().peer_connected(&id, old).await;
++        let old_session = backend.peers.get_sync(&id).expect("old").send_queue.clone();
++        backend.send_to_peer(&id, Message::Message("old-payload".into())).await.expect("queue old");
++        tokio::time::timeout(Duration::from_secs(2), started.notified()).await.expect("write poll entered");
++        let new = FramedIo::new(Box::new(Cursor::new(Vec::<u8>::new())), Box::new(Cursor::new(Vec::<u8>::new())), Arc::new(SocketOptions::default()));
++        backend.clone().peer_connected(&id, new).await;
++        let current = backend.peers.get_sync(&id).expect("replacement").send_queue.clone();
++        assert!(!Arc::ptr_eq(&old_session, &current));
++        release_tx.send(()).expect("release old poll");
++        tokio::time::timeout(Duration::from_secs(2), wrote.notified()).await.expect("old poll completed");
++        assert!(bytes.load(Ordering::SeqCst) > 0);
++    }
++}

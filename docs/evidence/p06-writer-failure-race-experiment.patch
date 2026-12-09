@@ -1,0 +1,62 @@
+--- a/src/backend.rs
++++ b/src/backend.rs
+@@ -127,6 +127,12 @@
+     writer_aborts: Mutex<HashMap<PeerIdentity, futures::future::AbortHandle>>,
+     #[cfg(all(test, feature = "tokio-runtime"))]
+     writer_failure_done: tokio::sync::Notify,
++    #[cfg(all(test, feature = "tokio-runtime"))]
++    writer_failure_pause: std::sync::atomic::AtomicBool,
++    #[cfg(all(test, feature = "tokio-runtime"))]
++    writer_failure_entered: tokio::sync::Notify,
++    #[cfg(all(test, feature = "tokio-runtime"))]
++    writer_failure_resume: tokio::sync::Notify,
+     fair_queue_inner: Option<Arc<Mutex<QueueInner<ZmqFramedRead, PeerIdentity>>>>,
+     pub(crate) round_robin: RoundRobin,
+     socket_type: SocketType,
+@@ -150,6 +156,12 @@
+             writer_aborts: Mutex::new(HashMap::new()),
+             #[cfg(all(test, feature = "tokio-runtime"))]
+             writer_failure_done: tokio::sync::Notify::new(),
++            #[cfg(all(test, feature = "tokio-runtime"))]
++            writer_failure_pause: std::sync::atomic::AtomicBool::new(false),
++            #[cfg(all(test, feature = "tokio-runtime"))]
++            writer_failure_entered: tokio::sync::Notify::new(),
++            #[cfg(all(test, feature = "tokio-runtime"))]
++            writer_failure_resume: tokio::sync::Notify::new(),
+             fair_queue_inner,
+             round_robin: RoundRobin::default(),
+             socket_type,
+@@ -507,6 +519,11 @@
+                     writer_peer_id,
+                     error
+                 );
++                #[cfg(all(test, feature = "tokio-runtime"))]
++                if writer_backend.writer_failure_pause.load(Ordering::SeqCst) {
++                    writer_backend.writer_failure_entered.notify_one();
++                    writer_backend.writer_failure_resume.notified().await;
++                }
+                 writer_backend.disconnect_if_current(&writer_peer_id, &session);
+                 #[cfg(all(test, feature = "tokio-runtime"))]
+                 writer_backend.writer_failure_done.notify_one();
+@@ -908,6 +925,11 @@
+         tokio::time::timeout(Duration::from_secs(2), started.notified())
+             .await
+             .expect("old writer entered poll");
++        backend.writer_failure_pause.store(true, Ordering::SeqCst);
++        released.store(true, Ordering::SeqCst);
++        waker.lock().take().expect("old writer waker").wake();
++        tokio::time::timeout(Duration::from_secs(2), backend.writer_failure_entered.notified())
++            .await.expect("old failure handler paused");
+         let new_io = FramedIo::new(
+             Box::new(Cursor::new(Vec::<u8>::new())),
+             Box::new(Cursor::new(Vec::<u8>::new())),
+@@ -915,8 +937,7 @@
+         );
+         backend.clone().peer_connected(&peer, new_io).await;
+         assert!(backend.peers.contains_sync(&peer));
+-        released.store(true, Ordering::SeqCst);
+-        waker.lock().take().expect("old writer waker").wake();
++        backend.writer_failure_resume.notify_one();
+         tokio::time::timeout(
+             Duration::from_secs(2),
+             backend.writer_failure_done.notified(),

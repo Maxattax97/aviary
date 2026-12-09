@@ -1,0 +1,29 @@
+--- a/vendor/zeromq/src/router.rs
++++ b/vendor/zeromq/src/router.rs
+@@ -72,6 +72,12 @@
+ }
+ #[cfg(feature = "bench-internals")]
+ impl ExperimentControl {
++    pub fn __experiment_is_current(&self, identity: &[u8], session: &RouterSession) -> bool {
++        PeerIdentity::try_from(identity).is_ok_and(|peer| self.backend.is_generation_current(&peer, &session.0))
++    }
++    pub fn __experiment_disconnect(&self, identity: &[u8], session: &RouterSession) {
++        if let Ok(peer) = PeerIdentity::try_from(identity) { self.backend.disconnect_if_generation(&peer, &session.0); }
++    }
+     #[cfg(feature = "bench-internals")]
+     pub async fn __experiment_register_feed_peer(
+         &self,
+@@ -367,6 +373,13 @@
+             .is_ok_and(|peer| self.backend.is_generation_current(&peer, &session.0))
+     }
+ 
++    /// Retire only the named session; a replacement with the same identity survives.
++    pub fn disconnect_session(&self, identity: &[u8], session: &RouterSession) {
++        if let Ok(peer) = PeerIdentity::try_from(identity) {
++            self.backend.disconnect_if_generation(&peer, &session.0);
++        }
++    }
++
+     pub async fn recv_with_session(&mut self) -> ZmqResult<(ZmqMessage, RouterSession)> {
+         loop {
+             let item = futures::future::poll_fn(|cx| {

@@ -1,0 +1,101 @@
+--- a/src/network.rs
++++ b/src/network.rs
+@@ -26,6 +26,12 @@
+ const VERSION: u32 = 2;
+ const TIMEOUT_MS: i32 = 10_000;
+ const MAX_SUBSCRIBERS: usize = 256;
++#[cfg(not(test))]
++const MAX_TRACKED_PEERS: usize = 1024;
++#[cfg(test)]
++const MAX_TRACKED_PEERS: usize = 4;
++#[cfg(test)]
++static EXPERIMENT_CAP_REJECTS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+ 
+ #[cfg(test)]
+ static EXPERIMENT_DISCONNECT_EVENTS: std::sync::atomic::AtomicUsize =
+@@ -473,9 +479,18 @@
+             saturated_subscribers.remove(identity);
+             pending_hints.remove(identity);
+         }
+-        if used_peers.len() >= 1024 {
++        if used_peers.len() >= MAX_TRACKED_PEERS {
+             used_peers.retain(|peer, session| socket.is_session_current(peer.as_ref(), session));
+         }
++        if used_peers.len() >= MAX_TRACKED_PEERS && !used_peers.contains_key(identity) {
++            // An untracked live connection cannot safely be allowed to retry a
++            // subscription later: its first request has already been consumed.
++            // Retire only this session and leave its request unprocessed.
++            socket.disconnect_session(identity, &session);
++            #[cfg(test)]
++            EXPERIMENT_CAP_REJECTS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
++            continue;
++        }
+         // A subscription is accepted only as the first message on its session.
+         let fresh = record_peer_session(&mut used_peers, identity, &session);
+         let Some(frame) = frames.get(1) else {
+@@ -1357,3 +1372,65 @@
+         std::fs::remove_dir_all(dir).expect("remove isolated directory");
+     }
+ }
++
++#[cfg(test)]
++mod tracked_peer_capacity_probe {
++    use super::*;
++    use std::sync::{Arc, Mutex, atomic::Ordering};
++    use std::time::{Duration, SystemTime, UNIX_EPOCH};
++    async fn wait_output(out: &Arc<Mutex<Vec<u8>>>, needle: &[u8]) {
++        tokio::time::timeout(Duration::from_secs(3), async {
++            loop {
++                if out.lock().expect("output").windows(needle.len()).any(|w| w == needle) { break; }
++                tokio::task::yield_now().await;
++            }
++        }).await.expect("response");
++    }
++    #[tokio::test]
++    async fn full_registry_retires_only_new_session_and_preserves_existing() {
++        let unique = SystemTime::now().duration_since(UNIX_EPOCH).expect("clock").as_nanos();
++        let dir = std::env::temp_dir().join(format!("aviary-peer-cap-{}-{unique}", std::process::id()));
++        std::fs::create_dir(&dir).expect("isolated directory");
++        let db = dir.join("state.sqlite");
++        let storage = Storage::open(db.to_str().expect("path")).await.expect("storage");
++        let mut router = RouterSocket::with_options(SocketOptions::default());
++        let monitor = router.monitor();
++        let control = router.__experiment_control();
++        let (stop_tx, stop_rx) = tokio::sync::oneshot::channel::<()>();
++        let service = tokio::spawn(service_loop_with_shutdown(router, monitor, storage, db.to_string_lossy().into_owned(), async { let _ = stop_rx.await; }, std::future::pending()));
++        let request = br#"{"version":2,"correlation":"probe","operation":{"op":"service_info"}}"#;
++        let mut peers = Vec::new();
++        for i in 0..MAX_TRACKED_PEERS {
++            let id = format!("peer-{i}").into_bytes();
++            let output = Arc::new(Mutex::new(Vec::new()));
++            let (session, feed) = control.__experiment_register_feed_peer(&id, output.clone()).await;
++            feed.push(request);
++            wait_output(&output, b"\"probe\"").await;
++            peers.push((id, session, feed, output));
++        }
++        let rejected_output = Arc::new(Mutex::new(Vec::new()));
++        let (rejected, rejected_feed) = control.__experiment_register_feed_peer(b"overflow", rejected_output.clone()).await;
++        let before = EXPERIMENT_CAP_REJECTS.load(Ordering::SeqCst);
++        rejected_feed.push(request);
++        tokio::time::timeout(Duration::from_secs(3), async { while EXPERIMENT_CAP_REJECTS.load(Ordering::SeqCst) == before { tokio::task::yield_now().await; } }).await.expect("overflow rejected");
++        assert!(!control.__experiment_is_current(b"overflow", &rejected));
++        assert!(rejected_output.lock().expect("output").is_empty());
++        assert!(control.__experiment_is_current(&peers[0].0, &peers[0].1));
++        let replacement_output = Arc::new(Mutex::new(Vec::new()));
++        let (replacement, replacement_feed) = control.__experiment_register_feed_peer(&peers[0].0, replacement_output.clone()).await;
++        replacement_feed.push(request);
++        wait_output(&replacement_output, b"\"probe\"").await;
++        assert!(control.__experiment_is_current(&peers[0].0, &replacement));
++        control.__experiment_disconnect(&peers[0].0, &peers[0].1);
++        assert!(control.__experiment_is_current(&peers[0].0, &replacement), "stale retirement preserves replacement");
++        control.__experiment_disconnect(&peers[1].0, &peers[1].1);
++        let retry_output = Arc::new(Mutex::new(Vec::new()));
++        let (retry, retry_feed) = control.__experiment_register_feed_peer(b"overflow", retry_output.clone()).await;
++        retry_feed.push(request);
++        wait_output(&retry_output, b"\"probe\"").await;
++        assert!(control.__experiment_is_current(b"overflow", &retry));
++        stop_tx.send(()).expect("stop");
++        tokio::time::timeout(Duration::from_secs(3), service).await.expect("service stopped").expect("task").expect("loop");
++        std::fs::remove_dir_all(dir).expect("remove isolated directory");
++    }
++}

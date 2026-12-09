@@ -1,0 +1,311 @@
+--- a/src/fair_queue.rs
++++ b/src/fair_queue.rs
+@@ -22,36 +22,37 @@
+ }
+ 
+ impl<S, K: Clone + Eq + Hash> QueueInner<S, K> {
+-    pub fn insert(&mut self, k: K, s: S) -> Option<Waker> {
++    pub fn insert(&mut self, k: K, s: S) -> (Option<Waker>, Option<Pin<Box<S>>>) {
+         self.insert_with_generation(k, s, Arc::new(()))
+     }
+ 
+-    pub fn insert_with_generation(&mut self, k: K, s: S, generation: SessionTag) -> Option<Waker> {
+-        self.remove(&k);
++    pub fn insert_with_generation(&mut self, k: K, s: S, generation: SessionTag) -> (Option<Waker>, Option<Pin<Box<S>>>) {
++        let old = self.remove(&k);
+         self.generations.insert(k.clone(), generation.clone());
+         self.streams.insert(k.clone(), Box::pin(s));
+         self.push_ready(k, generation);
+-        self.waker.take()
++        (self.waker.take(), old)
+     }
+ 
+-    pub fn remove(&mut self, k: &K) {
++    pub fn remove(&mut self, k: &K) -> Option<Pin<Box<S>>> {
+         self.generations.remove(k);
+-        self.streams.remove(k);
++        let old = self.streams.remove(k);
+         self.queued.remove(k);
+         self.ready_queue.retain(|event| &event.key != k);
++        old
+     }
+ 
+     /// Clear all streams and the ready queue.
+     ///
+     /// Used during shutdown to ensure TCP connections are closed even when
+     /// other components (like reconnect tasks) hold Arc references to the inner.
+-    pub fn clear(&mut self) -> Option<Waker> {
++    pub fn clear(&mut self) -> (Option<Waker>, Vec<Pin<Box<S>>>) {
+         self.generations.clear();
+-        self.streams.clear();
++        let old = self.streams.drain().map(|(_, stream)| stream).collect();
+         self.ready_queue.clear();
+         self.queued.clear();
+         // The caller wakes after releasing queue and lifecycle locks.
+-        self.waker.take()
++        (self.waker.take(), old)
+     }
+ 
+     fn push_ready(&mut self, k: K, generation: SessionTag) {
+@@ -774,3 +775,39 @@
+         let _ = &mut queue;
+     }
+ }
++
++#[cfg(test)]
++mod stream_drop_probe_20261209 {
++    use super::*;
++    use std::sync::{atomic::{AtomicBool, Ordering}, Weak};
++    struct ProbeStream { inner: Weak<Mutex<QueueInner<ProbeStream, u8>>>, unlocked: Arc<AtomicBool> }
++    impl Stream for ProbeStream {
++        type Item = ();
++        fn poll_next(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<Option<()>> { Poll::Pending }
++    }
++    impl Drop for ProbeStream {
++        fn drop(&mut self) {
++            if let Some(inner) = self.inner.upgrade() {
++                self.unlocked.store(inner.try_lock().is_some(), Ordering::SeqCst);
++            }
++        }
++    }
++    #[test]
++    fn replacement_remove_and_clear_drop_streams_outside_queue_lock() {
++        let mut observed = Vec::new();
++        for operation in 0..3 {
++            let queue: FairQueue<ProbeStream, u8> = FairQueue::new(true);
++            let inner = queue.inner();
++            let unlocked = Arc::new(AtomicBool::new(false));
++            let stream = || ProbeStream { inner: Arc::downgrade(&inner), unlocked: unlocked.clone() };
++            let _ = inner.lock().insert(1, stream());
++            match operation {
++                0 => { let (_, retired) = inner.lock().insert(1, stream()); drop(retired); },
++                1 => { let retired = inner.lock().remove(&1); drop(retired); },
++                _ => { let (_, retired) = inner.lock().clear(); drop(retired); },
++            }
++            observed.push(unlocked.load(Ordering::SeqCst));
++        }
++        assert_eq!(observed, vec![true, true, true], "stream drop must not hold queue lock");
++    }
++}
+--- a/src/backend.rs
++++ b/src/backend.rs
+@@ -216,7 +216,7 @@
+     }
+ 
+     pub(crate) fn disconnect_if_generation(&self, peer_id: &PeerIdentity, generation: &SessionTag) {
+-        let _lifecycle = self.lifecycle.lock();
++        let lifecycle = self.lifecycle.lock();
+         let is_current = self
+             .peers
+             .read_sync(peer_id, |_, peer| {
+@@ -224,34 +224,29 @@
+                 Arc::ptr_eq(&current, generation)
+             })
+             .unwrap_or(false);
+-        if is_current {
+-            self.disconnect_peer_unlocked(peer_id);
+-        }
++        let retired = if is_current { self.disconnect_peer_unlocked(peer_id) } else { None };
++        drop(lifecycle);
++        drop(retired);
+     }
+ 
+     fn disconnect_if_current(&self, peer_id: &PeerIdentity, session: &SharedSender) -> bool {
+-        let _lifecycle = self.lifecycle.lock();
++        let lifecycle = self.lifecycle.lock();
+         let is_current = self
+             .peers
+             .read_sync(peer_id, |_, peer| Arc::ptr_eq(&peer.send_queue, session))
+             .unwrap_or(false);
+-        if is_current {
+-            self.disconnect_peer_unlocked(peer_id);
+-        }
++        let retired = if is_current { self.disconnect_peer_unlocked(peer_id) } else { None };
++        drop(lifecycle);
++        drop(retired);
+         is_current
+     }
+ 
+-    fn disconnect_peer_unlocked(&self, peer_id: &PeerIdentity) {
++    fn disconnect_peer_unlocked(&self, peer_id: &PeerIdentity) -> Option<std::pin::Pin<Box<ZmqFramedRead>>> {
+         if let Some(handle) = self.writer_aborts.lock().remove(peer_id) { handle.abort(); }
+         let peer_removed = self.peers.remove_sync(peer_id).is_some();
+         self.round_robin.remove(peer_id);
+         self.refresh_single_peer_cache();
+-        match &self.fair_queue_inner {
+-            None => {}
+-            Some(inner) => {
+-                inner.lock().remove(peer_id);
+-            }
+-        };
++        let retired = self.fair_queue_inner.as_ref().and_then(|inner| inner.lock().remove(peer_id));
+ 
+         if peer_removed {
+             if let Some(monitor) = self.monitor().lock().as_mut() {
+@@ -265,6 +260,7 @@
+             // will eventually notice the peer is gone
+             let _ = notifier.try_send(peer_id.clone());
+         }
++        retired
+     }
+ 
+     pub(crate) fn schedule_peer(&self, identity: PeerIdentity) {
+@@ -481,8 +477,9 @@
+         self.peer_count.store(0, Ordering::Release);
+         // Clear fair_queue streams to ensure TCP connections are closed
+         // even when reconnect tasks still hold Arc references to the backend
+-        let waker = self.fair_queue_inner.as_ref().and_then(|inner| inner.lock().clear());
++        let (waker, retired) = self.fair_queue_inner.as_ref().map(|inner| inner.lock().clear()).unwrap_or_default();
+         drop(lifecycle);
++        drop(retired);
+         if let Some(waker) = waker { waker.wake(); }
+     }
+ 
+@@ -536,16 +533,19 @@
+             self.round_robin
+                 .register(peer_id.clone(), scheduler_session);
+         }
+-        let waker = self.fair_queue_inner.as_ref().and_then(|inner| {
++        let (waker, retired) = self.fair_queue_inner.as_ref().map(|inner| {
+             inner.lock().insert_with_generation(peer_id.clone(), recv_queue, recv_session)
+-        });
++        }).unwrap_or_default();
+         drop(lifecycle);
++        drop(retired);
+         if let Some(waker) = waker { waker.wake(); }
+     }
+ 
+     fn peer_disconnected(&self, peer_id: &PeerIdentity) {
+-        let _lifecycle = self.lifecycle.lock();
+-        self.disconnect_peer_unlocked(peer_id);
++        let lifecycle = self.lifecycle.lock();
++        let retired = self.disconnect_peer_unlocked(peer_id);
++        drop(lifecycle);
++        drop(retired);
+     }
+ }
+ 
+@@ -1238,3 +1238,46 @@
+         assert!(shutdown_probe.acquired.load(Ordering::SeqCst), "shutdown woke while locked");
+     }
+ }
++
++#[cfg(all(test, feature = "tokio-runtime"))]
++mod retired_reader_probe_20261209 {
++    use super::*;
++    use crate::fair_queue::FairQueue;
++    use futures::io::{AsyncRead, Cursor};
++    use std::{pin::Pin, sync::{Weak, atomic::{AtomicBool, Ordering}}, task::{Context, Poll}};
++    struct ProbeReader { backend: Weak<GenericSocketBackend>, unlocked: Arc<AtomicBool> }
++    impl AsyncRead for ProbeReader {
++        fn poll_read(self: Pin<&mut Self>, _: &mut Context<'_>, _: &mut [u8]) -> Poll<std::io::Result<usize>> { Poll::Pending }
++    }
++    impl Drop for ProbeReader {
++        fn drop(&mut self) {
++            if let Some(backend) = self.backend.upgrade() {
++                let lifecycle = backend.lifecycle.try_lock();
++                let queue = backend.fair_queue_inner.as_ref().expect("queue").try_lock();
++                self.unlocked.store(lifecycle.is_some() && queue.is_some(), Ordering::SeqCst);
++            }
++        }
++    }
++    #[tokio::test]
++    async fn replacement_disconnect_and_shutdown_drop_reader_after_unlock() {
++        let mut observed = Vec::new();
++        for action in 0..3 {
++            let queue = FairQueue::<ZmqFramedRead, PeerIdentity>::new(true);
++            let backend = Arc::new(GenericSocketBackend::with_options(Some(queue.inner()), SocketType::ROUTER, SocketOptions::default()));
++            let id: PeerIdentity = "drop-test".parse().expect("identity");
++            let unlocked = Arc::new(AtomicBool::new(false));
++            let old = FramedIo::new(Box::new(ProbeReader { backend: Arc::downgrade(&backend), unlocked: unlocked.clone() }), Box::new(Cursor::new(Vec::<u8>::new())), Arc::new(SocketOptions::default()));
++            backend.clone().peer_connected(&id, old).await;
++            match action {
++                0 => {
++                    let new = FramedIo::new(Box::new(Cursor::new(Vec::<u8>::new())), Box::new(Cursor::new(Vec::<u8>::new())), Arc::new(SocketOptions::default()));
++                    backend.clone().peer_connected(&id, new).await;
++                }
++                1 => backend.peer_disconnected(&id),
++                _ => backend.shutdown(),
++            }
++            observed.push(unlocked.load(Ordering::SeqCst));
++        }
++        assert_eq!(observed, vec![true, true, true], "reader destructor must run after both locks");
++    }
++}
+--- a/src/sub_backend.rs
++++ b/src/sub_backend.rs
+@@ -268,7 +268,8 @@
+         // Clear fair_queue streams to ensure TCP connections are closed
+         // even when reconnect tasks still hold Arc references to the backend
+         if let Some(inner) = &self.fair_queue_inner {
+-            let waker = inner.lock().clear();
++            let (waker, retired) = inner.lock().clear();
++            drop(retired);
+             if let Some(waker) = waker { waker.wake(); }
+         }
+     }
+@@ -300,7 +301,8 @@
+             .await;
+ 
+         if let Some(inner) = &self.fair_queue_inner {
+-            let waker = inner.lock().insert(peer_id.clone(), recv_queue);
++            let (waker, retired) = inner.lock().insert(peer_id.clone(), recv_queue);
++            drop(retired);
+             if let Some(waker) = waker { waker.wake(); }
+         }
+     }
+@@ -312,7 +314,8 @@
+ 
+         self.peers.remove_sync(peer_id);
+         if let Some(inner) = &self.fair_queue_inner {
+-            inner.lock().remove(peer_id);
++            let retired = inner.lock().remove(peer_id);
++            drop(retired);
+         }
+ 
+         // Notify reconnection task if registered
+--- a/src/rep.rs
++++ b/src/rep.rs
+@@ -95,7 +95,8 @@
+                 },
+             )
+             .await;
+-        let waker = self.fair_queue_inner.lock().insert(peer_id.clone(), recv_queue);
++        let (waker, retired) = self.fair_queue_inner.lock().insert(peer_id.clone(), recv_queue);
++        drop(retired);
+         if let Some(waker) = waker { waker.wake(); }
+     }
+ 
+--- a/src/xpub.rs
++++ b/src/xpub.rs
+@@ -104,14 +104,16 @@
+             )
+             .await;
+ 
+-        let waker = self.fair_queue_inner.lock().insert(peer_id.clone(), recv_queue);
++        let (waker, retired) = self.fair_queue_inner.lock().insert(peer_id.clone(), recv_queue);
++        drop(retired);
+         if let Some(waker) = waker { waker.wake(); }
+     }
+ 
+     fn peer_disconnected(&self, peer_id: &PeerIdentity) {
+         log::info!("Client disconnected {:?}", peer_id);
+         self.subscribers.remove_sync(peer_id);
+-        self.fair_queue_inner.lock().remove(peer_id);
++        let retired = self.fair_queue_inner.lock().remove(peer_id);
++        drop(retired);
+     }
+ }
+ 
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -175,7 +175,8 @@
+     where
+         K: Clone + Eq + std::hash::Hash,
+     {
+-        let waker = queue.inner().lock().insert(key, stream);
++        let (waker, retired) = queue.inner().lock().insert(key, stream);
++        drop(retired);
+         if let Some(waker) = waker { waker.wake(); }
+     }
+ 

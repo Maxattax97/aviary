@@ -1,0 +1,35 @@
+--- a/src/backend.rs
++++ b/src/backend.rs
+@@ -1115,3 +1115,32 @@
+ 
+ }
+ 
++#[cfg(all(test, feature = "tokio-runtime"))]
++mod concurrent_shutdown_probe_20261209 {
++    use super::*;
++    use futures::io::Cursor;
++    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
++    async fn concurrent_registration_and_shutdown_leave_no_peer() {
++        for _ in 0..200 {
++            let backend = Arc::new(GenericSocketBackend::with_options(None, SocketType::PUSH, SocketOptions::default()));
++            let id: PeerIdentity = "concurrent".parse().expect("identity");
++            let barrier = Arc::new(tokio::sync::Barrier::new(3));
++            let register_backend = backend.clone();
++            let register_barrier = barrier.clone();
++            let register_id = id.clone();
++            let register = tokio::spawn(async move {
++                let io = FramedIo::new(Box::new(Cursor::new(Vec::<u8>::new())), Box::new(Cursor::new(Vec::<u8>::new())), Arc::new(SocketOptions::default()));
++                register_barrier.wait().await;
++                register_backend.peer_connected(&register_id, io).await;
++            });
++            let stop_backend = backend.clone();
++            let stop_barrier = barrier.clone();
++            let stop = tokio::spawn(async move { stop_barrier.wait().await; stop_backend.shutdown(); });
++            barrier.wait().await;
++            tokio::time::timeout(std::time::Duration::from_secs(2), async { register.await.expect("register"); stop.await.expect("shutdown"); }).await.expect("operations finish");
++            assert!(!backend.peers.contains_sync(&id));
++            assert!(backend.writer_aborts.lock().is_empty());
++            assert!(!backend.round_robin.has_sessions());
++        }
++    }
++}

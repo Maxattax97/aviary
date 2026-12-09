@@ -1,0 +1,140 @@
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -723,3 +723,5 @@
+ 
+ #[cfg(test)]
+ mod retirement_gate_model;
++#[cfg(test)]
++mod retirement_shared_model;
+--- a/src/retirement_shared_model.rs
++++ b/src/retirement_shared_model.rs
+@@ -0,0 +1,129 @@
++//! Test-only shared retirement wait; not integrated with transport.
++use futures::future::{poll_fn, BoxFuture, FutureExt, Shared};
++use futures::task::AtomicWaker;
++use parking_lot::Mutex;
++use std::sync::{Arc, Weak, atomic::{AtomicU8, Ordering}};
++use std::task::Poll;
++
++const ACTIVE: u8 = 1;
++const RETIRED: u8 = 2;
++type Quiescent = Shared<BoxFuture<'static, ()>>;
++#[derive(Default)]
++struct Gate { state: AtomicU8, waiter: AtomicWaker, shared: Mutex<Option<Quiescent>> }
++struct Permit(Arc<Gate>);
++#[derive(Debug, PartialEq)]
++enum EnterError { Busy, Retired }
++impl Gate {
++    fn enter(self: &Arc<Self>) -> Result<Permit, EnterError> {
++        match self.state.compare_exchange(0, ACTIVE, Ordering::AcqRel, Ordering::Acquire) {
++            Ok(_) => Ok(Permit(self.clone())),
++            Err(state) if state & RETIRED != 0 => Err(EnterError::Retired),
++            Err(_) => Err(EnterError::Busy),
++        }
++    }
++    fn retire(self: &Arc<Self>) -> Quiescent {
++        self.state.fetch_or(RETIRED, Ordering::AcqRel);
++        let mut shared = self.shared.lock();
++        shared.get_or_insert_with(|| {
++            let weak: Weak<Gate> = Arc::downgrade(self);
++            async move {
++                poll_fn(move |cx| {
++                    let Some(gate) = weak.upgrade() else { return Poll::Ready(()); };
++                    gate.waiter.register(cx.waker());
++                    if gate.state.load(Ordering::Acquire) & ACTIVE == 0 { Poll::Ready(()) } else { Poll::Pending }
++                }).await
++            }.boxed().shared()
++        }).clone()
++    }
++}
++impl Drop for Permit {
++    fn drop(&mut self) {
++        let prior = self.0.state.fetch_and(!ACTIVE, Ordering::AcqRel);
++        if prior & RETIRED != 0 { self.0.waiter.wake(); }
++    }
++}
++#[cfg(test)]
++mod tests {
++    use super::*;
++    use futures::{task::{waker, ArcWake}, Future};
++    use std::{pin::Pin, sync::atomic::{AtomicUsize, Ordering}, task::Context};
++    struct Probe { gate: Weak<Gate>, wakes: AtomicUsize }
++    impl ArcWake for Probe {
++        fn wake_by_ref(this: &Arc<Self>) {
++            let gate = this.gate.upgrade().expect("gate");
++            assert!(matches!(gate.enter(), Err(EnterError::Retired)));
++            this.wakes.fetch_add(1, Ordering::SeqCst);
++        }
++    }
++    #[test]
++    fn concurrent_waiters_receive_wakeup_and_cancelled_waiter_is_reclaimed() {
++        let gate = Arc::new(Gate::default());
++        let permit = gate.enter().expect("active");
++        assert!(matches!(gate.enter(), Err(EnterError::Busy)));
++        let mut a = gate.retire(); let mut b = gate.retire(); let mut cancelled = gate.retire();
++        assert!(matches!(gate.enter(), Err(EnterError::Retired)));
++        let pa = Arc::new(Probe { gate: Arc::downgrade(&gate), wakes: AtomicUsize::new(0) });
++        let pb = Arc::new(Probe { gate: Arc::downgrade(&gate), wakes: AtomicUsize::new(0) });
++        let pc = Arc::new(Probe { gate: Arc::downgrade(&gate), wakes: AtomicUsize::new(0) });
++        let wa = waker(pa.clone()); let wb = waker(pb.clone()); let wc = waker(pc.clone());
++        assert!(Pin::new(&mut a).poll(&mut Context::from_waker(&wa)).is_pending());
++        assert!(Pin::new(&mut b).poll(&mut Context::from_waker(&wb)).is_pending());
++        assert!(Pin::new(&mut cancelled).poll(&mut Context::from_waker(&wc)).is_pending());
++        drop(cancelled);
++        drop(permit);
++        assert_eq!(pa.wakes.load(Ordering::SeqCst), 1);
++        assert_eq!(pb.wakes.load(Ordering::SeqCst), 1);
++        assert_eq!(pc.wakes.load(Ordering::SeqCst), 0);
++        assert!(Pin::new(&mut a).poll(&mut Context::from_waker(&wa)).is_ready());
++        assert!(Pin::new(&mut b).poll(&mut Context::from_waker(&wb)).is_ready());
++    }
++    #[test]
++    fn all_waiters_cancel_then_later_waiter_observes_quiescence() {
++        let gate = Arc::new(Gate::default());
++        let permit = gate.enter().expect("active");
++        let mut abandoned = gate.retire();
++        let w = futures::task::noop_waker();
++        assert!(Pin::new(&mut abandoned).poll(&mut Context::from_waker(&w)).is_pending());
++        drop(abandoned);
++        drop(permit);
++        let mut later = gate.retire();
++        assert!(Pin::new(&mut later).poll(&mut Context::from_waker(&w)).is_ready());
++        assert!(matches!(gate.enter(), Err(EnterError::Retired)));
++    }
++    #[test]
++    fn registering_and_releasing_race_never_loses_wakeup() {
++        for _ in 0..300 {
++            let gate = Arc::new(Gate::default());
++            let permit = gate.enter().expect("active");
++            let mut wait = gate.retire();
++            let probe = Arc::new(Probe { gate: Arc::downgrade(&gate), wakes: AtomicUsize::new(0) });
++            let w = waker(probe.clone());
++            let barrier = Arc::new(std::sync::Barrier::new(2));
++            let child_barrier = barrier.clone();
++            let child = std::thread::spawn(move || { child_barrier.wait(); drop(permit); });
++            barrier.wait();
++            let result = Pin::new(&mut wait).poll(&mut Context::from_waker(&w));
++            child.join().expect("release thread");
++            if result.is_pending() {
++                assert!(probe.wakes.load(Ordering::SeqCst) > 0, "pending waiter lost wake");
++                assert!(Pin::new(&mut wait).poll(&mut Context::from_waker(&w)).is_ready());
++            }
++        }
++    }
++    #[test]
++    fn dropping_all_owners_does_not_leave_gate_cycle() {
++        let gate = Arc::new(Gate::default());
++        let weak = Arc::downgrade(&gate);
++        let waiter = gate.retire();
++        drop(waiter); drop(gate);
++        assert!(weak.upgrade().is_none());
++    }
++    #[test]
++    fn retirement_of_idle_writer_is_immediately_ready_and_stays_retired() {
++        let gate = Arc::new(Gate::default());
++        let mut wait = gate.retire();
++        let w = futures::task::noop_waker();
++        assert!(Pin::new(&mut wait).poll(&mut Context::from_waker(&w)).is_ready());
++        assert!(matches!(gate.enter(), Err(EnterError::Retired)));
++    }
++}

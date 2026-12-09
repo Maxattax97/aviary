@@ -1,0 +1,49 @@
+--- a/src/fair_queue.rs
++++ b/src/fair_queue.rs
+@@ -98,8 +98,10 @@
+             arc_self.event.key.clone(),
+             arc_self.event.generation.clone(),
+         );
+-        if let Some(waker) = inner.waker.take() {
+-            waker.wake_by_ref();
++        let waker = inner.waker.take();
++        drop(inner);
++        if let Some(waker) = waker {
++            waker.wake();
+         }
+     }
+ }
+@@ -746,3 +748,33 @@
+         );
+     }
+ }
++
++#[cfg(test)]
++mod reentrant_waker_probe_20261209 {
++    use super::*;
++    use futures::{stream, task::{waker, ArcWake}};
++    use std::sync::atomic::{AtomicBool, Ordering};
++
++    struct Probe {
++        inner: Arc<Mutex<QueueInner<stream::Pending<()>, u8>>>,
++        acquired: AtomicBool,
++    }
++    impl ArcWake for Probe {
++        fn wake_by_ref(arc_self: &Arc<Self>) {
++            arc_self.acquired.store(arc_self.inner.try_lock().is_some(), Ordering::SeqCst);
++        }
++    }
++    #[test]
++    fn stream_waker_notifies_outer_waker_without_queue_lock() {
++        let mut queue: FairQueue<stream::Pending<()>, u8> = FairQueue::new(true);
++        let inner = queue.inner();
++        inner.lock().insert(1, stream::pending());
++        let generation = inner.lock().generations.get(&1).expect("generation").clone();
++        let probe = Arc::new(Probe { inner: inner.clone(), acquired: AtomicBool::new(false) });
++        inner.lock().waker = Some(waker(probe.clone()));
++        let stream_waker = Arc::new(StreamWaker { inner: inner.clone(), event: ReadyEvent { key: 1, generation } });
++        ArcWake::wake_by_ref(&stream_waker);
++        assert!(probe.acquired.load(Ordering::SeqCst), "outer waker invoked under queue lock");
++        let _ = &mut queue;
++    }
++}

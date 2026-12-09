@@ -1,0 +1,125 @@
+--- a/src/backend.rs
++++ b/src/backend.rs
+@@ -224,8 +224,9 @@
+                 Arc::ptr_eq(&current, generation)
+             })
+             .unwrap_or(false);
+-        let retired = if is_current { self.disconnect_peer_unlocked(peer_id) } else { None };
++        let (retired, abort) = if is_current { self.disconnect_peer_unlocked(peer_id) } else { (None, None) };
+         drop(lifecycle);
++        if let Some(abort) = abort { abort.abort(); }
+         drop(retired);
+     }
+ 
+@@ -235,14 +236,15 @@
+             .peers
+             .read_sync(peer_id, |_, peer| Arc::ptr_eq(&peer.send_queue, session))
+             .unwrap_or(false);
+-        let retired = if is_current { self.disconnect_peer_unlocked(peer_id) } else { None };
++        let (retired, abort) = if is_current { self.disconnect_peer_unlocked(peer_id) } else { (None, None) };
+         drop(lifecycle);
++        if let Some(abort) = abort { abort.abort(); }
+         drop(retired);
+         is_current
+     }
+ 
+-    fn disconnect_peer_unlocked(&self, peer_id: &PeerIdentity) -> Option<std::pin::Pin<Box<ZmqFramedRead>>> {
+-        if let Some(handle) = self.writer_aborts.lock().remove(peer_id) { handle.abort(); }
++    fn disconnect_peer_unlocked(&self, peer_id: &PeerIdentity) -> (Option<std::pin::Pin<Box<ZmqFramedRead>>>, Option<futures::future::AbortHandle>) {
++        let abort = self.writer_aborts.lock().remove(peer_id);
+         let peer_removed = self.peers.remove_sync(peer_id).is_some();
+         self.round_robin.remove(peer_id);
+         self.refresh_single_peer_cache();
+@@ -260,7 +262,7 @@
+             // will eventually notice the peer is gone
+             let _ = notifier.try_send(peer_id.clone());
+         }
+-        retired
++        (retired, abort)
+     }
+ 
+     pub(crate) fn schedule_peer(&self, identity: PeerIdentity) {
+@@ -470,7 +472,7 @@
+     fn shutdown(&self) {
+         let mut lifecycle = self.lifecycle.lock();
+         *lifecycle = true;
+-        for (_, handle) in self.writer_aborts.lock().drain() { handle.abort(); }
++        let aborts: Vec<_> = self.writer_aborts.lock().drain().map(|(_, handle)| handle).collect();
+         self.peers.clear_sync();
+         self.round_robin.clear();
+         self.single_peer.lock().take();
+@@ -479,6 +481,7 @@
+         // even when reconnect tasks still hold Arc references to the backend
+         let (waker, retired) = self.fair_queue_inner.as_ref().map(|inner| inner.lock().clear()).unwrap_or_default();
+         drop(lifecycle);
++        for abort in aborts { abort.abort(); }
+         drop(retired);
+         if let Some(waker) = waker { waker.wake(); }
+     }
+@@ -497,7 +500,7 @@
+         if *lifecycle { return; }
+         let session = Arc::new(futures::lock::Mutex::new(queue_sender));
+         let (abort_handle, abort_registration) = futures::future::AbortHandle::new_pair();
+-        if let Some(old) = self.writer_aborts.lock().insert(peer_id.clone(), abort_handle) { old.abort(); }
++        let old_abort = self.writer_aborts.lock().insert(peer_id.clone(), abort_handle);
+         self.peers.upsert_sync(
+             peer_id.clone(),
+             Peer {
+@@ -537,14 +540,16 @@
+             inner.lock().insert_with_generation(peer_id.clone(), recv_queue, recv_session)
+         }).unwrap_or_default();
+         drop(lifecycle);
++        if let Some(abort) = old_abort { abort.abort(); }
+         drop(retired);
+         if let Some(waker) = waker { waker.wake(); }
+     }
+ 
+     fn peer_disconnected(&self, peer_id: &PeerIdentity) {
+         let lifecycle = self.lifecycle.lock();
+-        let retired = self.disconnect_peer_unlocked(peer_id);
++        let (retired, abort) = self.disconnect_peer_unlocked(peer_id);
+         drop(lifecycle);
++        if let Some(abort) = abort { abort.abort(); }
+         drop(retired);
+     }
+ }
+@@ -1281,3 +1286,39 @@
+         assert_eq!(observed, vec![true, true, true], "reader destructor must run after both locks");
+     }
+ }
++
++#[cfg(all(test, feature = "tokio-runtime"))]
++mod abort_wakeup_probe_20261209 {
++    use super::*;
++    use futures::{future::{pending, AbortHandle, Abortable}, io::Cursor, task::{waker, ArcWake}, Future};
++    use std::{pin::Pin, sync::atomic::{AtomicBool, Ordering}, task::{Context, Poll}};
++    struct Probe { backend: Arc<GenericSocketBackend>, unlocked: AtomicBool, called: AtomicBool }
++    impl ArcWake for Probe {
++        fn wake_by_ref(probe: &Arc<Self>) {
++            let lifecycle = probe.backend.lifecycle.try_lock();
++            let aborts = probe.backend.writer_aborts.try_lock();
++            probe.unlocked.store(lifecycle.is_some() && aborts.is_some(), Ordering::SeqCst);
++            probe.called.store(true, Ordering::SeqCst);
++        }
++    }
++    #[tokio::test]
++    async fn abort_wakes_after_locks_on_replacement_disconnect_and_shutdown() {
++        let mut observations = Vec::new();
++        for action in 0..3 {
++            let backend = Arc::new(GenericSocketBackend::with_options(None, SocketType::ROUTER, SocketOptions::default()));
++            let id: PeerIdentity = "abort-probe".parse().expect("identity");
++            let io = || FramedIo::new(Box::new(Cursor::new(Vec::<u8>::new())), Box::new(Cursor::new(Vec::<u8>::new())), Arc::new(SocketOptions::default()));
++            backend.clone().peer_connected(&id, io()).await;
++            let (handle, registration) = AbortHandle::new_pair();
++            backend.writer_aborts.lock().insert(id.clone(), handle);
++            let probe = Arc::new(Probe { backend: backend.clone(), unlocked: AtomicBool::new(false), called: AtomicBool::new(false) });
++            let outer = waker(probe.clone());
++            let mut cx = Context::from_waker(&outer);
++            let mut future = Box::pin(Abortable::new(pending::<()>(), registration));
++            assert!(matches!(Pin::new(&mut future).poll(&mut cx), Poll::Pending));
++            match action { 0 => backend.clone().peer_connected(&id, io()).await, 1 => backend.peer_disconnected(&id), _ => backend.shutdown() }
++            observations.push((probe.called.load(Ordering::SeqCst), probe.unlocked.load(Ordering::SeqCst)));
++        }
++        assert_eq!(observations, vec![(true, true); 3], "abort must wake without backend locks");
++    }
++}

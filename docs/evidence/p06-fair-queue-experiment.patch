@@ -1,0 +1,285 @@
+--- a/vendor/zeromq/src/fair_queue.rs
++++ b/vendor/zeromq/src/fair_queue.rs
+@@ -2,17 +2,15 @@
+ use futures::Stream;
+ use parking_lot::Mutex;
+ 
+-use std::cmp::Ordering;
+-use std::collections::{BinaryHeap, HashMap, HashSet};
++use std::collections::{HashMap, HashSet, VecDeque};
+ use std::hash::Hash;
+ use std::pin::Pin;
+-use std::sync::atomic;
+ use std::sync::Arc;
+ use std::task::{Context, Poll, Waker};
+ 
+ pub(crate) struct QueueInner<S, K: Clone> {
+-    counter: atomic::AtomicUsize,
+-    ready_queue: BinaryHeap<ReadyEvent<K>>,
++    ready_queue: VecDeque<ReadyEvent<K>>,
++    generations: HashMap<K, Arc<()>>,
+     queued: HashSet<K>,
+     streams: HashMap<K, Pin<Box<S>>>,
+     waker: Option<Waker>,
+@@ -23,16 +21,21 @@
+ 
+ impl<S, K: Clone + Eq + Hash> QueueInner<S, K> {
+     pub fn insert(&mut self, k: K, s: S) {
++        self.remove(&k);
++        let generation = Arc::new(());
++        self.generations.insert(k.clone(), generation.clone());
+         self.streams.insert(k.clone(), Box::pin(s));
+-        self.push_ready(k);
++        self.push_ready(k, generation);
+         if let Some(w) = &self.waker {
+             w.wake_by_ref();
+         }
+     }
+ 
+     pub fn remove(&mut self, k: &K) {
++        self.generations.remove(k);
+         self.streams.remove(k);
+         self.queued.remove(k);
++        self.ready_queue.retain(|event| &event.key != k);
+     }
+ 
+     /// Clear all streams and the ready queue.
+@@ -40,6 +43,7 @@
+     /// Used during shutdown to ensure TCP connections are closed even when
+     /// other components (like reconnect tasks) hold Arc references to the inner.
+     pub fn clear(&mut self) {
++        self.generations.clear();
+         self.streams.clear();
+         self.ready_queue.clear();
+         self.queued.clear();
+@@ -49,12 +53,15 @@
+         }
+     }
+ 
+-    fn push_ready(&mut self, k: K) {
+-        if self.queued.insert(k.clone()) {
+-            self.ready_queue.push(ReadyEvent {
+-                priority: self.counter.fetch_add(1, atomic::Ordering::Relaxed),
+-                key: k,
+-            });
++    fn push_ready(&mut self, k: K, generation: Arc<()>) {
++        if self
++            .generations
++            .get(&k)
++            .is_some_and(|current| Arc::ptr_eq(current, &generation))
++            && self.queued.insert(k.clone())
++        {
++            self.ready_queue
++                .push_back(ReadyEvent { key: k, generation });
+         }
+     }
+ }
+@@ -66,26 +73,8 @@
+ 
+ #[derive(Clone)]
+ struct ReadyEvent<K: Clone> {
+-    priority: usize,
+     key: K,
+-}
+-
+-impl<K: Clone> PartialEq for ReadyEvent<K> {
+-    fn eq(&self, other: &Self) -> bool {
+-        self.priority.eq(&other.priority)
+-    }
+-}
+-impl<K: Clone> Eq for ReadyEvent<K> {}
+-
+-impl<K: Clone> PartialOrd for ReadyEvent<K> {
+-    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+-        Some(self.cmp(other))
+-    }
+-}
+-impl<K: Clone> Ord for ReadyEvent<K> {
+-    fn cmp(&self, other: &Self) -> Ordering {
+-        other.priority.cmp(&self.priority)
+-    }
++    generation: Arc<()>,
+ }
+ 
+ struct StreamWaker<S, K: Clone> {
+@@ -100,7 +89,10 @@
+ {
+     fn wake_by_ref(arc_self: &Arc<Self>) {
+         let mut inner = arc_self.inner.lock();
+-        inner.push_ready(arc_self.event.key.clone());
++        inner.push_ready(
++            arc_self.event.key.clone(),
++            arc_self.event.generation.clone(),
++        );
+         if let Some(waker) = inner.waker.take() {
+             waker.wake_by_ref();
+         }
+@@ -129,7 +121,7 @@
+             let (event, mut io_stream) = {
+                 let mut inner = fair_queue.inner.lock();
+                 inner.waker = Some(cx.waker().clone());
+-                let event = match inner.ready_queue.pop() {
++                let event = match inner.ready_queue.pop_front() {
+                     Some(s) => s,
+                     None => {
+                         return if !inner.streams.is_empty() || fair_queue.block_on_no_clients {
+@@ -152,32 +144,32 @@
+             });
+             let waker_ref = waker_ref(&waker);
+             let mut cx = Context::from_waker(&waker_ref);
+-            match io_stream.as_mut().poll_next(&mut cx) {
++            let polled = io_stream.as_mut().poll_next(&mut cx);
++            let mut inner = fair_queue.inner.lock();
++            if !inner
++                .generations
++                .get(&event.key)
++                .is_some_and(|current| Arc::ptr_eq(current, &event.generation))
++            {
++                continue;
++            }
++            match polled {
+                 Poll::Ready(Some(res)) => {
+                     let key = event.key.clone();
+-                    let item = Some((key.clone(), res));
+-                    let mut inner = fair_queue.inner.lock();
+-                    inner.streams.insert(event.key, io_stream);
+-                    inner.push_ready(key);
+-                    return Poll::Ready(item);
++                    inner.streams.insert(key.clone(), io_stream);
++                    inner.push_ready(key.clone(), event.generation);
++                    return Poll::Ready(Some((key, res)));
+                 }
+                 Poll::Ready(None) => {
+-                    // Peer disconnected. Don't put the stream back.
+-                    // Clone the callback Arc so we can call it outside the lock
+-                    // (to avoid deadlock if callback accesses inner)
+-                    let callback = {
+-                        let inner = fair_queue.inner.lock();
+-                        inner.on_disconnect.clone()
+-                    };
+-                    // Call callback outside the lock
++                    inner.remove(&event.key);
++                    let callback = inner.on_disconnect.clone();
++                    drop(inner);
+                     if let Some(callback) = callback {
+                         callback(event.key.clone());
+                     }
+-                    // Continue to poll other streams instead of returning None immediately.
+                     continue;
+                 }
+                 Poll::Pending => {
+-                    let mut inner = fair_queue.inner.lock();
+                     inner.streams.insert(event.key, io_stream);
+                     continue;
+                 }
+@@ -206,8 +198,8 @@
+         Self {
+             block_on_no_clients,
+             inner: Arc::new(Mutex::new(QueueInner {
+-                counter: atomic::AtomicUsize::new(0),
+-                ready_queue: BinaryHeap::new(),
++                ready_queue: VecDeque::new(),
++                generations: HashMap::new(),
+                 queued: HashSet::new(),
+                 streams: HashMap::new(),
+                 waker: None,
+@@ -629,3 +621,99 @@
+         );
+     }
+ }
++
++#[cfg(test)]
++mod replacement_regressions {
++    use super::*;
++    use futures::{task::noop_waker, Stream};
++    use std::task::{Context, Poll, Waker};
++
++    struct ReplaceReady {
++        action: Option<Box<dyn FnOnce() + Send>>,
++        value: u8,
++    }
++    impl Stream for ReplaceReady {
++        type Item = u8;
++        fn poll_next(mut self: Pin<&mut Self>, _cx: &mut Context<'_>) -> Poll<Option<u8>> {
++            if let Some(action) = self.action.take() {
++                action();
++            }
++            Poll::Ready(Some(self.value))
++        }
++    }
++    struct CaptureWaker(Arc<Mutex<Option<Waker>>>);
++    impl Stream for CaptureWaker {
++        type Item = u8;
++        fn poll_next(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<u8>> {
++            *self.0.lock() = Some(cx.waker().clone());
++            Poll::Pending
++        }
++    }
++    #[test]
++    fn ready_item_from_replaced_stream_is_discarded() {
++        let mut queue = FairQueue::<ReplaceReady, u8>::new(true);
++        let inner = queue.inner();
++        let new_inner = inner.clone();
++        inner.lock().insert(
++            1,
++            ReplaceReady {
++                action: Some(Box::new(move || {
++                    new_inner.lock().insert(
++                        1,
++                        ReplaceReady {
++                            action: None,
++                            value: 2,
++                        },
++                    );
++                })),
++                value: 1,
++            },
++        );
++        let waker = noop_waker();
++        let mut cx = Context::from_waker(&waker);
++        assert!(Pin::new(&mut queue).poll_next(&mut cx).is_pending());
++        assert_eq!(
++            Pin::new(&mut queue).poll_next(&mut cx),
++            Poll::Ready(Some((1, 2)))
++        );
++    }
++    #[test]
++    fn removed_streams_waker_cannot_queue_a_replacement() {
++        let captured = Arc::new(Mutex::new(None));
++        let replacement_waker = Arc::new(Mutex::new(None));
++        let mut queue = FairQueue::<CaptureWaker, u8>::new(true);
++        let inner = queue.inner();
++        inner.lock().insert(1, CaptureWaker(captured.clone()));
++        let waker = noop_waker();
++        let mut cx = Context::from_waker(&waker);
++        assert!(Pin::new(&mut queue).poll_next(&mut cx).is_pending());
++        inner.lock().remove(&1);
++        inner.lock().insert(1, CaptureWaker(replacement_waker));
++        assert!(Pin::new(&mut queue).poll_next(&mut cx).is_pending());
++        captured.lock().as_ref().expect("old waker").wake_by_ref();
++        let state = inner.lock();
++        assert!(state.ready_queue.is_empty());
++        assert!(state.queued.is_empty());
++    }
++    #[test]
++    fn removed_entries_are_reclaimed_without_polling() {
++        let queue = FairQueue::<CaptureWaker, u64>::new(true);
++        let inner = queue.inner();
++        for key in 0..10_000 {
++            inner
++                .lock()
++                .insert(key, CaptureWaker(Arc::new(Mutex::new(None))));
++            inner.lock().remove(&key);
++        }
++        let state = inner.lock();
++        assert_eq!(
++            (
++                state.streams.len(),
++                state.generations.len(),
++                state.ready_queue.len(),
++                state.queued.len()
++            ),
++            (0, 0, 0, 0)
++        );
++    }
++}

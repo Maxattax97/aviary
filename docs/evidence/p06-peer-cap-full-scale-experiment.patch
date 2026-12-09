@@ -1,0 +1,49 @@
+--- a/src/network.rs
++++ b/src/network.rs
+@@ -26,11 +26,8 @@
+ const VERSION: u32 = 2;
+ const TIMEOUT_MS: i32 = 10_000;
+ const MAX_SUBSCRIBERS: usize = 256;
+-#[cfg(not(test))]
+ const MAX_TRACKED_PEERS: usize = 1024;
+ #[cfg(test)]
+-const MAX_TRACKED_PEERS: usize = 4;
+-#[cfg(test)]
+ static EXPERIMENT_CAP_REJECTS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+ 
+ #[cfg(test)]
+@@ -479,7 +476,7 @@
+             saturated_subscribers.remove(identity);
+             pending_hints.remove(identity);
+         }
+-        if used_peers.len() >= MAX_TRACKED_PEERS {
++        if used_peers.len() >= MAX_TRACKED_PEERS && !used_peers.contains_key(identity) {
+             used_peers.retain(|peer, session| socket.is_session_current(peer.as_ref(), session));
+         }
+         if used_peers.len() >= MAX_TRACKED_PEERS && !used_peers.contains_key(identity) {
+@@ -1411,11 +1408,13 @@
+         let rejected_output = Arc::new(Mutex::new(Vec::new()));
+         let (rejected, rejected_feed) = control.__experiment_register_feed_peer(b"overflow", rejected_output.clone()).await;
+         let before = EXPERIMENT_CAP_REJECTS.load(Ordering::SeqCst);
+-        rejected_feed.push(request);
++        rejected_feed.push(br#"{"version":2,"correlation":"overflow-mutation","operation":{"op":"create_channel","channel":{"name":"overflow-should-not-exist","members":["agent"]}}}"#);
+         tokio::time::timeout(Duration::from_secs(3), async { while EXPERIMENT_CAP_REJECTS.load(Ordering::SeqCst) == before { tokio::task::yield_now().await; } }).await.expect("overflow rejected");
+         assert!(!control.__experiment_is_current(b"overflow", &rejected));
+         assert!(rejected_output.lock().expect("output").is_empty());
+         assert!(control.__experiment_is_current(&peers[0].0, &peers[0].1));
++        peers[2].2.push(br#"{"version":2,"correlation":"existing-at-capacity","operation":{"op":"service_info"}}"#);
++        wait_output(&peers[2].3, b"existing-at-capacity").await;
+         let replacement_output = Arc::new(Mutex::new(Vec::new()));
+         let (replacement, replacement_feed) = control.__experiment_register_feed_peer(&peers[0].0, replacement_output.clone()).await;
+         replacement_feed.push(request);
+@@ -1431,6 +1430,10 @@
+         assert!(control.__experiment_is_current(b"overflow", &retry));
+         stop_tx.send(()).expect("stop");
+         tokio::time::timeout(Duration::from_secs(3), service).await.expect("service stopped").expect("task").expect("loop");
++        let pool = sqlx::SqlitePool::connect_with(sqlx::sqlite::SqliteConnectOptions::new().filename(&db)).await.expect("reopen");
++        let count: i64 = sqlx::query_scalar("SELECT count(*) FROM channels WHERE name='overflow-should-not-exist'").fetch_one(&pool).await.expect("query");
++        assert_eq!(count, 0, "rejected mutation must not be committed");
++        pool.close().await;
+         std::fs::remove_dir_all(dir).expect("remove isolated directory");
+     }
+ }

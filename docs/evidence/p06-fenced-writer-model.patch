@@ -1,0 +1,145 @@
+--- a/src/retirement_shared_model.rs
++++ b/src/retirement_shared_model.rs
+@@ -11,7 +11,17 @@
+ type Quiescent = Shared<BoxFuture<'static, ()>>;
+ #[derive(Default)]
+ struct Gate { state: AtomicU8, waiter: AtomicWaker, shared: Mutex<Option<Quiescent>>, waiters: AtomicUsize }
+-struct Permit(Arc<Gate>);
++struct Permit { gate: Arc<Gate>, active: bool }
++impl Permit {
++    fn release(&mut self) -> bool {
++        assert!(self.active, "permit released once");
++        self.active = false;
++        let prior = self.gate.state.fetch_and(!ACTIVE, Ordering::AcqRel);
++        let retired = prior & RETIRED != 0;
++        if retired { self.gate.waiter.wake(); }
++        retired
++    }
++}
+ struct RetireWait { gate: Arc<Gate>, future: Quiescent, admitted: bool }
+ #[derive(Debug, PartialEq)]
+ struct AtCapacity;
+@@ -36,7 +46,7 @@
+ impl Gate {
+     fn enter(self: &Arc<Self>) -> Result<Permit, EnterError> {
+         match self.state.compare_exchange(0, ACTIVE, Ordering::AcqRel, Ordering::Acquire) {
+-            Ok(_) => Ok(Permit(self.clone())),
++            Ok(_) => Ok(Permit { gate: self.clone(), active: true }),
+             Err(state) if state & RETIRED != 0 => Err(EnterError::Retired),
+             Err(_) => Err(EnterError::Busy),
+         }
+@@ -60,8 +70,27 @@
+ }
+ impl Drop for Permit {
+     fn drop(&mut self) {
+-        let prior = self.0.state.fetch_and(!ACTIVE, Ordering::AcqRel);
+-        if prior & RETIRED != 0 { self.0.waiter.wake(); }
++        if self.active { self.release(); }
++    }
++}
++
++#[derive(Debug, PartialEq)]
++enum FenceError { RetiredOutcomeUnknown, ConcurrentPoll }
++struct Fenced<F> { gate: Arc<Gate>, inner: Pin<Box<F>> }
++impl<F: Future> Future for Fenced<F> {
++    type Output = Result<F::Output, FenceError>;
++    fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
++        let gate = self.gate.clone();
++        let mut permit = match gate.enter() {
++            Ok(permit) => permit,
++            Err(EnterError::Retired) => return Poll::Ready(Err(FenceError::RetiredOutcomeUnknown)),
++            Err(EnterError::Busy) => return Poll::Ready(Err(FenceError::ConcurrentPoll)),
++        };
++        let result = self.inner.as_mut().poll(cx);
++        let retired = permit.release();
++        drop(permit);
++        if retired { return Poll::Ready(Err(FenceError::RetiredOutcomeUnknown)); }
++        result.map(Ok)
+     }
+ }
+ #[cfg(test)]
+@@ -78,6 +107,84 @@
+         }
+     }
+     #[test]
++    fn active_future_poll_finishes_before_retirement_can_be_published() {
++        use std::time::Duration;
++        struct Paused { started: std::sync::mpsc::Sender<()>, release: std::sync::mpsc::Receiver<()> }
++        impl Future for Paused {
++            type Output = usize;
++            fn poll(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<usize> {
++                self.started.send(()).expect("started");
++                self.release.recv_timeout(Duration::from_secs(2)).expect("release poll");
++                Poll::Ready(42)
++            }
++        }
++        let gate = Arc::new(Gate::default());
++        let (started_tx, started_rx) = std::sync::mpsc::channel();
++        let (release_tx, release_rx) = std::sync::mpsc::channel();
++        let mut writer = Fenced { gate: gate.clone(), inner: Box::pin(Paused { started: started_tx, release: release_rx }) };
++        let child = std::thread::spawn(move || {
++            let w = futures::task::noop_waker();
++            Pin::new(&mut writer).poll(&mut Context::from_waker(&w))
++        });
++        started_rx.recv_timeout(Duration::from_secs(2)).expect("poll started");
++        let mut retire = gate.retire().expect("admitted");
++        let w = futures::task::noop_waker();
++        assert!(Pin::new(&mut retire).poll(&mut Context::from_waker(&w)).is_pending(), "must not publish before active poll ends");
++        release_tx.send(()).expect("release");
++        assert_eq!(child.join().expect("writer"), Poll::Ready(Err(FenceError::RetiredOutcomeUnknown)));
++        assert!(Pin::new(&mut retire).poll(&mut Context::from_waker(&w)).is_ready());
++    }
++    #[test]
++    fn actual_queued_writer_quiesces_only_after_active_write_poll() {
++        use crate::{codec::{Message, ZmqCodec, ZmqFramedWrite}, write_queue::write_message_queue};
++        use futures::{channel::mpsc, io::AsyncWrite};
++        use std::time::Duration;
++        struct Writer { started: std::sync::mpsc::Sender<()>, release: Mutex<std::sync::mpsc::Receiver<()>>, bytes: Arc<AtomicUsize> }
++        impl AsyncWrite for Writer {
++            fn poll_write(self: Pin<&mut Self>, _: &mut Context<'_>, data: &[u8]) -> Poll<std::io::Result<usize>> {
++                self.started.send(()).expect("writer entered");
++                self.release.lock().recv_timeout(Duration::from_secs(2)).expect("release");
++                self.bytes.fetch_add(data.len(), Ordering::SeqCst);
++                Poll::Ready(Ok(data.len()))
++            }
++            fn poll_flush(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<std::io::Result<()>> { Poll::Ready(Ok(())) }
++            fn poll_close(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<std::io::Result<()>> { Poll::Ready(Ok(())) }
++        }
++        let gate = Arc::new(Gate::default());
++        let (started_tx, started_rx) = std::sync::mpsc::channel();
++        let (release_tx, release_rx) = std::sync::mpsc::channel();
++        let bytes = Arc::new(AtomicUsize::new(0));
++        let writer = ZmqFramedWrite::new(Box::new(Writer { started: started_tx, release: Mutex::new(release_rx), bytes: bytes.clone() }), ZmqCodec::new());
++        let (mut sender, receiver) = mpsc::channel(1);
++        sender.try_send(Message::Message("payload".into())).expect("enqueue");
++        drop(sender);
++        let mut fenced = Fenced { gate: gate.clone(), inner: Box::pin(write_message_queue(receiver, writer)) };
++        let child = std::thread::spawn(move || {
++            let w = futures::task::noop_waker();
++            Pin::new(&mut fenced).poll(&mut Context::from_waker(&w))
++        });
++        started_rx.recv_timeout(Duration::from_secs(2)).expect("writer poll started");
++        let mut retire = gate.retire().expect("admitted");
++        let w = futures::task::noop_waker();
++        assert!(Pin::new(&mut retire).poll(&mut Context::from_waker(&w)).is_pending());
++        release_tx.send(()).expect("release poll");
++        assert!(matches!(child.join().expect("writer"), Poll::Ready(Err(FenceError::RetiredOutcomeUnknown))));
++        assert!(bytes.load(Ordering::SeqCst) > 0, "in-flight bytes are not undone");
++        assert!(Pin::new(&mut retire).poll(&mut Context::from_waker(&w)).is_ready());
++    }
++    #[test]
++    fn retired_gate_prevents_polling_inner_future() {
++        let gate = Arc::new(Gate::default());
++        let calls = Arc::new(AtomicUsize::new(0));
++        let count = calls.clone();
++        let inner = futures::future::poll_fn(move |_| { count.fetch_add(1, Ordering::SeqCst); Poll::Ready(()) });
++        let mut writer = Fenced { gate: gate.clone(), inner: Box::pin(inner) };
++        let _retire = gate.retire().expect("admitted");
++        let w = futures::task::noop_waker();
++        assert_eq!(Pin::new(&mut writer).poll(&mut Context::from_waker(&w)), Poll::Ready(Err(FenceError::RetiredOutcomeUnknown)));
++        assert_eq!(calls.load(Ordering::SeqCst), 0);
++    }
++    #[test]
+     fn concurrent_waiters_receive_wakeup_and_cancelled_waiter_is_reclaimed() {
+         let gate = Arc::new(Gate::default());
+         let permit = gate.enter().expect("active");

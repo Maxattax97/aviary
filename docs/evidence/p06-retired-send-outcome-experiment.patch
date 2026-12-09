@@ -1,0 +1,80 @@
+--- a/vendor/zeromq/src/backend.rs
++++ b/vendor/zeromq/src/backend.rs
+@@ -217,7 +217,7 @@
+         }
+     }
+ 
+-    fn disconnect_if_current(&self, peer_id: &PeerIdentity, session: &SharedSender) {
++    fn disconnect_if_current(&self, peer_id: &PeerIdentity, session: &SharedSender) -> bool {
+         let _lifecycle = self.lifecycle.lock();
+         let is_current = self
+             .peers
+@@ -226,6 +226,7 @@
+         if is_current {
+             self.disconnect_peer_unlocked(peer_id);
+         }
++        is_current
+     }
+ 
+     fn disconnect_peer_unlocked(&self, peer_id: &PeerIdentity) {
+@@ -316,8 +317,8 @@
+                 }
+             }
+             Err(error) => {
+-                self.disconnect_if_current(&lease.identity, &lease.session);
+-                Err(error.into())
++                if self.disconnect_if_current(&lease.identity, &lease.session) { Err(error.into()) }
++                else { Err(ZmqError::Other("peer session changed; send outcome unknown")) }
+             }
+         }
+     }
+@@ -347,8 +348,8 @@
+                 else { Err(ZmqError::Other("peer session changed; send outcome unknown")) }
+             },
+             Err(e) => {
+-                self.disconnect_if_current(peer_id, &send_queue);
+-                Err(e.into())
++                if self.disconnect_if_current(peer_id, &send_queue) { Err(e.into()) }
++                else { Err(ZmqError::Other("peer session changed; send outcome unknown")) }
+             }
+         }
+     }
+@@ -405,8 +406,8 @@
+                     else { Err(ZmqError::Other("peer session changed; send outcome unknown")) }
+                 },
+                 Err(e) => {
+-                    self.disconnect_if_current(&peer_id, &send_queue);
+-                    Err(e.into())
++                    if self.disconnect_if_current(&peer_id, &send_queue) { Err(e.into()) }
++                    else { Err(ZmqError::Other("peer session changed; send outcome unknown")) }
+                 }
+             },
+             CachedSend::Disconnected {
+@@ -414,8 +415,8 @@
+                 send_queue,
+                 error,
+             } => {
+-                self.disconnect_if_current(&peer_id, &send_queue);
+-                Err(error.into())
++                if self.disconnect_if_current(&peer_id, &send_queue) { Err(error.into()) }
++                else { Err(ZmqError::Other("peer session changed; send outcome unknown")) }
+             }
+             CachedSend::Miss(message) => Ok(SendResolution::Miss(message)),
+         }
+@@ -1067,12 +1068,15 @@
+         let queue = backend.peers.get_async(&id).await.expect("old peer").send_queue.clone();
+         { let mut sender = queue.lock().await; while sender.try_send(Message::Message("fill".into())).is_ok() {} }
+         let mut send = Box::pin(backend.send_to_peer(&id, Message::Message("pending".into())));
++        let mut second = Box::pin(backend.send_to_peer(&id, Message::Message("second".into())));
+         let waker = futures::task::noop_waker();
+         let mut cx = Context::from_waker(&waker);
+         assert!(matches!(send.as_mut().poll(&mut cx), Poll::Pending));
++        assert!(matches!(second.as_mut().poll(&mut cx), Poll::Pending));
+         let new = FramedIo::new(Box::new(Cursor::new(Vec::<u8>::new())), Box::new(Cursor::new(Vec::<u8>::new())), Arc::new(SocketOptions::default()));
+         backend.clone().peer_connected(&id, new).await;
+-        assert!(tokio::time::timeout(Duration::from_secs(2), send).await.expect("old send must wake").is_err());
++        assert!(matches!(tokio::time::timeout(Duration::from_secs(2), send).await.expect("old send must wake"), Err(ZmqError::Other("peer session changed; send outcome unknown"))));
++        assert!(matches!(tokio::time::timeout(Duration::from_secs(2), second).await.expect("second old send must wake"), Err(ZmqError::Other("peer session changed; send outcome unknown"))));
+         assert!(backend.peers.contains_sync(&id), "old failure must not remove replacement");
+     }
+ }

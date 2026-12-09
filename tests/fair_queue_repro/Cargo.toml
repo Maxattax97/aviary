@@ -1,0 +1,11 @@
+[package]
+name = "aviary-fair-queue-repro"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[workspace]
+
+[dependencies]
+futures = "=0.3.34"
+parking_lot = "=0.12.5"

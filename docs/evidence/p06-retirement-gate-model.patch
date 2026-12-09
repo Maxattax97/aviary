@@ -1,0 +1,115 @@
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -720,3 +720,6 @@
+ 
+     pub use crate::{Socket, SocketRecv, SocketSend, TryIntoEndpoint};
+ }
++
++#[cfg(test)]
++mod retirement_gate_model;
+--- a/src/retirement_gate_model.rs
++++ b/src/retirement_gate_model.rs
+@@ -0,0 +1,103 @@
++//! Single-writer, single-retirement-waiter experiment; not a transport fix.
++use futures::task::AtomicWaker;
++use std::sync::atomic::{AtomicU8, Ordering};
++use std::sync::Arc;
++use std::task::{Context, Poll};
++
++const ACTIVE: u8 = 1;
++const RETIRED: u8 = 2;
++
++#[derive(Default)]
++struct Gate { state: AtomicU8, waiter: AtomicWaker }
++struct PollPermit(Arc<Gate>);
++
++impl Gate {
++    fn enter(self: &Arc<Self>) -> Option<PollPermit> {
++        self.state.compare_exchange(0, ACTIVE, Ordering::AcqRel, Ordering::Acquire).ok()?;
++        Some(PollPermit(self.clone()))
++    }
++    fn begin_retire(&self) { self.state.fetch_or(RETIRED, Ordering::AcqRel); }
++    fn poll_quiescent(&self, cx: &mut Context<'_>) -> Poll<()> {
++        self.waiter.register(cx.waker());
++        if self.state.load(Ordering::Acquire) & ACTIVE == 0 { Poll::Ready(()) } else { Poll::Pending }
++    }
++}
++impl Drop for PollPermit {
++    fn drop(&mut self) {
++        let prior = self.0.state.fetch_and(!ACTIVE, Ordering::AcqRel);
++        if prior & RETIRED != 0 { self.0.waiter.wake(); }
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    use futures::task::{noop_waker, waker, ArcWake};
++    use std::sync::atomic::{AtomicUsize, Ordering};
++    struct WakeCount { gate: Arc<Gate>, count: AtomicUsize }
++    impl ArcWake for WakeCount {
++        fn wake_by_ref(this: &Arc<Self>) {
++            assert!(this.gate.enter().is_none(), "retirement must reject new poll");
++            this.count.fetch_add(1, Ordering::SeqCst);
++        }
++    }
++    #[test]
++    fn retirement_waits_for_active_poll_and_denies_later_polls() {
++        let gate = Arc::new(Gate::default());
++        let permit = gate.enter().expect("first poll");
++        assert!(gate.enter().is_none(), "single writer cannot poll twice");
++        gate.begin_retire();
++        assert!(gate.enter().is_none());
++        let wake = Arc::new(WakeCount { gate: gate.clone(), count: AtomicUsize::new(0) });
++        let task_waker = waker(wake.clone());
++        let mut cx = Context::from_waker(&task_waker);
++        assert!(gate.poll_quiescent(&mut cx).is_pending());
++        drop(permit);
++        assert_eq!(wake.count.load(Ordering::SeqCst), 1);
++        assert!(gate.poll_quiescent(&mut cx).is_ready());
++        assert!(gate.enter().is_none());
++    }
++    #[test]
++    fn retirement_without_active_poll_is_immediately_quiescent() {
++        let gate = Arc::new(Gate::default());
++        gate.begin_retire();
++        let task_waker = noop_waker();
++        assert!(gate.poll_quiescent(&mut Context::from_waker(&task_waker)).is_ready());
++        assert!(gate.enter().is_none());
++    }
++    #[test]
++    fn diagnostic_two_waiters_only_last_is_notified() {
++        let gate = Arc::new(Gate::default());
++        let permit = gate.enter().expect("active poll");
++        gate.begin_retire();
++        let first = Arc::new(WakeCount { gate: gate.clone(), count: AtomicUsize::new(0) });
++        let second = Arc::new(WakeCount { gate: gate.clone(), count: AtomicUsize::new(0) });
++        let w1 = waker(first.clone());
++        let w2 = waker(second.clone());
++        assert!(gate.poll_quiescent(&mut Context::from_waker(&w1)).is_pending());
++        assert!(gate.poll_quiescent(&mut Context::from_waker(&w2)).is_pending());
++        drop(permit);
++        assert_eq!(first.count.load(Ordering::SeqCst), 0);
++        assert_eq!(second.count.load(Ordering::SeqCst), 1);
++    }
++    #[test]
++    fn enter_and_retire_race_never_permits_after_retire_returns_quiescent() {
++        for _ in 0..300 {
++            let gate = Arc::new(Gate::default());
++            let barrier = Arc::new(std::sync::Barrier::new(2));
++            let child_gate = gate.clone();
++            let child_barrier = barrier.clone();
++            let child = std::thread::spawn(move || {
++                child_barrier.wait();
++                let permit = child_gate.enter();
++                drop(permit);
++            });
++            barrier.wait();
++            gate.begin_retire();
++            child.join().expect("writer thread");
++            let task_waker = noop_waker();
++            assert!(gate.poll_quiescent(&mut Context::from_waker(&task_waker)).is_ready());
++            assert!(gate.enter().is_none());
++        }
++    }
++}

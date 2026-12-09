@@ -1,0 +1,146 @@
+--- a/experimental-backend-before.rs
++++ b/experimental-backend-after.rs
+@@ -162,10 +162,11 @@
+                     }
+                 },
+             };
+-            let send_result = match self.peers.get_async(&next_peer_id).await {
+-                Some(mut peer) => send_to_peer_queue(&mut peer.send_queue, message).await,
++            let mut send_queue = match self.peers.get_async(&next_peer_id).await {
++                Some(peer) => peer.send_queue.clone(),
+                 None => continue,
+             };
++            let send_result = send_to_peer_queue(&mut send_queue, message).await;
+             return match send_result {
+                 Ok(()) => {
+                     self.round_robin.push(next_peer_id);
+@@ -192,10 +193,11 @@
+             SendResolution::Miss(message) => message,
+         };
+ 
+-        let send_result = match self.peers.get_async(peer_id).await {
+-            Some(mut peer) => send_to_peer_queue(&mut peer.send_queue, message).await,
++        let mut send_queue = match self.peers.get_async(peer_id).await {
++            Some(peer) => peer.send_queue.clone(),
+             None => return Err(ZmqError::Other("Destination client not found by identity")),
+         };
++        let send_result = send_to_peer_queue(&mut send_queue, message).await;
+         match send_result {
+             Ok(()) => Ok(()),
+             Err(e) => {
+@@ -739,4 +741,115 @@
+             "normal disconnect reclaims session state"
+         );
+     }
++    async fn full_send_then_replace(round_robin: bool) {
++        use std::future::Future;
++        let backend = Arc::new(GenericSocketBackend::with_options(
++            None,
++            SocketType::PUSH,
++            SocketOptions::default(),
++        ));
++        let first: PeerIdentity = "first".parse().expect("identity");
++        let second: PeerIdentity = "second".parse().expect("identity");
++        let (mut first_tx, first_rx) = mpsc::channel(1);
++        while first_tx.try_send(Message::Message("fill".into())).is_ok() {}
++        let (second_tx, _second_rx) = mpsc::channel(1);
++        backend
++            .peers
++            .upsert_async(
++                first.clone(),
++                Peer {
++                    send_queue: first_tx,
++                },
++            )
++            .await;
++        backend
++            .peers
++            .upsert_async(
++                second.clone(),
++                Peer {
++                    send_queue: second_tx,
++                },
++            )
++            .await;
++        backend.refresh_single_peer_cache();
++        backend.round_robin.push(first.clone());
++        backend.round_robin.push(second);
++        let message = Message::Message("pending".into());
++        let mut send = Box::pin(async {
++            if round_robin {
++                backend.send_round_robin(message).await
++            } else {
++                backend.send_to_peer(&first, message).await
++            }
++        });
++        let waker = futures::task::noop_waker();
++        let mut cx = Context::from_waker(&waker);
++        assert!(matches!(send.as_mut().poll(&mut cx), Poll::Pending));
++        let io = FramedIo::new(
++            Box::new(Cursor::new(Vec::<u8>::new())),
++            Box::new(Cursor::new(Vec::<u8>::new())),
++            Arc::new(SocketOptions::default()),
++        );
++        backend.clone().peer_connected(&first, io).await;
++        assert!(
++            backend.peers.contains_sync(&first),
++            "replacement registered while send pending"
++        );
++        drop(first_rx);
++        send.await.expect_err("old queue closed");
++        assert!(
++            !backend.peers.contains_sync(&first),
++            "diagnostic: old send error removed replacement"
++        );
++    }
++    #[crate::async_rt::test]
++    async fn pending_targeted_send_allows_registration_but_old_error_removes_replacement() {
++        full_send_then_replace(false).await;
++    }
++    #[crate::async_rt::test]
++    async fn pending_round_robin_send_allows_registration_but_old_error_removes_replacement() {
++        full_send_then_replace(true).await;
++    }
++    #[crate::async_rt::test]
++    async fn cloned_sender_can_bypass_original_capacity() {
++        let backend =
++            GenericSocketBackend::with_options(None, SocketType::ROUTER, SocketOptions::default());
++        let first: PeerIdentity = "first".parse().expect("identity");
++        let second: PeerIdentity = "second".parse().expect("identity");
++        let (first_tx, mut first_rx) = mpsc::channel(1);
++        let (second_tx, _second_rx) = mpsc::channel(1);
++        backend
++            .peers
++            .upsert_async(
++                first.clone(),
++                Peer {
++                    send_queue: first_tx,
++                },
++            )
++            .await;
++        backend
++            .peers
++            .upsert_async(
++                second,
++                Peer {
++                    send_queue: second_tx,
++                },
++            )
++            .await;
++        backend.refresh_single_peer_cache();
++        for _ in 0..100 {
++            tokio::time::timeout(
++                Duration::from_secs(1),
++                backend.send_to_peer(&first, Message::Message("data".into())),
++            )
++            .await
++            .expect("send completed")
++            .expect("send succeeded");
++        }
++        let mut received = 0;
++        while first_rx.try_recv().is_ok() {
++            received += 1;
++        }
++        assert_eq!(received, 100, "diagnostic reproduces capacity bypass");
++    }
+ }

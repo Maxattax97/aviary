@@ -1,0 +1,72 @@
+--- a/vendor/zeromq/src/backend.rs
++++ b/vendor/zeromq/src/backend.rs
+@@ -105,7 +105,7 @@
+         !self.state.lock().sessions.is_empty()
+     }
+     #[cfg(test)]
+-    fn len(&self) -> usize {
++    pub(crate) fn len(&self) -> usize {
+         self.state.lock().ready.len()
+     }
+ }
+@@ -338,7 +338,11 @@
+         };
+         let send_result = send_to_peer_queue(&mut *send_queue.lock().await, message).await;
+         match send_result {
+-            Ok(()) => Ok(()),
++            Ok(()) => {
++                let generation: SessionTag = send_queue.clone();
++                if self.is_generation_current(peer_id, &generation) { Ok(()) }
++                else { Err(ZmqError::Other("peer session changed; send outcome unknown")) }
++            },
+             Err(e) => {
+                 self.disconnect_if_current(peer_id, &send_queue);
+                 Err(e.into())
+@@ -392,7 +396,11 @@
+                 send_queue,
+                 message,
+             } => match send_queue.lock().await.send(message).await {
+-                Ok(()) => Ok(SendResolution::Sent),
++                Ok(()) => {
++                    let generation: SessionTag = send_queue.clone();
++                    if self.is_generation_current(&peer_id, &generation) { Ok(SendResolution::Sent) }
++                    else { Err(ZmqError::Other("peer session changed; send outcome unknown")) }
++                },
+                 Err(e) => {
+                     self.disconnect_if_current(&peer_id, &send_queue);
+                     Err(e.into())
+@@ -966,3 +974,34 @@
+         assert_eq!(received, accepted);
+     }
+ }
++
++#[cfg(all(test, feature = "tokio-runtime"))]
++mod success_after_replacement_probe {
++    use super::*;
++    use futures::io::Cursor;
++    use std::{future::Future, task::{Context, Poll}};
++
++    #[crate::async_rt::test]
++    async fn cached_send_reports_success_after_replacement() {
++        let backend = Arc::new(GenericSocketBackend::with_options(None, SocketType::ROUTER, SocketOptions::default()));
++        let id: PeerIdentity = "same".parse().expect("identity");
++        let (mut tx, mut rx) = mpsc::channel(1);
++        while tx.try_send(Message::Message("fill".into())).is_ok() {}
++        backend.peers.upsert_async(id.clone(), Peer { send_queue: Arc::new(futures::lock::Mutex::new(tx)) }).await;
++        backend.refresh_single_peer_cache();
++        let mut send = Box::pin(backend.send_to_peer(&id, Message::Message("old payload".into())));
++        let waker = futures::task::noop_waker();
++        let mut cx = Context::from_waker(&waker);
++        assert!(matches!(send.as_mut().poll(&mut cx), Poll::Pending));
++        let io = FramedIo::new(Box::new(Cursor::new(Vec::<u8>::new())), Box::new(Cursor::new(Vec::<u8>::new())), Arc::new(SocketOptions::default()));
++        backend.clone().peer_connected(&id, io).await;
++        while rx.try_recv().is_ok() {}
++        let outcome = tokio::time::timeout(std::time::Duration::from_secs(2), send).await.expect("send unblocked");
++        assert!(matches!(outcome, Err(ZmqError::Other("peer session changed; send outcome unknown"))), "expected unknown outcome: {outcome:?}");
++        let mut found = false;
++        while let Ok(message) = rx.try_recv() {
++            if let Message::Message(m) = message { if m.get(0).is_some_and(|frame| frame.as_ref() == b"old payload") { found = true; } }
++        }
++        assert!(found, "payload entered old queue after replacement");
++    }
++}

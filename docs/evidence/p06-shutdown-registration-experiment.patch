@@ -1,0 +1,72 @@
+--- a/vendor/zeromq/src/backend.rs
++++ b/vendor/zeromq/src/backend.rs
+@@ -123,7 +123,7 @@
+ 
+ pub(crate) struct GenericSocketBackend {
+     pub(crate) peers: scc::HashMap<PeerIdentity, Peer>,
+-    lifecycle: Mutex<()>,
++    lifecycle: Mutex<bool>,
+     writer_aborts: Mutex<HashMap<PeerIdentity, futures::future::AbortHandle>>,
+     #[cfg(all(test, feature = "tokio-runtime"))]
+     writer_failure_done: tokio::sync::Notify,
+@@ -146,7 +146,7 @@
+     ) -> Self {
+         Self {
+             peers: scc::HashMap::new(),
+-            lifecycle: Mutex::new(()),
++            lifecycle: Mutex::new(false),
+             writer_aborts: Mutex::new(HashMap::new()),
+             #[cfg(all(test, feature = "tokio-runtime"))]
+             writer_failure_done: tokio::sync::Notify::new(),
+@@ -459,6 +459,8 @@
+     }
+ 
+     fn shutdown(&self) {
++        let mut lifecycle = self.lifecycle.lock();
++        *lifecycle = true;
+         for (_, handle) in self.writer_aborts.lock().drain() { handle.abort(); }
+         self.peers.clear_sync();
+         self.round_robin.clear();
+@@ -482,6 +484,7 @@
+         let (recv_queue, send_queue) = io.into_parts();
+         let (queue_sender, queue_receiver) = mpsc::channel(PEER_SEND_QUEUE_CAPACITY);
+         let lifecycle = self.lifecycle.lock();
++        if *lifecycle { return; }
+         let session = Arc::new(futures::lock::Mutex::new(queue_sender));
+         let (abort_handle, abort_registration) = futures::future::AbortHandle::new_pair();
+         if let Some(old) = self.writer_aborts.lock().insert(peer_id.clone(), abort_handle) { old.abort(); }
+@@ -1080,3 +1083,34 @@
+         assert!(backend.peers.contains_sync(&id), "old failure must not remove replacement");
+     }
+ }
++
++#[cfg(all(test, feature = "tokio-runtime"))]
++mod shutdown_registration_probe {
++    use super::*;
++    use futures::io::Cursor;
++    #[crate::async_rt::test]
++    async fn shutdown_rejects_late_connection_registration() {
++        let backend = Arc::new(GenericSocketBackend::with_options(None, SocketType::PUSH, SocketOptions::default()));
++        backend.shutdown();
++        let id: PeerIdentity = "late".parse().expect("identity");
++        let io = FramedIo::new(Box::new(Cursor::new(Vec::<u8>::new())), Box::new(Cursor::new(Vec::<u8>::new())), Arc::new(SocketOptions::default()));
++        backend.clone().peer_connected(&id, io).await;
++        assert!(!backend.peers.contains_sync(&id), "late peer registered after shutdown");
++        assert!(backend.writer_aborts.lock().is_empty());
++        assert!(!backend.round_robin.has_sessions());
++    }
++    #[crate::async_rt::test]
++    async fn shutdown_retires_already_registered_connection() {
++        let backend = Arc::new(GenericSocketBackend::with_options(None, SocketType::PUSH, SocketOptions::default()));
++        let id: PeerIdentity = "early".parse().expect("identity");
++        let io = FramedIo::new(Box::new(Cursor::new(Vec::<u8>::new())), Box::new(Cursor::new(Vec::<u8>::new())), Arc::new(SocketOptions::default()));
++        backend.clone().peer_connected(&id, io).await;
++        assert!(backend.peers.contains_sync(&id));
++        backend.shutdown();
++        assert!(!backend.peers.contains_sync(&id));
++        assert!(backend.writer_aborts.lock().is_empty());
++        assert!(!backend.round_robin.has_sessions());
++        backend.shutdown();
++    }
++
++}

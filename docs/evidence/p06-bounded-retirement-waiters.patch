@@ -1,0 +1,155 @@
+--- a/src/retirement_shared_model.rs
++++ b/src/retirement_shared_model.rs
+@@ -2,15 +2,35 @@
+ use futures::future::{poll_fn, BoxFuture, FutureExt, Shared};
+ use futures::task::AtomicWaker;
+ use parking_lot::Mutex;
+-use std::sync::{Arc, Weak, atomic::{AtomicU8, Ordering}};
+-use std::task::Poll;
++use std::sync::{Arc, Weak, atomic::{AtomicU8, AtomicUsize, Ordering}};
++use std::{future::Future, pin::Pin, task::{Context, Poll}};
+ 
+ const ACTIVE: u8 = 1;
+ const RETIRED: u8 = 2;
++const MAX_WAITERS: usize = 8;
+ type Quiescent = Shared<BoxFuture<'static, ()>>;
+ #[derive(Default)]
+-struct Gate { state: AtomicU8, waiter: AtomicWaker, shared: Mutex<Option<Quiescent>> }
++struct Gate { state: AtomicU8, waiter: AtomicWaker, shared: Mutex<Option<Quiescent>>, waiters: AtomicUsize }
+ struct Permit(Arc<Gate>);
++struct RetireWait { gate: Arc<Gate>, future: Quiescent, admitted: bool }
++#[derive(Debug, PartialEq)]
++struct AtCapacity;
++impl RetireWait {
++    fn release(&mut self) {
++        if self.admitted { self.admitted = false; self.gate.waiters.fetch_sub(1, Ordering::AcqRel); }
++    }
++}
++impl Future for RetireWait {
++    type Output = ();
++    fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<()> {
++        if !self.admitted { return Poll::Ready(()); }
++        match Pin::new(&mut self.future).poll(cx) {
++            Poll::Ready(()) => { self.release(); Poll::Ready(()) },
++            Poll::Pending => Poll::Pending,
++        }
++    }
++}
++impl Drop for RetireWait { fn drop(&mut self) { self.release(); } }
+ #[derive(Debug, PartialEq)]
+ enum EnterError { Busy, Retired }
+ impl Gate {
+@@ -21,10 +41,11 @@
+             Err(_) => Err(EnterError::Busy),
+         }
+     }
+-    fn retire(self: &Arc<Self>) -> Quiescent {
++    fn retire(self: &Arc<Self>) -> Result<RetireWait, AtCapacity> {
+         self.state.fetch_or(RETIRED, Ordering::AcqRel);
++        self.waiters.fetch_update(Ordering::AcqRel, Ordering::Acquire, |n| (n < MAX_WAITERS).then_some(n + 1)).map_err(|_| AtCapacity)?;
+         let mut shared = self.shared.lock();
+-        shared.get_or_insert_with(|| {
++        let future = shared.get_or_insert_with(|| {
+             let weak: Weak<Gate> = Arc::downgrade(self);
+             async move {
+                 poll_fn(move |cx| {
+@@ -33,7 +54,8 @@
+                     if gate.state.load(Ordering::Acquire) & ACTIVE == 0 { Poll::Ready(()) } else { Poll::Pending }
+                 }).await
+             }.boxed().shared()
+-        }).clone()
++        }).clone();
++        Ok(RetireWait { gate: self.clone(), future, admitted: true })
+     }
+ }
+ impl Drop for Permit {
+@@ -60,7 +82,7 @@
+         let gate = Arc::new(Gate::default());
+         let permit = gate.enter().expect("active");
+         assert!(matches!(gate.enter(), Err(EnterError::Busy)));
+-        let mut a = gate.retire(); let mut b = gate.retire(); let mut cancelled = gate.retire();
++        let mut a = gate.retire().expect("admitted"); let mut b = gate.retire().expect("admitted"); let mut cancelled = gate.retire().expect("admitted");
+         assert!(matches!(gate.enter(), Err(EnterError::Retired)));
+         let pa = Arc::new(Probe { gate: Arc::downgrade(&gate), wakes: AtomicUsize::new(0) });
+         let pb = Arc::new(Probe { gate: Arc::downgrade(&gate), wakes: AtomicUsize::new(0) });
+@@ -78,15 +100,52 @@
+         assert!(Pin::new(&mut b).poll(&mut Context::from_waker(&wb)).is_ready());
+     }
+     #[test]
++    fn capacity_reclaimed_on_cancel_and_completion() {
++        let gate = Arc::new(Gate::default());
++        let permit = gate.enter().expect("active");
++        let mut waiters: Vec<_> = (0..MAX_WAITERS).map(|_| gate.retire().expect("admitted")).collect();
++        assert!(matches!(gate.retire(), Err(AtCapacity)));
++        assert!(matches!(gate.enter(), Err(EnterError::Retired)));
++        drop(waiters.pop());
++        assert_eq!(gate.waiters.load(Ordering::SeqCst), MAX_WAITERS - 1);
++        waiters.push(gate.retire().expect("cancelled slot reused"));
++        assert!(matches!(gate.retire(), Err(AtCapacity)));
++        drop(permit);
++        let w = futures::task::noop_waker();
++        for wait in &mut waiters { assert!(Pin::new(wait).poll(&mut Context::from_waker(&w)).is_ready()); }
++        assert_eq!(gate.waiters.load(Ordering::SeqCst), 0, "completion reclaims before drop");
++        let mut next = gate.retire().expect("completed slots reusable");
++        assert!(Pin::new(&mut next).poll(&mut Context::from_waker(&w)).is_ready());
++        drop(waiters);
++        assert_eq!(gate.waiters.load(Ordering::SeqCst), 0, "drop after completion must not underflow");
++    }
++    #[test]
++    fn concurrent_admission_never_exceeds_capacity() {
++        let gate = Arc::new(Gate::default());
++        let permit = gate.enter().expect("active");
++        let barrier = Arc::new(std::sync::Barrier::new(33));
++        let threads: Vec<_> = (0..32).map(|_| {
++            let gate = gate.clone(); let barrier = barrier.clone();
++            std::thread::spawn(move || { barrier.wait(); gate.retire() })
++        }).collect();
++        barrier.wait();
++        let waiters: Vec<_> = threads.into_iter().filter_map(|t| t.join().expect("thread").ok()).collect();
++        assert_eq!(waiters.len(), MAX_WAITERS);
++        assert_eq!(gate.waiters.load(Ordering::SeqCst), MAX_WAITERS);
++        drop(waiters);
++        assert_eq!(gate.waiters.load(Ordering::SeqCst), 0);
++        drop(permit);
++    }
++    #[test]
+     fn all_waiters_cancel_then_later_waiter_observes_quiescence() {
+         let gate = Arc::new(Gate::default());
+         let permit = gate.enter().expect("active");
+-        let mut abandoned = gate.retire();
++        let mut abandoned = gate.retire().expect("admitted");
+         let w = futures::task::noop_waker();
+         assert!(Pin::new(&mut abandoned).poll(&mut Context::from_waker(&w)).is_pending());
+         drop(abandoned);
+         drop(permit);
+-        let mut later = gate.retire();
++        let mut later = gate.retire().expect("admitted");
+         assert!(Pin::new(&mut later).poll(&mut Context::from_waker(&w)).is_ready());
+         assert!(matches!(gate.enter(), Err(EnterError::Retired)));
+     }
+@@ -95,7 +154,7 @@
+         for _ in 0..300 {
+             let gate = Arc::new(Gate::default());
+             let permit = gate.enter().expect("active");
+-            let mut wait = gate.retire();
++            let mut wait = gate.retire().expect("admitted");
+             let probe = Arc::new(Probe { gate: Arc::downgrade(&gate), wakes: AtomicUsize::new(0) });
+             let w = waker(probe.clone());
+             let barrier = Arc::new(std::sync::Barrier::new(2));
+@@ -114,14 +173,14 @@
+     fn dropping_all_owners_does_not_leave_gate_cycle() {
+         let gate = Arc::new(Gate::default());
+         let weak = Arc::downgrade(&gate);
+-        let waiter = gate.retire();
++        let waiter = gate.retire().expect("admitted");
+         drop(waiter); drop(gate);
+         assert!(weak.upgrade().is_none());
+     }
+     #[test]
+     fn retirement_of_idle_writer_is_immediately_ready_and_stays_retired() {
+         let gate = Arc::new(Gate::default());
+-        let mut wait = gate.retire();
++        let mut wait = gate.retire().expect("admitted");
+         let w = futures::task::noop_waker();
+         assert!(Pin::new(&mut wait).poll(&mut Context::from_waker(&w)).is_ready());
+         assert!(matches!(gate.enter(), Err(EnterError::Retired)));

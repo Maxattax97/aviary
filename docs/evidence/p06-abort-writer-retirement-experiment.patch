@@ -1,0 +1,89 @@
+--- a/vendor/zeromq/src/backend.rs
++++ b/vendor/zeromq/src/backend.rs
+@@ -124,6 +124,7 @@
+ pub(crate) struct GenericSocketBackend {
+     pub(crate) peers: scc::HashMap<PeerIdentity, Peer>,
+     lifecycle: Mutex<()>,
++    writer_aborts: Mutex<HashMap<PeerIdentity, futures::future::AbortHandle>>,
+     #[cfg(all(test, feature = "tokio-runtime"))]
+     writer_failure_done: tokio::sync::Notify,
+     fair_queue_inner: Option<Arc<Mutex<QueueInner<ZmqFramedRead, PeerIdentity>>>>,
+@@ -146,6 +147,7 @@
+         Self {
+             peers: scc::HashMap::new(),
+             lifecycle: Mutex::new(()),
++            writer_aborts: Mutex::new(HashMap::new()),
+             #[cfg(all(test, feature = "tokio-runtime"))]
+             writer_failure_done: tokio::sync::Notify::new(),
+             fair_queue_inner,
+@@ -227,6 +229,7 @@
+     }
+ 
+     fn disconnect_peer_unlocked(&self, peer_id: &PeerIdentity) {
++        if let Some(handle) = self.writer_aborts.lock().remove(peer_id) { handle.abort(); }
+         let peer_removed = self.peers.remove_sync(peer_id).is_some();
+         self.round_robin.remove(peer_id);
+         self.refresh_single_peer_cache();
+@@ -455,6 +458,7 @@
+     }
+ 
+     fn shutdown(&self) {
++        for (_, handle) in self.writer_aborts.lock().drain() { handle.abort(); }
+         self.peers.clear_sync();
+         self.round_robin.clear();
+         self.single_peer.lock().take();
+@@ -478,6 +482,8 @@
+         let (queue_sender, queue_receiver) = mpsc::channel(PEER_SEND_QUEUE_CAPACITY);
+         let lifecycle = self.lifecycle.lock();
+         let session = Arc::new(futures::lock::Mutex::new(queue_sender));
++        let (abort_handle, abort_registration) = futures::future::AbortHandle::new_pair();
++        if let Some(old) = self.writer_aborts.lock().insert(peer_id.clone(), abort_handle) { old.abort(); }
+         self.peers.upsert_sync(
+             peer_id.clone(),
+             Peer {
+@@ -490,7 +496,7 @@
+         let writer_peer_id = peer_id.clone();
+         let recv_session: SessionTag = session.clone();
+         async_rt::task::spawn(async move {
+-            if let Err(error) = write_message_queue(queue_receiver, send_queue).await {
++            if let Ok(Err(error)) = futures::future::Abortable::new(write_message_queue(queue_receiver, send_queue), abort_registration).await {
+                 log::debug!(
+                     "Error sending message to peer {:?}: {:?}",
+                     writer_peer_id,
+@@ -1037,3 +1043,36 @@
+     #[crate::async_rt::test] async fn uncached_targeted() { check(false, true).await; }
+     #[crate::async_rt::test] async fn uncached_round_robin() { check(true, true).await; }
+ }
++
++#[cfg(all(test, feature = "tokio-runtime"))]
++mod abort_retirement_probe {
++    use super::*;
++    use futures::{io::Cursor, AsyncWrite};
++    use std::{future::Future, pin::Pin, task::{Context, Poll}, time::Duration};
++    struct StalledWriter(Arc<tokio::sync::Notify>);
++    impl AsyncWrite for StalledWriter {
++        fn poll_write(self: Pin<&mut Self>, _: &mut Context<'_>, _: &[u8]) -> Poll<std::io::Result<usize>> { self.0.notify_one(); Poll::Pending }
++        fn poll_flush(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<std::io::Result<()>> { Poll::Ready(Ok(())) }
++        fn poll_close(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<std::io::Result<()>> { Poll::Ready(Ok(())) }
++    }
++    #[crate::async_rt::test]
++    async fn replacement_aborts_stalled_writer_and_releases_pending_sender() {
++        let backend = Arc::new(GenericSocketBackend::with_options(None, SocketType::ROUTER, SocketOptions::default()));
++        let id: PeerIdentity = "same".parse().expect("identity");
++        let started = Arc::new(tokio::sync::Notify::new());
++        let old = FramedIo::new(Box::new(Cursor::new(Vec::<u8>::new())), Box::new(StalledWriter(started.clone())), Arc::new(SocketOptions::default()));
++        backend.clone().peer_connected(&id, old).await;
++        backend.send_to_peer(&id, Message::Message("first".into())).await.expect("first queued");
++        tokio::time::timeout(Duration::from_secs(2), started.notified()).await.expect("writer entered");
++        let queue = backend.peers.get_async(&id).await.expect("old peer").send_queue.clone();
++        { let mut sender = queue.lock().await; while sender.try_send(Message::Message("fill".into())).is_ok() {} }
++        let mut send = Box::pin(backend.send_to_peer(&id, Message::Message("pending".into())));
++        let waker = futures::task::noop_waker();
++        let mut cx = Context::from_waker(&waker);
++        assert!(matches!(send.as_mut().poll(&mut cx), Poll::Pending));
++        let new = FramedIo::new(Box::new(Cursor::new(Vec::<u8>::new())), Box::new(Cursor::new(Vec::<u8>::new())), Arc::new(SocketOptions::default()));
++        backend.clone().peer_connected(&id, new).await;
++        assert!(tokio::time::timeout(Duration::from_secs(2), send).await.expect("old send must wake").is_err());
++        assert!(backend.peers.contains_sync(&id), "old failure must not remove replacement");
++    }
++}

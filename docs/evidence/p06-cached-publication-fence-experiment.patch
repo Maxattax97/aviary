@@ -1,0 +1,53 @@
+--- a/src/backend.rs
++++ b/src/backend.rs
+@@ -359,6 +359,7 @@
+         message: Message,
+         expected_peer_id: Option<&PeerIdentity>,
+     ) -> CachedSend {
++        let _lifecycle = self.lifecycle.lock();
+         if self.peer_count.load(Ordering::Acquire) != 1 {
+             return CachedSend::Miss(message);
+         }
+@@ -1144,3 +1145,42 @@
+         }
+     }
+ }
++
++#[cfg(all(test, feature = "tokio-runtime"))]
++mod cached_publication_probe_20261209 {
++    use super::*;
++    use std::{sync::mpsc as std_mpsc, thread, time::Duration};
++
++    #[test]
++    fn cached_send_waits_until_replacement_is_published() {
++        let backend = Arc::new(GenericSocketBackend::with_options(None, SocketType::ROUTER, SocketOptions::default()));
++        let id: PeerIdentity = "same".parse().expect("identity");
++        let (old_tx, mut old_rx) = mpsc::channel(4);
++        let (new_tx, mut new_rx) = mpsc::channel(4);
++        backend.peers.upsert_sync(id.clone(), Peer { send_queue: Arc::new(futures::lock::Mutex::new(old_tx)) });
++        backend.refresh_single_peer_cache();
++
++        // Model the interval inside peer_connected after the peer map update
++        // but before refresh_single_peer_cache, while it owns lifecycle.
++        let lifecycle = backend.lifecycle.lock();
++        backend.peers.upsert_sync(id.clone(), Peer { send_queue: Arc::new(futures::lock::Mutex::new(new_tx)) });
++        let (started_tx, started_rx) = std_mpsc::channel();
++        let (result_tx, result_rx) = std_mpsc::channel();
++        let worker_backend = backend.clone();
++        let worker_id = id.clone();
++        let worker = thread::spawn(move || {
++            started_tx.send(()).expect("start signal");
++            let result = worker_backend.try_send_cached_single_peer(Message::Message("payload".into()), Some(&worker_id));
++            result_tx.send(matches!(result, CachedSend::Sent)).expect("result signal");
++        });
++        started_rx.recv().expect("worker started");
++        let early = result_rx.recv_timeout(Duration::from_millis(100));
++        backend.refresh_single_peer_cache();
++        drop(lifecycle);
++        let sent = match early { Ok(_) => panic!("cached send completed against old session during replacement"), Err(std_mpsc::RecvTimeoutError::Timeout) => result_rx.recv_timeout(Duration::from_secs(2)).expect("sender unblocked"), Err(e) => panic!("sender failed: {e}") };
++        worker.join().expect("worker");
++        assert!(sent);
++        assert!(old_rx.try_recv().is_err(), "old session must not receive payload");
++        assert!(new_rx.try_recv().is_ok(), "replacement receives payload");
++    }
++}
