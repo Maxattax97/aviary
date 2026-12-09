@@ -2362,6 +2362,84 @@ fn inbox_wait_ignores_unrelated_group_and_receives_eligible_group() -> TestResul
 }
 
 #[test]
+fn inbox_wait_cli_recovers_ordered_offline_messages_after_restart() -> TestResult<()> {
+    let listener = TcpListener::bind("127.0.0.1:0")?;
+    let address = listener.local_addr()?.to_string();
+    drop(listener);
+    let directory = std::env::temp_dir().join(format!("aviary-wait-resume-{}", std::process::id()));
+    std::fs::create_dir_all(&directory)?;
+    let path = directory.join("test.sqlite");
+    let database = path.to_str().ok_or("database path is not UTF-8")?;
+    let cursor_path = directory.join("processed-id");
+    let server = start_server(database, &address)?;
+    call(
+        &address,
+        json!({"op":"create_channel","channel":{"name":"team","members":["a","b","c"]}}),
+    )?;
+    let send = |identity: &str, target: Value| -> TestResult<i64> {
+        call(
+            &address,
+            json!({"op":"send_message","message":{"identity":identity,"channel":"team",
+            "sender":"a","target":target,"body":identity}}),
+        )?["id"]
+            .as_i64()
+            .ok_or_else(|| "missing message id".into())
+    };
+    let wait = |cursor: i64| -> TestResult<Value> {
+        let mut child = Server(
+            Command::new(env!("CARGO_BIN_EXE_aviary"))
+                .args(["wait-inbox", &address, "b", "--after", &cursor.to_string()])
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped())
+                .spawn()?,
+        );
+        let deadline = std::time::Instant::now() + Duration::from_secs(8);
+        let status = loop {
+            if let Some(status) = child.0.try_wait()? {
+                break status;
+            }
+            if std::time::Instant::now() >= deadline {
+                return Err("waiter did not return".into());
+            }
+            thread::sleep(Duration::from_millis(20));
+        };
+        assert!(status.success(), "waiter failed: {status}");
+        let mut output = String::new();
+        std::io::Read::read_to_string(
+            &mut child.0.stdout.take().ok_or("missing stdout")?,
+            &mut output,
+        )?;
+        Ok(serde_json::from_str(&output)?)
+    };
+    let first = send("first", json!({"kind":"participant","name":"b"}))?;
+    assert_eq!(wait(0)?["id"], first);
+    std::fs::write(&cursor_path, first.to_string())?;
+    // No waiter exists while the service accepts these arrivals.
+    let unrelated = send("unrelated", json!({"kind":"participant","name":"c"}))?;
+    let group = send("offline-group", json!({"kind":"group"}))?;
+    let direct = send("offline-direct", json!({"kind":"participant","name":"b"}))?;
+    assert!(first < unrelated && unrelated < group && group < direct);
+    drop(server);
+    let server = start_server(database, &address)?;
+    let saved: i64 = std::fs::read_to_string(&cursor_path)?.parse()?;
+    assert_eq!(wait(saved)?["id"], group);
+    assert_eq!(wait(saved)?["id"], group); // Unadvanced progress deliberately replays.
+    std::fs::write(&cursor_path, group.to_string())?;
+    let saved: i64 = std::fs::read_to_string(&cursor_path)?.parse()?;
+    assert_eq!(wait(saved)?["id"], direct);
+    assert_eq!(
+        call(
+            &address,
+            json!({"op":"inbox_next","participant":"b","after":direct})
+        )?["message"],
+        Value::Null
+    );
+    drop(server);
+    std::fs::remove_dir_all(directory)?;
+    Ok(())
+}
+
+#[test]
 #[cfg(unix)]
 fn signal_shutdown_preserves_acknowledged_submissions() -> TestResult<()> {
     let listener = TcpListener::bind("127.0.0.1:0")?;

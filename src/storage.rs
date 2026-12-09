@@ -2487,6 +2487,191 @@ mod tests {
     use super::*;
     use crate::protocol::Operation;
 
+    #[tokio::test]
+    async fn shared_work_actions_retry_after_storage_reopen_in_both_policies(
+    ) -> std::result::Result<(), Box<dyn std::error::Error>> {
+        async fn reopen_and_retry(
+            storage: Storage,
+            database: &str,
+            action: Value,
+            conflict: Value,
+        ) -> std::result::Result<(Storage, Value), Box<dyn std::error::Error>> {
+            let receipt = storage
+                .handle(serde_json::from_value(action.clone())?)
+                .await?;
+            let id = receipt["id"].as_i64().ok_or("missing work id")?;
+            storage.pool.close().await;
+            let storage = Storage::open(database).await?;
+            assert_eq!(
+                storage.handle(serde_json::from_value(action)?).await?,
+                receipt
+            );
+            let before = storage.get_work(id).await?;
+            assert!(matches!(
+                storage.handle(serde_json::from_value(conflict)?).await,
+                Err(AppError::IdentityConflict)
+            ));
+            assert_eq!(storage.get_work(id).await?, before);
+            Ok((storage, receipt))
+        }
+
+        let directory =
+            std::env::temp_dir().join(format!("aviary-work-action-reopen-{}", std::process::id()));
+        std::fs::create_dir_all(&directory)?;
+        let path = directory.join("state.sqlite");
+        let database = path.to_str().ok_or("database path is not UTF-8")?;
+        let mut storage = Storage::open(database).await?;
+        for policy in ["single", "multiple"] {
+            storage.set_work_policy(policy.into()).await?;
+            let submission = json!({"op":"submit_work","work":{"identity":format!("{policy}-work"),"body":"work"}});
+            let conflict = json!({"op":"submit_work","work":{"identity":format!("{policy}-work"),"body":"changed"}});
+            let (next, receipt) = reopen_and_retry(storage, database, submission, conflict).await?;
+            storage = next;
+            let id = receipt["id"].as_i64().ok_or("missing work id")?;
+
+            let claim = json!({"op":"claim_work","id":id,"participant":"agent","identity":format!("{policy}-claim")});
+            let conflict = json!({"op":"claim_work","id":id,"participant":"other","identity":format!("{policy}-claim")});
+            let (next, receipt) = reopen_and_retry(storage, database, claim, conflict).await?;
+            storage = next;
+            let generation = receipt["generation"].as_i64().ok_or("missing generation")?;
+            let recovery = if policy == "single" {
+                json!({"op":"recover_work","id":id,"identity":format!("{policy}-recover")})
+            } else {
+                json!({"op":"recover_claim","id":id,"participant":"agent","generation":generation,"identity":format!("{policy}-recover")})
+            };
+            let mut conflict = recovery.clone();
+            if policy == "single" {
+                conflict["id"] = json!(id + 1);
+            } else {
+                conflict["participant"] = json!("other");
+            }
+            let (next, _) = reopen_and_retry(storage, database, recovery, conflict).await?;
+            storage = next;
+
+            let receipt = storage
+                .claim_work(id, "agent".into(), format!("{policy}-claim-release"))
+                .await?;
+            let generation = receipt["generation"].as_i64().ok_or("missing generation")?;
+            let release = json!({"op":"release_work","id":id,"participant":"agent","generation":generation,"identity":format!("{policy}-release")});
+            let mut conflict = release.clone();
+            conflict["participant"] = json!("other");
+            let (next, _) = reopen_and_retry(storage, database, release, conflict).await?;
+            storage = next;
+
+            let receipt = storage
+                .claim_work(id, "agent".into(), format!("{policy}-claim-resolve"))
+                .await?;
+            let generation = receipt["generation"].as_i64().ok_or("missing generation")?;
+            let resolve = json!({"op":"resolve_work","id":id,"participant":"agent","generation":generation,"identity":format!("{policy}-resolve"),"result":"done"});
+            let mut conflict = resolve.clone();
+            conflict["result"] = json!("changed");
+            let (next, _) = reopen_and_retry(storage, database, resolve, conflict).await?;
+            storage = next;
+            assert_eq!(storage.get_work(id).await?["status"], "resolved");
+        }
+        storage.pool.close().await;
+        std::fs::remove_dir_all(directory)?;
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn recovering_one_claim_preserves_other_claims_and_discovery(
+    ) -> std::result::Result<(), Box<dyn std::error::Error>> {
+        let directory =
+            std::env::temp_dir().join(format!("aviary-recover-claim-{}", std::process::id()));
+        std::fs::create_dir_all(&directory)?;
+        let path = directory.join("state.sqlite");
+        let database = path.to_str().ok_or("database path is not UTF-8")?;
+        let storage = Storage::open(database).await?;
+        storage.set_work_policy("multiple".into()).await?;
+        let work = serde_json::from_value(json!({"identity":"recovery-work","body":"work"}))?;
+        let id = storage.submit_work(work).await?["id"]
+            .as_i64()
+            .ok_or("missing work id")?;
+        let first = storage.claim_work(id, "a".into(), "claim-a".into()).await?;
+        let second = storage.claim_work(id, "b".into(), "claim-b".into()).await?;
+        let generation = first["generation"].as_i64().ok_or("missing generation")?;
+        storage
+            .recover_claim(id, "a".into(), generation, "recover-a".into())
+            .await?;
+        let retried = storage.claim_work(id, "b".into(), "claim-b".into()).await?;
+        assert_eq!(retried, second);
+        let page = storage.work_page(0).await?;
+        assert!(page["items"]
+            .as_array()
+            .ok_or("missing work page")?
+            .iter()
+            .any(|item| item["id"] == id && item["status"] == "claimed"));
+        let replacement = storage.claim_work(id, "c".into(), "claim-c".into()).await?;
+        assert_ne!(replacement["generation"], generation);
+        assert!(matches!(
+            storage
+                .resolve_work(id, "a".into(), generation, "stale-a".into(), "done".into())
+                .await,
+            Err(AppError::IdentityConflict)
+        ));
+        let claims = storage.get_work(id).await?["claims"]
+            .as_array()
+            .ok_or("missing claims")?
+            .clone();
+        assert!(claims
+            .iter()
+            .any(|claim| claim["participant"] == "b" && claim["state"] == "active"));
+        assert!(claims
+            .iter()
+            .any(|claim| claim["participant"] == "c" && claim["state"] == "active"));
+        let second_generation = second["generation"].as_i64().ok_or("missing generation")?;
+        let replacement_generation = replacement["generation"]
+            .as_i64()
+            .ok_or("missing generation")?;
+        let partial = storage
+            .resolve_work(
+                id,
+                "b".into(),
+                second_generation,
+                "finish-b".into(),
+                "finished".into(),
+            )
+            .await?;
+        assert_eq!(partial["resolved"], false);
+        let recovery = storage
+            .recover_claim(id, "c".into(), replacement_generation, "recover-c".into())
+            .await?;
+        assert_eq!(recovery["resolved"], true);
+        let resolved = storage.get_work(id).await?;
+        assert_eq!(resolved["status"], "resolved");
+        assert!(resolved["claims"]
+            .as_array()
+            .ok_or("missing claims")?
+            .iter()
+            .any(|claim| {
+                claim["participant"] == "b"
+                    && claim["state"] == "completed"
+                    && claim["result"] == "finished"
+            }));
+        assert!(matches!(
+            storage
+                .claim_work(id, "late".into(), "late-claim".into())
+                .await,
+            Err(AppError::IdentityConflict)
+        ));
+        assert!(matches!(
+            storage
+                .release_work(
+                    id,
+                    "c".into(),
+                    replacement_generation,
+                    "late-release".into(),
+                    false
+                )
+                .await,
+            Err(AppError::IdentityConflict)
+        ));
+        storage.pool.close().await;
+        std::fs::remove_dir_all(directory)?;
+        Ok(())
+    }
+
     #[test]
     fn oversized_lookahead_does_not_hide_previous_page() -> Result<()> {
         let mut page = PageBuilder::new(0);
@@ -3579,8 +3764,10 @@ mod tests {
             .execute(&legacy_pool).await?;
         sqlx::query("CREATE TABLE completion_notices (id INTEGER PRIMARY KEY, identity TEXT NOT NULL UNIQUE, payload TEXT NOT NULL, dismissed INTEGER NOT NULL DEFAULT 0)")
             .execute(&legacy_pool).await?;
+        let notice_payload =
+            r#"{"identity":"legacy-notice","agent":"agent","work":"old","result":"done"}"#;
         sqlx::query("INSERT INTO completion_notices(identity,payload) VALUES ('legacy-notice', ?)")
-            .bind(r#"{"identity":"legacy-notice","agent":"agent","work":"old","result":"done"}"#)
+            .bind(notice_payload)
             .execute(&legacy_pool)
             .await?;
         let payload = r#"{"identity":"legacy","agent":"agent","question":"Proceed?","options":["Yes"],"recommendation":0,"reason":"Ready"}"#;
@@ -3594,6 +3781,20 @@ mod tests {
 
         let storage =
             Storage::open(database_path.to_str().ok_or("database path is not UTF-8")?).await?;
+        let retained_decision: (i64, String, String) =
+            sqlx::query_as("SELECT id,identity,payload FROM requests WHERE id=7")
+                .fetch_one(&storage.pool)
+                .await?;
+        assert_eq!(retained_decision, (7, "legacy".into(), payload.into()));
+        let retained_notice: (String, String) = sqlx::query_as(
+            "SELECT identity,payload FROM completion_notices WHERE identity='legacy-notice'",
+        )
+        .fetch_one(&storage.pool)
+        .await?;
+        assert_eq!(
+            retained_notice,
+            ("legacy-notice".into(), notice_payload.into())
+        );
         let requests = storage.handle(Operation::List).await?;
         assert_eq!(requests["requests"][0]["id"], 7);
         assert!(requests["requests"][0]["received_at"].is_null());

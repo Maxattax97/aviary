@@ -25,7 +25,12 @@ def main():
             service.call({"op": "answer_custom", "id": decision, "value": "done"})
             terminal.expect("Pending decision: none reported or pending")
             service.call({"op": "report_independent_work", "identity": "independent-done", "work_key": "a-blocked", "description": "Blocked task", "status": "completed", "update": "Done"})
-            terminal.expect("unknown · stale @b-unknown")
+            # This later update proves the screen has reconciled after completion;
+            # the previous stale marker could already have been visible.
+            service.call({"op": "report_independent_work", "identity": "independent-remaining", "work_key": "b-unknown", "description": "Unknown task", "update": "Remaining work"})
+            screen = terminal.expect("Latest update: Remaining work")
+            assert b"@b-unknown" in screen
+            assert b"@a-blocked" not in screen
             assert service.call(report) == accepted
             assert [item["work_key"] for item in service.call({"op": "independent_work_page"})["items"]] == ["b-unknown"]
             terminal.send("q")

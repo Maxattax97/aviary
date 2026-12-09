@@ -50,6 +50,9 @@ def main():
         assert service.call(recovery)["released"] is True
         assert service.call(requests[0])["current"] is False
         assert service.call(requests[1])["current"] is True
+        # SYS-096 also requires the partly claimed item to remain discoverable.
+        visible = service.call({"op": "work_page"})["items"]
+        assert any(item["id"] == work and item["status"] == "claimed" for item in visible)
         third = service.call(claim(work, "c", "multi-c"))
         stale = {"op": "resolve_work", "id": work, "participant": "a", "generation": generations["a"], "identity": "stale-a", "result": "stale"}
         assert service.run(stale).returncode != 0
@@ -61,9 +64,25 @@ def main():
         item = service.call({"op": "get_work", "id": work})
         assert item["status"] == "resolved"
         assert {c["result"] for c in item["claims"] if c["state"] == "completed"} == {"B done", "C done"}
+
+        # When one participant finishes first, recovering the last active
+        # claim must also resolve the item and retain the completed result.
+        recovered_last = submit("recovery-resolves-work")
+        finished_claim = service.call(claim(recovered_last, "finished", "recovery-finished-claim"))
+        stranded_claim = service.call(claim(recovered_last, "stranded", "recovery-stranded-claim"))
+        partial = {"op": "resolve_work", "id": recovered_last, "participant": "finished", "generation": finished_claim["generation"], "identity": "recovery-partial", "result": "finished result"}
+        assert service.call(partial)["resolved"] is False
+        last_recovery = {"op": "recover_claim", "id": recovered_last, "participant": "stranded", "generation": stranded_claim["generation"], "identity": "recovery-last"}
+        assert service.call(last_recovery) == {"id": recovered_last, "released": True, "resolved": True}
+        result = service.call({"op": "get_work", "id": recovered_last})
+        assert result["status"] == "resolved"
+        assert any(c["participant"] == "finished" and c["result"] == "finished result" for c in result["claims"])
+        assert service.run(claim(recovered_last, "late", "recovery-late")).returncode != 0
+        assert service.call(last_recovery)["resolved"] is True
         stop(service)
         restart(service)
         assert service.call(finish_b)["resolved"] is False and service.call(finish_c)["resolved"] is True
+        assert service.call(last_recovery)["resolved"] is True
 
         submission = {"op": "submit_work", "work": {"identity": "lost-claim", "body": "lost-claim"}}
         pending = Dealer(service.address)
@@ -89,6 +108,80 @@ def main():
         accepted = service.call(action)
         assert accepted["current"] is True
         assert service.run(dict(action, participant="other")).returncode != 0
+
+        # Lose the acknowledgments for the remaining claim actions after their
+        # durable effects, then reconcile each original action after restart.
+        def lose_action_reply(operation, observed):
+            pending_action = Dealer(service.address)
+            try:
+                pending_action.send("discard-action", operation, version=2)
+                service.wait_for(observed, "claim action commit")
+            finally:
+                pending_action.close()
+            stop(service)
+            restart(service)
+
+        generation = accepted["generation"]
+        recovery = {"op": "recover_claim", "id": lost, "participant": "agent", "generation": generation, "identity": "lost-recovery"}
+        lose_action_reply(recovery, lambda: any(c["generation"] == generation and c["state"] == "recovered" for c in service.call({"op": "get_work", "id": lost})["claims"]))
+        assert service.call(recovery) == {"id": lost, "released": True, "resolved": False}
+        snapshot = service.call({"op": "get_work", "id": lost})
+        assert service.run(dict(recovery, participant="other")).returncode != 0
+        assert service.call({"op": "get_work", "id": lost}) == snapshot
+
+        generation = service.call(claim(lost, "agent", "lost-release-claim"))["generation"]
+        release = {"op": "release_work", "id": lost, "participant": "agent", "generation": generation, "identity": "lost-release"}
+        lose_action_reply(release, lambda: any(c["generation"] == generation and c["state"] == "released" for c in service.call({"op": "get_work", "id": lost})["claims"]))
+        assert service.call(release) == {"id": lost, "released": True, "resolved": False}
+        snapshot = service.call({"op": "get_work", "id": lost})
+        assert service.run(dict(release, participant="other")).returncode != 0
+        assert service.call({"op": "get_work", "id": lost}) == snapshot
+
+        generation = service.call(claim(lost, "agent", "lost-resolve-claim"))["generation"]
+        resolve = {"op": "resolve_work", "id": lost, "participant": "agent", "generation": generation, "identity": "lost-resolve", "result": "complete"}
+        lose_action_reply(resolve, lambda: service.call({"op": "get_work", "id": lost})["status"] == "resolved")
+        assert service.call(resolve) == {"id": lost, "resolved": True}
+        snapshot = service.call({"op": "get_work", "id": lost})
+        assert service.run(dict(resolve, result="changed")).returncode != 0
+        assert service.call({"op": "get_work", "id": lost}) == snapshot
+
+        # Exercise the legacy single-policy actions as well: their storage and
+        # receipt paths differ from the multiple-policy implementation.
+        service.call({"op": "set_work_policy", "policy": "single"})
+        single_lost = submit("single-lost-actions")
+        other = submit("single-conflict-target")
+        single_claim = claim(single_lost, "agent", "single-lost-claim")
+        lose_action_reply(single_claim, lambda: service.call({"op": "get_work", "id": single_lost})["status"] == "claimed")
+        accepted_single = service.call(single_claim)
+        assert accepted_single["current"] is True
+        snapshot = service.call({"op": "get_work", "id": single_lost})
+        assert service.run(dict(single_claim, participant="other")).returncode != 0
+        assert service.call({"op": "get_work", "id": single_lost}) == snapshot
+
+        single_recovery = {"op": "recover_work", "id": single_lost, "identity": "single-lost-recovery"}
+        lose_action_reply(single_recovery, lambda: service.call({"op": "get_work", "id": single_lost})["status"] == "available")
+        assert service.call(single_recovery) == {"id": single_lost, "released": True}
+        snapshot = service.call({"op": "get_work", "id": single_lost})
+        assert service.run(dict(single_recovery, id=other)).returncode != 0
+        assert service.call({"op": "get_work", "id": single_lost}) == snapshot
+        assert service.call({"op": "get_work", "id": other})["status"] == "available"
+
+        generation = service.call(claim(single_lost, "agent", "single-release-claim"))["generation"]
+        single_release = {"op": "release_work", "id": single_lost, "participant": "agent", "generation": generation, "identity": "single-lost-release"}
+        lose_action_reply(single_release, lambda: service.call({"op": "get_work", "id": single_lost})["status"] == "available")
+        assert service.call(single_release) == {"id": single_lost, "released": True}
+        snapshot = service.call({"op": "get_work", "id": single_lost})
+        assert service.run(dict(single_release, participant="other")).returncode != 0
+        assert service.call({"op": "get_work", "id": single_lost}) == snapshot
+
+        generation = service.call(claim(single_lost, "agent", "single-resolve-claim"))["generation"]
+        single_resolve = {"op": "resolve_work", "id": single_lost, "participant": "agent", "generation": generation, "identity": "single-lost-resolve", "result": "complete"}
+        lose_action_reply(single_resolve, lambda: service.call({"op": "get_work", "id": single_lost})["status"] == "resolved")
+        assert service.call(single_resolve) == {"id": single_lost, "resolved": True}
+        snapshot = service.call({"op": "get_work", "id": single_lost})
+        assert service.run(dict(single_resolve, result="changed")).returncode != 0
+        assert service.call({"op": "get_work", "id": single_lost}) == snapshot
+        service.call({"op": "set_work_policy", "policy": "multiple"})
 
         raced = submit("finish-recover-race")
         a = service.call(claim(raced, "a", "race-a"))
