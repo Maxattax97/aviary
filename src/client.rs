@@ -2212,8 +2212,8 @@ fn apply_mouse_selection(frame: &mut Frame<'_>, selection: Option<&MouseSelectio
     }
 }
 
-fn draw_with_selection<F>(
-    screen: &mut Screen,
+fn draw_with_selection<B: Backend, F>(
+    screen: &mut Terminal<B>,
     selection: Option<MouseSelection>,
     draw: F,
 ) -> Result<RenderedScreen>
@@ -2393,6 +2393,7 @@ struct View {
     notice_anchor: Cell<(usize, usize, usize)>,
     detail_max: Cell<usize>,
     detail_actual: Cell<usize>,
+    detail_page_step: Cell<usize>,
     follow_answer: bool,
     history: Option<HistoryView>,
     history_lookup: Option<HistoryLookup>,
@@ -2855,6 +2856,7 @@ impl View {
             notice_anchor: Cell::new((0, 0, 0)),
             detail_max: Cell::new(0),
             detail_actual: Cell::new(0),
+            detail_page_step: Cell::new(1),
             follow_answer: true,
             history: None,
             history_lookup: None,
@@ -4274,13 +4276,7 @@ impl View {
         }
         if queue_view && !self.list_focus && matches!(key.code, KeyCode::PageUp | KeyCode::PageDown)
         {
-            let step = usize::from(
-                terminal::size()
-                    .map(|(_, h)| h)
-                    .unwrap_or(24)
-                    .saturating_sub(6),
-            )
-            .max(1);
+            let step = self.detail_page_step.get().max(1);
             let current = self.detail_actual.get();
             let next = if key.code == KeyCode::PageUp {
                 current.saturating_sub(step)
@@ -7689,6 +7685,7 @@ fn display_queue_at<B: Backend>(
             frame.render_widget(Paragraph::new(list).block(list_block), panes[0]);
             let inner_width = usize::from(panes[1].width.saturating_sub(2)).max(1);
             let inner_height = usize::from(panes[1].height.saturating_sub(2)).max(1);
+            view.detail_page_step.set(inner_height);
             let lines = wrap_visible(&detail, inner_width);
             let max_scroll = lines.len().saturating_sub(inner_height);
             let (saved_scroll, saved_anchor) = if view.inbox_view {
@@ -7878,8 +7875,34 @@ fn render(screen: &mut Screen, view: &mut View, output: &str) -> Result<()> {
     render_with_cursor(screen, view, output, None, None)
 }
 
-fn render_with_cursor(
-    screen: &mut Screen,
+fn wrapped_output_row(output: &str, row: usize, width: u16) -> Option<usize> {
+    if width == 0 {
+        return None;
+    }
+    let mut lines = output.lines();
+    let mut visual_row = 0usize;
+    for _ in 0..row {
+        let line = lines.next()?.trim_end_matches('\r');
+        visual_row = visual_row.checked_add(
+            Paragraph::new(line)
+                .wrap(Wrap { trim: false })
+                .line_count(width)
+                .max(1),
+        )?;
+    }
+    let target = lines.next()?.trim_end_matches('\r');
+    if Paragraph::new(target)
+        .wrap(Wrap { trim: false })
+        .line_count(width)
+        > 1
+    {
+        return None;
+    }
+    Some(visual_row)
+}
+
+fn render_with_cursor<B: Backend>(
+    screen: &mut Terminal<B>,
     view: &mut View,
     output: &str,
     cursor: Option<(usize, usize)>,
@@ -7904,30 +7927,32 @@ fn render_with_cursor(
             );
             if let Some((row, lo, hi)) = selection {
                 let area = frame.area();
-                let preceding_fit = output.lines().take(row).all(|line| {
-                    UnicodeWidthStr::width(line.trim_end_matches('\r')) <= usize::from(area.width)
-                });
-                if preceding_fit
-                    && row < usize::from(area.height)
+                let visual_row = wrapped_output_row(output, row, area.width);
+                if visual_row.is_some_and(|row| row < usize::from(area.height))
                     && lo < hi
                     && hi <= usize::from(area.width)
                 {
                     frame.buffer_mut().set_style(
-                        Rect::new(area.x + lo as u16, area.y + row as u16, (hi - lo) as u16, 1),
+                        Rect::new(
+                            area.x + lo as u16,
+                            area.y + visual_row.expect("checked row") as u16,
+                            (hi - lo) as u16,
+                            1,
+                        ),
                         Style::default().add_modifier(Modifier::REVERSED),
                     );
                 }
             }
             if let Some((row, column)) = cursor {
                 let area = frame.area();
-                let preceding_fit = output.lines().take(row).all(|line| {
-                    UnicodeWidthStr::width(line.trim_end_matches('\r')) <= usize::from(area.width)
-                });
-                if preceding_fit
-                    && row < usize::from(area.height)
+                let visual_row = wrapped_output_row(output, row, area.width);
+                if visual_row.is_some_and(|row| row < usize::from(area.height))
                     && column < usize::from(area.width)
                 {
-                    frame.set_cursor_position((area.x + column as u16, area.y + row as u16));
+                    frame.set_cursor_position((
+                        area.x + column as u16,
+                        area.y + visual_row.expect("checked row") as u16,
+                    ));
                 }
             }
         },
@@ -7939,6 +7964,84 @@ fn render_with_cursor(
 mod tests {
     use super::*;
     use crate::protocol::DecisionRequest;
+
+    #[test]
+    fn cursor_follows_wrapped_composer_header() -> Result<()> {
+        let mut screen = Terminal::new(ratatui::backend::TestBackend::new(40, 12))?;
+        let mut view = View::new();
+        let output = "Compose instruction\nDestination: all · group\nCtrl-T chooses recipient; group is default\nA鳥\nEnter sends";
+        render_with_cursor(
+            &mut screen,
+            &mut view,
+            output,
+            Some((3, 3)),
+            Some((3, 0, 3)),
+        )?;
+        let row = screen
+            .backend()
+            .buffer()
+            .content
+            .chunks(40)
+            .position(|cells| {
+                cells
+                    .iter()
+                    .map(|cell| cell.symbol())
+                    .collect::<String>()
+                    .contains("A鳥")
+            })
+            .expect("draft is visible");
+        assert_eq!(
+            screen.backend_mut().get_cursor_position()?,
+            (3, row as u16).into()
+        );
+        assert!(screen.backend().buffer().content[row * 40]
+            .modifier
+            .contains(Modifier::REVERSED));
+        let empty = "Compose instruction\nDestination: all · group\nCtrl-T chooses recipient; group is default\n\nEnter sends";
+        render_with_cursor(&mut screen, &mut view, empty, Some((3, 0)), None)?;
+        assert_eq!(screen.backend_mut().get_cursor_position()?, (0, 4).into());
+        assert_eq!(wrapped_output_row(empty, 99, 40), None);
+        assert_eq!(wrapped_output_row(empty, 3, 0), None);
+        Ok(())
+    }
+
+    #[test]
+    fn cursor_row_matches_rendered_wrapping_across_widths() -> Result<()> {
+        for width in [8u16, 20, 40] {
+            for header in [
+                "short",
+                "exactly eight",
+                "many words with spaces before the input",
+                "鳥鳥鳥 wide 👩‍💻 graphemes",
+                "trailing spaces   ",
+                "",
+            ] {
+                let mut screen = Terminal::new(ratatui::backend::TestBackend::new(width, 24))?;
+                let mut view = View::new();
+                let output = format!("{header}\nA鳥\nfooter");
+                render_with_cursor(&mut screen, &mut view, &output, Some((1, 3)), None)?;
+                let row = screen
+                    .backend()
+                    .buffer()
+                    .content
+                    .chunks(usize::from(width))
+                    .position(|cells| {
+                        cells
+                            .iter()
+                            .map(|cell| cell.symbol())
+                            .collect::<String>()
+                            .contains("A鳥")
+                    })
+                    .expect("draft is visible");
+                assert_eq!(
+                    screen.backend_mut().get_cursor_position()?,
+                    (3, row as u16).into(),
+                    "width={width}, header={header:?}"
+                );
+            }
+        }
+        Ok(())
+    }
 
     #[test]
     fn build_identity_text_distinguishes_local_remote_and_unknown() {
@@ -9479,7 +9582,7 @@ mod tests {
         use ratatui::backend::TestBackend;
         let mut item = request(None, 1);
         item.request.question = "First line\nSecond line".into();
-        item.request.explanation = Some("Paragraph one\n\n- first bullet\n- second bullet\n> untrusted marker\n\u{1b}[31m literal".into());
+        item.request.explanation = Some("Paragraph one\n\n- first bullet\n- second bullet\n> untrusted marker\n\u{1b}[31m literal\nAfter literal".into());
         item.request.options[0] = "Accept\nwith detail".into();
         let mut view = View::new();
         view.requests.push(item);
@@ -9506,14 +9609,19 @@ mod tests {
         assert_eq!(row_for("- second bullet"), row_for("- first bullet") + 1);
         assert!(rows.iter().all(|row| !row.contains('\u{1b}')));
         let buffer_rows: Vec<_> = screen.backend().buffer().content.chunks(100).collect();
-        for literal in ["> untrusted marker", "[31m literal"] {
+        let ordinary_row = row_for("Paragraph one");
+        let ordinary_column = rows[ordinary_row]
+            .find("Paragraph one")
+            .expect("fixture column");
+        let ordinary = &buffer_rows[ordinary_row][ordinary_column];
+        for literal in ["> untrusted marker", "[31m literal", "After literal"] {
             let row_index = row_for(literal);
             let column = rows[row_index].find(literal).expect("fixture column");
-            assert!(
-                !buffer_rows[row_index][column]
-                    .modifier
-                    .contains(Modifier::BOLD),
-                "supplied text must not acquire selection styling"
+            let cell = &buffer_rows[row_index][column];
+            assert_eq!(
+                (cell.fg, cell.bg, cell.modifier),
+                (ordinary.fg, ordinary.bg, ordinary.modifier),
+                "supplied text and subsequent content must retain ordinary styling"
             );
         }
         let selected_row = row_for("> 1. Accept");
@@ -10009,6 +10117,9 @@ mod tests {
             let mut item = request(None, 1);
             item.request.agent = "agent".into();
             item.request.question = "value\nFrom: forged".into();
+            item.request.explanation = Some("because".into());
+            item.request.context = Some("context-value".into());
+            item.importance = 3;
             view.update(vec![item]);
             view.request_loaded = true;
             let mut screen = Terminal::new(ratatui::backend::TestBackend::new(width, 40))?;
@@ -10032,6 +10143,11 @@ mod tests {
                 .iter()
                 .rposition(|row| row.contains("From: forged"))
                 .expect("supplied row");
+            assert!(rows.iter().any(|row| row.contains("Importance: 3")));
+            assert!(rows.iter().any(|row| row.contains("Explanation: because")));
+            assert!(rows
+                .iter()
+                .any(|row| row.contains("Context: context-value")));
             assert_eq!(
                 rows[from_row].find("agent"),
                 rows[question_row].find("value")
@@ -10070,6 +10186,129 @@ mod tests {
                 .find(|row| row.contains("Result: done-value"))
                 .expect("result row");
             assert_eq!(work.find("work-value"), result.find("done-value"));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn decision_properties_remain_reachable_in_minimum_layout() -> Result<()> {
+        let mut item = request(None, 1);
+        item.request.agent = "agent-unique".into();
+        item.request.question = "question-unique".into();
+        item.request.explanation = Some("explanation-unique".into());
+        item.request.context = Some("context-unique".into());
+        item.importance = 3;
+        let mut view = View::new();
+        view.update(vec![item]);
+        view.request_loaded = true;
+        view.follow_answer = false;
+        let mut screen = Terminal::new(ratatui::backend::TestBackend::new(40, 12))?;
+        display_queue_at(&mut screen, &mut view, Some(100))?;
+        let max = view.detail_max.get();
+        let mut observed = String::new();
+        for offset in 0..=max {
+            view.detail_scroll.set(offset);
+            display_queue_at(&mut screen, &mut view, Some(100))?;
+            for row in screen.backend().buffer().content.chunks(40) {
+                observed.push_str(&row.iter().map(|cell| cell.symbol()).collect::<String>());
+                observed.push('\n');
+            }
+        }
+        for value in [
+            "agent-unique",
+            "question-unique",
+            "Importance: 3",
+            "explanation-unique",
+            "context-unique",
+        ] {
+            assert!(observed.contains(value), "missing {value}: {observed}");
+        }
+        assert_eq!(view.requests[0].id, 42);
+        assert!(!view.busy && !view.editing);
+        Ok(())
+    }
+
+    #[test]
+    fn page_keys_do_not_skip_detail_lines_in_narrow_or_wide_layouts() -> Result<()> {
+        for (width, height) in [(40, 12), (100, 24)] {
+            let mut item = request(None, 1);
+            item.request.explanation = Some(
+                (0..24)
+                    .map(|index| format!("line-{index:02}"))
+                    .collect::<Vec<_>>()
+                    .join("\n"),
+            );
+            let mut view = View::new();
+            view.update(vec![item]);
+            view.request_loaded = true;
+            view.list_focus = false;
+            view.follow_answer = false;
+            let mut screen = Terminal::new(ratatui::backend::TestBackend::new(width, height))?;
+            let mut observed = String::new();
+            loop {
+                display_queue_at(&mut screen, &mut view, Some(100))?;
+                for row in screen.backend().buffer().content.chunks(usize::from(width)) {
+                    observed.push_str(&row.iter().map(|cell| cell.symbol()).collect::<String>());
+                    observed.push('\n');
+                }
+                if view.detail_actual.get() == view.detail_max.get() {
+                    break;
+                }
+                let previous = view.detail_actual.get();
+                assert!(matches!(view.key(key(KeyCode::PageDown)), Action::Redraw));
+                display_queue_at(&mut screen, &mut view, Some(100))?;
+                assert!(view.detail_actual.get() > previous, "page did not advance");
+            }
+            for index in 0..24 {
+                let line = format!("line-{index:02}");
+                assert!(
+                    observed.contains(&line),
+                    "missing {line} at {width}x{height}"
+                );
+            }
+            assert!(matches!(view.key(key(KeyCode::PageUp)), Action::Redraw));
+            display_queue_at(&mut screen, &mut view, Some(100))?;
+            assert!(view.detail_actual.get() < view.detail_max.get());
+            assert!(!view.busy && !view.editing);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn page_keys_use_visible_detail_height_in_inbox_and_notices() -> Result<()> {
+        for kind in ["inbox", "notice"] {
+            let mut view = View::new();
+            view.list_focus = false;
+            if kind == "inbox" {
+                view.inbox_view = true;
+                view.inbox_loaded = true;
+                view.inbox.push(serde_json::from_value(serde_json::json!({
+                    "id": 1,
+                    "message": {"identity":"m", "channel":"team", "sender":"a",
+                        "target":{"kind":"participant","name":"operator"}, "body":"x".repeat(500)}
+                }))?);
+            } else {
+                view.notice_view = true;
+                view.notice_loaded = true;
+                view.notices.push(serde_json::from_value(serde_json::json!({
+                    "id":1, "notice":{"identity":"n", "agent":"a", "work":"work", "result":"x".repeat(500)},
+                    "dismissed":false
+                }))?);
+            }
+            let mut screen = Terminal::new(ratatui::backend::TestBackend::new(40, 12))?;
+            display_queue_at(&mut screen, &mut view, Some(100))?;
+            assert_eq!(view.detail_page_step.get(), 3, "{kind}");
+            assert!(
+                view.detail_max.get() > view.detail_page_step.get(),
+                "{kind}"
+            );
+            assert!(matches!(view.key(key(KeyCode::PageDown)), Action::Redraw));
+            display_queue_at(&mut screen, &mut view, Some(100))?;
+            assert_eq!(view.detail_actual.get(), 3, "{kind}");
+            assert!(matches!(view.key(key(KeyCode::PageUp)), Action::Redraw));
+            display_queue_at(&mut screen, &mut view, Some(100))?;
+            assert_eq!(view.detail_actual.get(), 0, "{kind}");
+            assert!(!view.busy && !view.editing);
         }
         Ok(())
     }

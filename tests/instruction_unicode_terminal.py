@@ -54,6 +54,21 @@ def main():
                     time.sleep(0.05)
                 else:
                     raise AssertionError(f"caret fixture not rendered: {screen()}")
+                # At 40 columns the default-recipient hint wraps before the
+                # draft. The block cursor must still follow the draft row.
+                tmux("resize-window", "-t", "aviary:", "-x", "40", "-y", "12")
+                deadline = time.monotonic() + 8
+                while time.monotonic() < deadline:
+                    lines = screen().splitlines()
+                    if "A鳥" in lines and any("Destination: all · group" in line for line in lines):
+                        row = lines.index("A鳥")
+                        cursor = tmux("display-message", "-p", "-t", "aviary:", "#{cursor_x},#{cursor_y},#{cursor_flag}").stdout.strip()
+                        if cursor == f"3,{row},1":
+                            assert row + 1 < len(lines) and "^" not in lines[row + 1], lines
+                            break
+                    time.sleep(0.05)
+                else:
+                    raise AssertionError(f"narrow composer cursor missing: {screen()}")
                 tmux("send-keys", "-t", "aviary:", "Left")
                 deadline = time.monotonic() + 8
                 while time.monotonic() < deadline:
@@ -64,6 +79,7 @@ def main():
                 else:
                     raise AssertionError(f"cursor did not move onto wide grapheme: {cursor}")
                 tmux("send-keys", "-t", "aviary:", "Escape")
+                tmux("resize-window", "-t", "aviary:", "-x", "80", "-y", "24")
                 service.call({"op": "submit", "request": {"identity": "cursor-custom", "agent": "a", "question": "Cursor decision", "options": []}})
                 deadline = time.monotonic() + 8
                 while "Cursor decision" not in screen():
