@@ -505,3 +505,89 @@ impl Storage {
         Ok(result)
     }
 }
+
+#[cfg(test)]
+mod deferral_criteria_tests {
+    use super::*;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    #[tokio::test]
+    async fn repeated_deferral_with_intervening_arrival_preserves_retry_identity(
+    ) -> std::result::Result<(), Box<dyn std::error::Error>> {
+        async fn call(storage: &Storage, operation: Value) -> Result<Value> {
+            storage.handle(serde_json::from_value(operation)?).await
+        }
+        async fn ids(
+            storage: &Storage,
+        ) -> std::result::Result<Vec<i64>, Box<dyn std::error::Error>> {
+            let page = call(storage, json!({"op": "decision_queue"})).await?;
+            page["requests"]
+                .as_array()
+                .ok_or("missing queue")?
+                .iter()
+                .map(|item| item["id"].as_i64().ok_or_else(|| "missing id".into()))
+                .collect()
+        }
+        let nonce = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos();
+        let directory =
+            std::env::temp_dir().join(format!("aviary-deferral-{}-{nonce}", std::process::id()));
+        std::fs::create_dir(&directory)?;
+        let path = directory.join("state.sqlite");
+        let database = path.to_str().ok_or("database path is not UTF-8")?;
+        let mut storage = Storage::open(database).await?;
+        let submit = |identity: &str| {
+            json!({"op":"submit", "request":{
+                "identity":identity, "agent":"requester", "question":"Proceed?", "options":[], "importance":3
+            }})
+        };
+        let first = call(&storage, submit("first")).await?["id"]
+            .as_i64()
+            .ok_or("first id")?;
+        let second = call(&storage, submit("second")).await?["id"]
+            .as_i64()
+            .ok_or("second id")?;
+        let once = json!({"op":"defer_decision", "id":first, "identity":"defer-once"});
+        let twice = json!({"op":"defer_decision", "id":first, "identity":"defer-twice"});
+        let first_receipt = call(&storage, once.clone()).await?;
+        assert_eq!(ids(&storage).await?, vec![second, first]);
+        let third = call(&storage, submit("third")).await?["id"]
+            .as_i64()
+            .ok_or("third id")?;
+        assert_eq!(ids(&storage).await?, vec![second, first, third]);
+        let second_receipt = call(&storage, twice.clone()).await?;
+        assert_ne!(first_receipt["event_id"], second_receipt["event_id"]);
+        assert_eq!(ids(&storage).await?, vec![second, third, first]);
+        assert_eq!(call(&storage, once.clone()).await?, first_receipt);
+        assert_eq!(call(&storage, twice.clone()).await?, second_receipt);
+        assert_eq!(ids(&storage).await?, vec![second, third, first]);
+        assert!(call(&storage, json!({"op":"get", "id":first})).await?["answer"].is_null());
+        let events = call(
+            &storage,
+            json!({"op":"decision_events", "agent":"requester"}),
+        )
+        .await?;
+        let entries = events["events"].as_array().ok_or("missing events")?;
+        assert_eq!(entries.len(), 2);
+        assert_eq!(entries[0]["id"], first_receipt["event_id"]);
+        assert_eq!(entries[1]["id"], second_receipt["event_id"]);
+        assert!(entries
+            .iter()
+            .all(|event| event["request_id"] == first && event["kind"] == "deferred"));
+        storage.pool.close().await;
+        storage = Storage::open(database).await?;
+        assert_eq!(ids(&storage).await?, vec![second, third, first]);
+        assert_eq!(call(&storage, once).await?, first_receipt);
+        assert_eq!(call(&storage, twice).await?, second_receipt);
+        assert_eq!(
+            call(
+                &storage,
+                json!({"op":"decision_events", "agent":"requester"})
+            )
+            .await?,
+            events
+        );
+        storage.pool.close().await;
+        std::fs::remove_dir_all(directory)?;
+        Ok(())
+    }
+}
