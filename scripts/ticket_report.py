@@ -58,8 +58,26 @@ def scope_hashes(text):
 def evidence_current(item):
     paths = item.get('affected_paths')
     revision = item.get('revision')
+    record = item.get('record')
     if not isinstance(paths, list) or not paths or not isinstance(revision, str) or not re.fullmatch(r'(?:[0-9a-f]{40}|[0-9a-f]{64})', revision):
         return False
+    if not isinstance(record, str) or not record.strip():
+        return False
+    # External records remain subject to the human evidence review. A local
+    # record must exist in Git and be unchanged in the current worktree so a
+    # missing or uncommitted file cannot certify a ticket.
+    if not record.startswith(('https://', 'http://')):
+        record_path = record.split('#', 1)[0]
+        if not record_path or record_path.startswith(('-', ':', '/')) or '..' in Path(record_path).parts:
+            return False
+        literal_record = f':(literal){record_path}'
+        tracked_record = subprocess.run(['git', 'ls-files', '--error-unmatch', '--', literal_record], cwd=ROOT, capture_output=True)
+        unchanged_record = subprocess.run(['git', 'diff', '--quiet', 'HEAD', '--', literal_record], cwd=ROOT, capture_output=True)
+        unchanged_index = subprocess.run(['git', 'diff', '--cached', '--quiet', 'HEAD', '--', literal_record], cwd=ROOT, capture_output=True)
+        record_file = ROOT / record_path
+        if (tracked_record.returncode != 0 or unchanged_record.returncode != 0 or unchanged_index.returncode != 0
+                or not record_file.is_file() or record_file.resolve() != record_file):
+            return False
     if any(not isinstance(p, str) or not p or p.startswith(('-', ':', '/')) or '..' in Path(p).parts for p in paths):
         return False
     valid = subprocess.run(['git', 'merge-base', '--is-ancestor', revision, 'HEAD'], cwd=ROOT, capture_output=True)
@@ -72,24 +90,35 @@ def evidence_current(item):
         if tracked.returncode != 0 or not tracked.stdout:
             return False
     changed = subprocess.run(['git', 'diff', '--quiet', revision, '--', *literal_paths], cwd=ROOT, capture_output=True)
+    staged = subprocess.run(['git', 'diff', '--cached', '--quiet', revision, '--', *literal_paths], cwd=ROOT, capture_output=True)
     untracked = subprocess.run(['git', 'ls-files', '--others', '--exclude-standard', '--', *literal_paths], cwd=ROOT, capture_output=True)
-    return changed.returncode == 0 and untracked.returncode == 0 and not untracked.stdout
+    return changed.returncode == 0 and staged.returncode == 0 and untracked.returncode == 0 and not untracked.stdout
 
 
 def complete(ticket, is_current=evidence_current):
     criteria = ticket.get('criteria', [])
-    if not ticket.get('criteria_reviewed') or not criteria:
+    if ticket.get('criteria_reviewed') is not True or not isinstance(criteria, list) or not criteria:
         return False
     for criterion in criteria:
-        if not criterion.get('description') or not criterion.get('requirements') or not criterion.get('tests'):
+        if not isinstance(criterion, dict):
             return False
+        if not isinstance(criterion.get('description'), str) or not criterion['description'].strip():
+            return False
+        for field in ('requirements', 'tests'):
+            values = criterion.get(field)
+            if (not isinstance(values, list) or not values
+                    or any(not isinstance(value, str) or not value.strip() for value in values)):
+                return False
         evidence = criterion.get('evidence', [])
-        if not evidence:
+        if not isinstance(evidence, list) or not evidence:
             return False
         for item in evidence:
-            if item.get('result') != 'PASS' or not is_current(item):
+            if not isinstance(item, dict) or item.get('result') != 'PASS':
                 return False
-            if not all(item.get(field) for field in ('procedure', 'environment', 'record')):
+            if not all(isinstance(item.get(field), str) and item[field].strip()
+                       for field in ('procedure', 'environment', 'record')):
+                return False
+            if not is_current(item):
                 return False
     return True
 

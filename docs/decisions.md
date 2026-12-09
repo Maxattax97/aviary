@@ -30,6 +30,18 @@ For L-03, the initial correction scope is an answered decision. A fresh, globall
 
 The V2 duplicate-attention prototype groups decisions only when their question, options, explanation, context, action details, activity, recommendation and rationale match exactly. Caller identity, requester label and importance are excluded from matching. Each original request, retry key and answer remains independent; grouping alone never answers another requester. The main queue's representative is its highest-effective-priority pending member, breaking ties by existing queue position and ID. The resurfacing view instead targets the oldest due member, reports due and overall pending counts, and acknowledges only that original. Additive grouped reads and bounded member inspection retain the original individual reads for compatibility. `G` inspects original requesters and answer states. Grouping scans and sorts retained decision content and has not been benchmarked for large stores. Representative operator evaluation remains open.
 
+The provisional SYS-115 service read selects a group's representative from
+pending members at or below the requested effective-priority threshold; counts
+still describe the whole group. It is a distinct read operation so older
+services cannot silently treat the filter as an unfiltered request. The normal
+queue remains unchanged. The [filter plan](priority-filter-design.md) records
+the remaining terminal, compatibility and verification work.
+The terminal uses `F` followed by a maximum 0–5 or `a` for all. Filter
+changes reset the page and advance the refresh generation; a held answer must
+be resumed or discarded before changing the filter. An unsupported or failed
+filtered read stays unavailable rather than displaying the prior unfiltered
+page. The active threshold is shown in the heading.
+
 For V2 periodic decision resurfacing, the [implementation plan](resurfacing-design.md) specifies an opt-in, reviewable policy and an explicit acknowledgment lifecycle. The service provides the policy, due-item reads and retry-safe acknowledgment, disabled by default; schema 13 adds policy and anchor tables. Deferral resets the anchor transactionally. The terminal provides a due view, an acknowledgment retry and a boundary-driven refresh, with policy changes configured via CLI. Representative operator review and full acceptance remain open. Older services cannot open the migrated schema.
 
 ## Mouse-wheel terminal interaction (2026-11-19; proposed)
@@ -505,6 +517,12 @@ The selected queue behavior is one pending list, with a deferral moving the item
 
 Prioritize in-flight visibility in V1. Explore a work-first extension of the existing overview to surface blocked work, stale updates and missing status. Defer dictation, operator-facing message receipts, linked decision supersession, standing approvals, listener feedback and notice-dismissal feedback to V2. Retire US-112 and US-114. Keep command or dialog details optional in US-111.
 
+For initial SYS-128 recovery, an agent can retain its notice ID and read its
+notice-rooted `history_page` outcomes with `root_first:true`, then verify the
+returned ID. The stored dismissal flag is not an action-completion receipt.
+This read does not provide a notification. Agent workflow and broader
+acceptance remain open.
+
 Aviary integrations use a harness-neutral contract and portable guidance. US-089 and US-090 are historical reports retired from the product story catalog. The related Firstmate references and T-092 record the earlier investigation scope. The underlying Aviary protocol behavior in US-088 remains in V1.
 
 ## Open baseline decisions
@@ -553,7 +571,7 @@ For P-14.1, schema 10 stores service wall-clock Unix seconds when a decision or 
 
 The P-14.3 navigation uses `i` and `n` in any primary queue to switch to Inbox or Notices; pressing the shortcut for the current view returns to Decisions. `m` opens or resumes an instruction composer from any primary queue. Active composer and custom-answer text consume these characters as text.
 
-The P-14.4 notice contract accepts an optional integer priority from 0 to 5, matching the decision importance range. Missing means unspecified, not zero. The value is part of the immutable retry payload and is displayed without changing notice order. Old payloads omit the field and retain the same serialized retry identity. Upgrade the service and terminal together before sending the new field: an older terminal rejects notice payloads with unknown fields.
+The P-14.4 notice contract accepts an optional integer priority from 0 to 5, matching the decision importance range. Missing means unspecified, not zero. The value is part of the immutable retry payload. Old payloads omit the field and retain the same serialized retry identity. Upgrade the service and terminal together before sending the new field: an older terminal rejects notice payloads with unknown fields. P-16.4 subsequently orders the notice view by this priority.
 The P-14.5 decision contract accepts an optional nonempty `action_detail` string. The exact submitted string is stored and participates in retry comparison; omission keeps the prior serialized shape. The terminal labels its display as escaped, representing control characters and backslashes visibly while preserving the original string for protocol retrieval. It is searchable, and neither submission nor answer executes it. Upgrade service and terminal together before using the field because older versions reject unknown decision fields. Local terminal inspection passed; representative review remains open.
 
 The P-13 extension treats shared work as a second source of in-flight work, alongside projects. `report_shared_work` explicitly records a nonempty owner list, `in_progress` or `blocked` state, meaningful update, optional decision link and service time under a stable report identity. It does not infer health, owners or progress from claims, and labels do not authenticate reporters. Identical retries return the original report even after newer reports or resolution; new reports require unresolved work. `shared_work_reports_page` returns unresolved items with their latest report and shows a linked decision only while unanswered; absent reports remain unknown. Each bounded page is an independent snapshot. In the overview, `s` shows reports and applies the same provisional stale threshold as projects; `n`/`b` traverse pages. Schema 11 is required and older services cannot reopen the migrated database. Cross-machine behavior and representative review remain open.
@@ -650,19 +668,43 @@ ordering revisions needed for swaps to agents; document separate page snapshots
 and preserve legacy readers and history semantics. Test simultaneous swaps,
 insertion, dismissal and lost acknowledgments, including rollback and restart.
 
-Build identity should identify both actual client and running service, with an explicit unknown revision when unavailable. Investigate automatic replacement only for a positively identified local service: process ownership, version comparison, remote endpoints, schema compatibility, connected agents, in-flight acknowledgments, restart failure and recovery need design and evidence. Do not assume a mismatch means a compatible upgrade or authorize a restart from this request. Agent guidance should name actors explicitly; preserve submitted content verbatim rather than rewriting it.
+Build identity should identify both actual client and running service, with an explicit unknown revision when unavailable. Investigate automatic replacement only for a positively identified local service: process ownership, version comparison, remote endpoints, schema compatibility, connected agents, in-flight acknowledgments, restart failure and recovery need design and evidence. Do not assume a mismatch means a compatible upgrade or authorize a restart from this request. Agent guidance names actors explicitly in newly authored decision questions and choices, including recommendations and custom-response examples; preserve submitted content verbatim rather than rewriting it.
 
-## Terminal editor cursor (2026-12-05)
+## List wrap increment (2026-12-05)
 
-Use the terminal block cursor as the insertion indicator. Do not draw a second
-caret below text or an underscore inside the custom answer; retain a blank cell
-at an end-of-text insertion point. Cursor movement and terminal restoration remain
-part of T-153, including editor paths not yet exercised locally.
+Decision choices wrap between the recommendation-first first choice and the
+custom-answer last choice; moving selection never submits. The unpaged active
+project list wraps between its first and last active projects. Empty project
+lists retain no selected project. In focused decision, inbox and notice lists,
+Up/Down wraps at both ends if the whole list fits on one page; Down at the last
+item of a later page reloads the first page. Up on the first page traverses
+subsequent pages to select the last item. This traversal uses independent
+snapshots, stops on a change hint, error, user input, or after 1,000 pages, and
+reports the interruption. User cancellation and change hints reload the first
+page and invalidate in-flight responses; the cancelling input is consumed. The
+same cancellation applies to bracketed paste as to key and mouse input, without
+inserting the pasted text. Traversal cannot guarantee a snapshot in the presence of
+unobserved concurrent changes. The grouped-requester list similarly traverses
+pages and wraps, stopping after 1,000 pages or on failure, cancellation or a
+change hint; stale group-page responses are rejected by their request epoch.
+Search-result navigation follows the returned cursor across pages and wraps;
+its bounded reverse traversal also stops on a change hint or interruption.
+Search pages are independent snapshots. Shared and independent work use the
+same bounded page traversal, reset the detail position when selection changes,
+and cancel an in-progress traversal on input or a change hint. A request epoch
+rejects old work-page responses even when a later traversal reuses the same
+mode and offset. Their pages also
+are independent snapshots. Full terminal verification and any remaining
+navigable-list cases remain open under SYS-140. Horizontal list
+navigation retains its existing behavior.
 
-## Decision authorship guidance (2026-12-05)
+## Detail property presentation (2026-12-05)
 
-Guide agents to name the acting person or agent in new questions and choices,
-including recommendations. Preserve submitted wording and custom answers.
+Decision and notice metadata use a right-aligned label column and bold UI-owned
+labels, retaining the colon as a non-color cue. Narrative content and choices
+continue to wrap in the existing detail pane; supplied text is never used to
+determine which spans receive label emphasis. The design does not claim
+physical-terminal or representative-operator acceptance.
 
 ## Build identity (2026-12-05)
 
@@ -685,32 +727,102 @@ storage compatibility; safe draining and rollback are also unresolved. The
 [investigation](daemon-replacement-investigation.md) records the cases, the
 operator-managed fallback and prerequisites for a future prototype.
 
-## Detail property presentation (2026-12-05)
+## Terminal editor cursor (2026-12-05)
 
-Decision and notice metadata use a right-aligned label column and bold UI-owned
-labels, retaining the colon as a non-color cue. Narrative content and choices
-continue to wrap in the existing detail pane; supplied text is never used to
-determine which spans receive label emphasis. The design does not claim
-physical-terminal or representative-operator acceptance.
+Use the terminal block cursor as the insertion indicator. Do not draw a second
+caret below text or an underscore inside the custom answer; retain a blank cell
+at an end-of-text insertion point. Cursor movement and terminal restoration remain
+part of T-153, including editor paths not yet exercised locally.
 
-## Initial list wrapping (2026-12-05)
+## Decision authorship guidance (2026-12-05)
 
-Decision choices wrap between the recommendation-first first choice and the
-custom-answer last choice; moving selection never submits. The unpaged active
-project list wraps between its first and last active projects. Empty project
-lists retain no selected project. Other lists and paging remain open.
+Guide agents to name the acting person or agent in new questions and choices,
+including recommendations. Preserve submitted wording and custom answers.
 
-## Primary queue wrapping (2026-12-05)
+## Wrapped editor header cursor (2026-12-06)
 
-Focused decision, inbox and notice lists wrap at boundaries. Reverse traversal
-across pages uses independent snapshots and stops on a change hint, read error,
-user cancellation or after 1,000 pages; cancellation reloads page zero and
-invalidates in-flight reads. Horizontal navigation retains its prior behavior.
-Other navigable lists and representative acceptance remain open.
+For editor screens rendered as paragraphs, map a logical input row to the
+visual row using Ratatui's own word-wrap line count before positioning the
+cursor or selection. Ratatui 0.29's `unstable-rendered-line-info` feature is
+used so the count follows the same wrapping rules as the renderer. The cursor
+is still withheld if the input line itself wraps or lies outside the viewport;
+full narrow-height and editor coverage remain open under P-16.9. Preserve the
+visible destination and explicit confirmation; do not silently scroll it away.
 
-## Group requester wrapping (2026-12-05)
+## Detail page-key step (2026-12-06)
 
-Up and Down traverse grouped requester pages and wrap at their boundaries.
-Reverse traversal is bounded to 1,000 pages and stops on errors, cancellation
-or change hints; request epochs reject stale group page responses. Pages remain
-independent snapshots and representative acceptance remains open.
+Page Up and Page Down in decision, inbox and notice details use the most
+recently rendered detail pane's inner height rather than the total terminal
+height. This keeps successive pages from skipping visible lines when narrow
+layouts stack the list above the detail or when status text changes the footer.
+
+### P-06 scoped round-robin registration candidate (2026-12-07)
+
+The uncommitted candidate registers only PUSH and DEALER connections for
+round-robin sends; ROUTER routes by identity and PULL does not send. This
+prevents unused entries for those latter socket types. It does not resolve
+PUSH/DEALER churn, cancellation, session replacement or subscriber fencing.
+Acceptance remains open pending the normal-entry and broader P-06 verification
+in [the candidate evidence](evidence/p06-router-scheduling-candidate-2026-12-07.md).
+
+A separate P-06 fair-queue experiment uses insertion generations and removes
+stale ready entries, but is not accepted: its key-only backend callbacks still
+race replacement. The review patch and controlled test evidence are in
+[evidence](evidence/p06-fair-queue-experiment-2026-12-07.md); session fencing
+must span the queue, backend and service before integration.
+
+A temporary writer-session experiment fences one delayed writer-failure case
+and reclaims its map on normal disconnect, but its synchronous map operations
+under a mutex and its unfenced receive and service paths are not accepted. See
+[the experiment](evidence/p06-writer-session-experiment-2026-12-07.md).
+
+Do not release peer-map guards by creating a fresh futures mpsc sender clone per
+send: the isolated [sender-clone experiment](evidence/p06-cloned-sender-experiment-2026-12-07.md)
+accepted 100 messages into an unread capacity-one queue. A shared bounded send
+resource and session-fenced outcomes still need design and verification.
+
+A standalone shared-sender experiment avoids the observed per-send sender-clone
+capacity bypass, but old in-flight sends and the distinction between a busy
+sender lock and a full notification queue remain unresolved. See
+[the evidence](evidence/p06-shared-sender-prototype-2026-12-07.md); it is not
+an adopted transport design.
+
+A busy shared-sender lock must not be treated as an already-queued hint or a
+confirmed disconnection without a verified policy: the current subscriber
+loop assigns those meanings to `BufferFull` and other errors respectively.
+The standalone retirement experiment remains exploratory; see
+[its evidence](evidence/p06-shared-sender-prototype-2026-12-07.md).
+
+An isolated backend experiment combines a shared bounded sender with
+reference-identity checks for failed sends and writers, but remains unaccepted:
+receive callbacks, successful old sends, cancellation and subscriber busy
+handling are not fenced. See [the experiment](evidence/p06-shared-backend-experiment-2026-12-07.md).
+
+The temporary P-06 receive experiment carries a session token to generic
+backend EOF callbacks, but stream items, read errors and service monitoring
+remain unfenced. It is not accepted; see
+[the evidence](evidence/p06-receive-session-experiment-2026-12-07.md).
+
+The experimental ROUTER can carry a session token from receive to a
+session-checked enqueue; it is not adopted. The service must carry identity
+through asynchronous storage work and subscriber bookkeeping, not only check at
+receipt. See [the tagged-reply experiment](evidence/p06-tagged-reply-experiment-2026-12-07.md).
+
+An isolated P-06 service experiment carries session identity through replies
+and subscriber/used-peer bookkeeping. It is not adopted because busy-queue
+retry and other transport/session paths remain unresolved. See
+[the experiment](evidence/p06-service-session-experiment-2026-12-07.md).
+
+An isolated candidate distinguishes a busy shared sender from a full queue and
+uses one event-driven hint waiter per subscriber session. This is not adopted:
+combined service retry, lifecycle, race and acceptance evidence is still
+missing. See [the experiment](evidence/p06-busy-retry-experiment-2026-12-07.md).
+
+The temporary busy-retry candidate factors notification handling into one
+helper; an in-memory test exercises it after a committed mutation. This is not
+adopted or live-verified. See [the combined experiment](evidence/p06-combined-busy-experiment-2026-12-07.md).
+
+A temporary P-06 service-loop experiment uses synthetic framed peers to combine
+request parsing, durable storage and a busy hint retry. It is not adopted or a
+substitute for normal listener and live acceptance; see
+[the evidence](evidence/p06-service-loop-experiment-2026-12-07.md).

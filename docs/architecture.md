@@ -121,7 +121,7 @@ A future terminal can render a vertically navigable list and detail regions, fet
 
 The proposed mouse-wheel interaction (US-092 / SYS-085) is implemented in the terminal presentation layer: crossterm events move focused list selection by three rows or content by three visible lines, while the paginated decision-detail view moves one page per event. Events outside the focused pane's content area and at boundaries have no effect. Terminal mouse reporting remains a configuration-specific capability; see T-094 and the recorded PTY/tmux evidence. This implementation increment does not approve the proposed V1 baseline.
 
-New operator feedback proposes a terminal presentation layer that preserves line breaks, wraps content to pane width, exposes labeled decision properties and a human-readable received age, and uses a visible block cursor with familiar line-editing controls. These are interface obligations to evaluate; they do not select a Markdown renderer, a universal line-length limit, a specific color/table layout, or behavior for every terminal emulator. User-supplied text must remain data and must not change terminal styles. The report that a line beginning with `>` appeared green is an unverified defect report with no established cause.
+New operator feedback proposes a terminal presentation layer that preserves line breaks, wraps content to pane width, exposes labeled decision properties and a human-readable received age, and uses one visible block cursor at the insertion point with familiar line-editing controls, without a redundant caret. These are interface obligations to evaluate; they do not select a Markdown renderer, a universal line-length limit, a specific color/table layout, or behavior for every terminal emulator. User-supplied text must remain data and must not change terminal styles. The report that a line beginning with `>` appeared green is an unverified defect report with no established cause.
 
 The decision wire model should distinguish general context from an optional recommendation and its rationale. The service and terminal accept and display context when no recommendation exists (SYS-083). Any change must be coordinated across service, CLI, terminal, portable skill, and schema/version compatibility. The portable skill may guide useful priority assignments and answer choices, but priority mapping, Eisenhower categories, external ticket mappings, and dependency/blocking rules remain product decisions. Timestamps should describe received time and age without silently substituting priority for age.
 
@@ -146,3 +146,11 @@ For each slice, update the service contract, CLI reference and portable skill al
 ## Operator feedback allocation
 
 The terminal owns property alignment, accessible emphasis, human-readable time and duration presentation, recommendation distinction and list wrapping; stored timestamps and submitted text retain their existing meaning. The service owns durable notice ordering and stale-safe changes; the CLI and portable skill expose the agent workflow, with compatible paging and existing records preserved. Build identity must describe each running binary through a coordinated client/service interface. Local daemon replacement remains a feasibility investigation: process ownership, compatibility and recovery boundaries are not yet designed, and remote services are not candidates for automatic replacement.
+
+The notice queue stores durable positions and per-notice ordering revisions.
+The service orders numeric priorities descending, then unspecified, and orders
+ties by position; a version-checked, idempotent swap changes only two open
+notices in the same priority group. A schema migration initializes positions
+from existing IDs. Separate page reads can observe different snapshots; history
+retains its existing record-ID order. A change hint prompts terminals to reread
+the durable notice page rather than treating the hint as state.

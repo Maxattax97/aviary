@@ -37,6 +37,26 @@ class CompletionTest(unittest.TestCase):
         self.ticket['criteria_reviewed'] = False
         self.assertFalse(report.complete(self.ticket, lambda item: True))
 
+    def test_malformed_attestations_remain_open(self):
+        self.ticket['criteria_reviewed'] = 'false'
+        self.assertFalse(report.complete(self.ticket, lambda item: True))
+        self.ticket['criteria_reviewed'] = True
+        for field in ('requirements', 'tests', 'evidence'):
+            original = self.criterion[field]
+            for invalid in ('not a list', [], [None]):
+                self.criterion[field] = invalid
+                self.assertFalse(report.complete(self.ticket, lambda item: True), (field, invalid))
+            self.criterion[field] = original
+        for field in ('description',):
+            self.criterion[field] = '  '
+            self.assertFalse(report.complete(self.ticket, lambda item: True))
+        self.criterion['description'] = 'observable behavior'
+        for field in ('procedure', 'environment', 'record'):
+            original = self.evidence[field]
+            self.evidence[field] = True
+            self.assertFalse(report.complete(self.ticket, lambda item: True), field)
+            self.evidence[field] = original
+
     def test_inventory_excludes_groups_and_assigns_prerequisites(self):
         text = '| SL-01 | P1 | — | scope | x | y |\n| P-10 | P0 | P-10.4 | V1 | x | y | z |\n| L-11 | P1 | V1-21 | scope | x | y |\n| L-19 | P3 | P-09.1 | V2 | scope | x | y |'
         self.assertEqual(report.inventory(text), {'SL-01': 'V1', 'L-11': 'V3', 'L-19': 'V2'})
@@ -58,13 +78,28 @@ class FreshnessTest(unittest.TestCase):
             git('config', 'user.email', 'test@example.invalid')
             (root / 'src').mkdir()
             (root / 'src' / 'code').write_text('original')
-            git('add', 'src/code')
+            (root / 'evidence.md').write_text('passing result')
+            (root / 'linked.md').symlink_to('evidence.md')
+            git('add', 'src/code', 'evidence.md', 'linked.md')
             git('commit', '-qm', 'baseline')
             revision = git('rev-parse', 'HEAD')
             old_root = report.ROOT
             report.ROOT = root
             self.addCleanup(setattr, report, 'ROOT', old_root)
-            evidence = {'revision': revision, 'affected_paths': ['src']}
+            evidence = {'revision': revision, 'affected_paths': ['src'], 'record': 'evidence.md#result'}
+            self.assertTrue(report.evidence_current(evidence))
+            for record in ('missing.md', '../outside', ':bad', '/absolute', ''):
+                self.assertFalse(report.evidence_current({**evidence, 'record': record}), record)
+            (root / 'untracked.md').write_text('uncommitted result')
+            self.assertFalse(report.evidence_current({**evidence, 'record': 'untracked.md'}))
+            self.assertFalse(report.evidence_current({**evidence, 'record': 'linked.md'}))
+            (root / 'evidence.md').write_text('changed result')
+            self.assertFalse(report.evidence_current(evidence))
+            git('add', 'evidence.md')
+            self.assertFalse(report.evidence_current(evidence))
+            (root / 'evidence.md').write_text('passing result')
+            self.assertFalse(report.evidence_current(evidence))  # The index still differs.
+            git('add', 'evidence.md')
             self.assertTrue(report.evidence_current(evidence))
             for invalid in (['src', 'missing'], ['s*'], [':(exclude)src'], ['../outside'], ['-bad'], 'src'):
                 self.assertFalse(report.evidence_current({**evidence, 'affected_paths': invalid}))
@@ -73,6 +108,9 @@ class FreshnessTest(unittest.TestCase):
             self.assertFalse(report.evidence_current(evidence))
             git('add', 'src/code')
             self.assertFalse(report.evidence_current(evidence))
+            (root / 'src' / 'code').write_text('original')
+            self.assertFalse(report.evidence_current(evidence))  # Staged changes still differ.
+            (root / 'src' / 'code').write_text('changed')
             git('commit', '-qm', 'change')
             self.assertFalse(report.evidence_current(evidence))
             evidence['revision'] = git('rev-parse', 'HEAD')

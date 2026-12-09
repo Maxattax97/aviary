@@ -2,6 +2,8 @@
 
 This backlog records the approved requirements and their implementation and verification work. Requirements are only partially exercised until their full acceptance criteria are met. Test IDs are defined in [verification](verification.md).
 
+The binary completion count and criterion-level evidence procedure are defined in [ticket completion](ticket-completion.md); prose state in these tables is progress context, not a completion count.
+
 ## How to pick the next ticket
 
 Read priority within the ticket's release. Pick the highest-priority ready ticket in the active release. If it is blocked, do the prerequisite work needed to unblock it at the same effective priority. Ticket state determines what work remains. For delivery groups, the priority shown is the highest of their implementation tickets.
@@ -173,7 +175,7 @@ Each item has one primary implementation ticket in the [traceability matrix](tra
 | L-01.2 | P1 | P-02 | V2 | Resurface eligible low-priority work | — | [Policy and terminal view](resurfacing-design.md) prototyped; local timing and reconnect checks exercised. Broader clock, remote and representative operator acceptance remain open. SYS-109 / T-118 |
 | L-01.3 | P1 | V1-01 | V2 | Group duplicate requests | — | Exact-content grouping, requester-state inspection, independent answers, paging and reconnect locally exercised in the terminal; grouped resurfacing and individual acknowledgment locally exercised. Representative operator, remote and broader acceptance remain open. SYS-110 / T-119 |
 | L-05.1 | P3 | V1-12 | V2 | Customize keyboard bindings | SYS-020 | Verify persistence and conflict reporting. SYS-114 / T-123 |
-| L-05.2 | P2 | V1-02 | V2 | Filter the queue by priority | SYS-002 | Verify supported filters leave stored order and priority intact. SYS-115 / T-124 |
+| L-05.2 | P2 | V1-02 | V2 | Filter the queue by priority | SYS-002 | Local tmux filtering, multi-page wrap, clearing and one pre-filter service compatibility case exercised; broader failure races and representative operator acceptance remain open. SYS-115 / T-124 |
 | L-05.3 | P2 | V1-24, V1-30 | V2 | Open a request from overview and return to position | SYS-050, SYS-056 | Verify the operator returns to the previous place. SYS-116 / T-125 |
 | L-09.1 | P2 | V1-20 | V3 | Identify noisy or unhelpful sources | — | Verify the operator can identify sources and interpret the evidence. SYS-129 / T-138 |
 | L-09.2 | P1 | V1-10 | V3 | Surface unresolved requests and communication failures | — | Distinguish missing responses from known delivery failures. SYS-132 / T-141 |
@@ -181,7 +183,7 @@ Each item has one primary implementation ticket in the [traceability matrix](tra
 | L-10.2 | P2 | L-10.1, L-04 | V3 | Correlate structured autonomous delegation | — | Verify an agent can delegate and retrieve its correlated response without an orchestrator agent. SYS-131 / T-140 |
 | L-20.1 | P1 | P-11.1 | V2 | Show per-recipient acknowledgments to the operator | — | Service and message-history recipient states, paging, refresh and recovery locally exercised; representative operator and remote acceptance remain open. SYS-123 / T-132 |
 | L-20.2 | P2 | V1-07 | V2 | Report audience and listener evidence | SYS-040 | Message acknowledgment and terminal feedback report the locally verified snapshot count and unknown presence; known presence evidence remains open. SYS-126, SYS-127 / T-135, T-136 |
-| L-20.3 | P2 | V1-11 | V2 | Deliver notice-dismissal feedback | SYS-017 | Recover dismissal after sender disconnection and service restart. SYS-128 / T-137 |
+| L-20.3 | P2 | V1-11 | V2 | Deliver notice-dismissal feedback | SYS-017 | Fresh CLI recovers a notice-rooted dismissal after restart and unrelated reorder, even with multi-page activity; portable guidance describes the lookup. Representative agent, remote and broader acceptance remain open. SYS-128 / T-137 |
 | L-21.1 | P2 | P-11.3 | V2 | Explicitly supersede a decision with a linked message | — | Verify normal follow-ups and already answered decisions retain their existing state. SYS-124 / T-133 |
 | L-21.2 | P2 | — | V2 | Define standing approvals and revocation | open approval policy | Verify scope, revocation and the report-back contract with the caller. SYS-125 / T-134 |
 
@@ -195,7 +197,7 @@ Active V1 scope. P-16.8 is a feasibility investigation; any replacement design m
 | P-16.2 | P2 | P-09.3 | V1 | Clarify recommendation presentation | SYS-137 / T-146 | Recommendation and no-recommendation rendering and explicit confirmation exercised locally; representative operator acceptance remains open. |
 | P-16.3 | P2 | P-14.1 | V1 | Format timestamps and durations | SYS-138 / T-147 | Controlled offset and duration checks and live receipt-age redraw passed locally without record or queue-order changes; broader platform and operator acceptance remain open. |
 | P-16.4 | P2 | P-14.4, P-01 | V1 | Order and reorder notices | SYS-139 / T-148 | Priority order, revision-checked swaps, migration and live local refresh exercised; revision-bound evidence and broader acceptance remain open. |
-| P-16.5 | P2 | P-04 | V1 | Wrap list navigation | SYS-140 / T-149 | Choice, project, primary queue and grouped-requester wrapping exercised locally; search, work lists and broader acceptance remain open. |
+| P-16.5 | P2 | P-04 | V1 | Wrap list navigation | SYS-140 / T-149 | Choices, projects, queues, grouped requesters, search and work traversal implemented; multi-page search, queue, shared and independent work wrapping exercised in local tmux. Live cancellation, concurrent mutation and broader acceptance remain open. |
 | P-16.6 | P2 | V1-14 | V1 | Expose client and service build identities | SYS-141 / T-150 | Distinct client/service revisions and old-service fallback exercised locally in CLI and tmux; revision-bound and representative acceptance remain open. |
 | P-16.7 | P2 | P-09.3 | V1 | Clarify decision authorship guidance | SYS-142 / T-151 | Portable guidance and installed decision example exercised locally, including a recommendation and unchanged custom answer; representative guidance review remains open. |
 | P-16.8 | P2 | P-16.6, P-15.1 | V1 | Investigate safe local daemon replacement | SYS-143 / T-152 | Source investigation against bc4e396 recommends no automatic replacement with current mechanisms; criterion audit and acceptance remain open. |

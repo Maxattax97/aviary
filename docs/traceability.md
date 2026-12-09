@@ -10,7 +10,7 @@
 | SYS-002 | US-003 | V1 | T-002 (test) | V1-02 | Draft / not run |
 | SYS-003 | US-004 | V1 | T-003 (inspection/test) | V1-03 | Draft / not run |
 | SYS-004 | US-005 | V1 | T-004 (test) | V1-03 | Draft / not run |
-| SYS-005 | US-006 | V1 | T-005 (test) | V1-04 | Draft / not run |
+| SYS-005 | US-006 | V1 | T-005 (test) | V1-04 | Repeated deferral and retry exercised at storage level; service, terminal and revision-bound acceptance open |
 | SYS-006 | US-011, US-014 | V1 | T-006 (test) | V1-05 | Draft / not run |
 | SYS-007 | US-012 | V1 | T-007 (test) | SL-03, V1-05 | Partial / full acceptance not run |
 | SYS-008 | US-013 | V1 | T-008 (test) | SL-03, V1-06 | Partial / full acceptance not run |
@@ -120,7 +120,7 @@
 | SYS-112 | US-018 | V2 | T-121 | L-03 | Service and recipient discovery locally exercised; terminal and broader acceptance open |
 | SYS-113 | US-026 | V2 | T-122 | L-04 | Two-agent service exchange locally exercised; broader failure, remote and agent acceptance open |
 | SYS-114 | US-032 | V2 | T-123 | L-05.1 | Planned / not run |
-| SYS-115 | US-032 | V2 | T-124 | L-05.2 | Planned / not run |
+| SYS-115 | US-032 | V2 | T-124 | L-05.2 | Local tmux filtering, paging and clearing plus one old-service case exercised; failure races and broader acceptance open |
 | SYS-116 | US-033 | V2 | T-125 | L-05.3 | Planned / not run |
 | SYS-117 | US-050 | V2 | T-126 | L-06 | Planned / not run |
 | SYS-118 | US-052 | V2 | T-127 | L-07 | Planned / not run |
@@ -133,7 +133,7 @@
 | SYS-125 | US-110 | V2 | T-134 | L-21.2 | Planned / not run |
 | SYS-126 | US-115 | V2 | T-135 | L-20.2 | Direct and group acknowledgment counts locally exercised; broader acceptance open |
 | SYS-127 | US-115 | V2 | T-136 | L-20.2 | Unknown presence locally reported; known-presence evidence remains open |
-| SYS-128 | US-116 | V2 | T-137 | L-20.3 | Planned / not run |
+| SYS-128 | US-116 | V2 | T-137 | L-20.3 | Notice-rooted dismissal lookup exercised locally after restart and reorder; representative agent and remote acceptance open |
 | SYS-129 | US-041 | V3 | T-138 | L-09.1 | Planned / not run |
 | SYS-130 | US-043 | V3 | T-139 | L-10.1 | Planned / not run |
 | SYS-131 | US-043 | V3 | T-140 | L-10.2 | Planned / not run |
@@ -146,7 +146,7 @@
 | SYS-137 | US-013 | V1 | T-146 | P-16.2 | Recommendation presentation and explicit confirmation locally exercised; representative acceptance open |
 | SYS-138 | US-097 | V1 | T-147 | P-16.3 | Controlled formatting and local live redraw passed; broader platform and operator acceptance open |
 | SYS-139 | US-119 | V1 | T-148 | P-16.4 | Local ordering, swap, retry, migration and tmux refresh exercised; revision-bound and broader acceptance open. |
-| SYS-140 | US-122 | V1 | T-149 | P-16.5 | Choice, project, primary queue and grouped requester wrapping locally exercised; other lists and acceptance open |
+| SYS-140 | US-122 | V1 | T-149 | P-16.5 | Choice, project, queue, group, search and work state covered; local tmux search, queue and work paging exercised; live cancellation and broader acceptance open |
 | SYS-141 | US-123 | V1 | T-150 | P-16.6 | Build metadata and CLI/overview paths implemented; differing builds, compatibility and live terminal acceptance open |
 | SYS-142 | US-120 | V1 | T-151 | P-16.7 | Installed example and unchanged custom answer locally exercised; representative guidance review open |
 | SYS-143 | US-124 | V1 | T-152 | P-16.8 | Source investigation and conservative fallback documented against bc4e396; criterion audit and acceptance open |

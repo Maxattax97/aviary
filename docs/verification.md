@@ -1,5 +1,16 @@
 # Verification and validation plan
 
+For binary ticket completion, criterion-level evidence and release counts, use the [ticket completion workflow](ticket-completion.md). Planned, incomplete, failed, skipped and stale checks do not count as passing acceptance.
+
+2026-12-05 L-04: An isolated snapshot of `fa0ab7f`'s product and test
+changes passed `cargo test --locked -- --test-threads=1` (66 unit and 38
+integration tests), `cargo fmt --package aviary -- --check`,
+`tests/terminal_pty.py`, and `tests/skill_smoke.py` on local Linux with
+loopback. The skill check exercised an installed CLI's linked peer exchange.
+An initial isolated run failed because its legacy-schema fixtures retained the
+new table; after correcting the fixtures, the full rerun passed. This is local
+process evidence, not remote, OS-crash or representative agent acceptance.
+
 2026-12-04 L-04: `cargo test --locked -- --test-threads=1` passed 67 unit
 and 37 integration tests, including a two-agent direct request, response,
 linked follow-up and response, exchange traversal, identical retry and service
@@ -319,6 +330,15 @@ python3 tests/two_machine.py peer SERVICE_HOST:PORT TOKEN --binary /path/to/avia
 After `recovered` and before starting the peer, start `aviary wait SERVICE_HOST:PORT DECISION_ID` on the requester machine using the ID in the `ready` record. Verify it remains waiting and the decision is unanswered; interrupt that waiter, then start the same command again and keep it running. Start the peer only after the restarted waiter is running, to test retrieval of a message accepted before that client started. After the operator confirms, record the restarted waiter’s exact structured output and exit status. The script’s later fresh waiter is an additional recovery check, not a substitute for this restart. The origin observes an unavailable service and retries the identical decision and message after recovery, requiring their original IDs. Record service process identities and the actual stop/restart separately: an observed timeout alone does not prove a restart. The peer checks the message and decision, then `--operator-answer` prints an `awaiting_operator` record with the decision ID and question. On the operator machine, open `aviary tui SERVICE_HOST:PORT`, find that decision, confirm the recommended Yes answer, and close the interface; capture the actions and verify no answer existed before confirmation. The peer checks the exact answer, submits a correlated reply, and retries the identical reply. Without that flag it answers through the API, which cannot demonstrate the terminal workflow. The origin checks the persisted answer and reply, then starts a fresh `aviary wait` process and checks that it recovers the same structured answer; `waiter_recovered` appears in its completion record. This does not itself restart a previously running waiter or exercise a terminal. Both roles print IDs and hostnames; retain both outputs with the actual network setup and independently verify that the roles ran on separate machines. The test creates durable records and an immutable channel in the selected database; it does not delete them. Use a dedicated test database and a new token, and limit the service to a trusted network. Hostnames and a successful run alone do not prove identity, isolation, or encryption.
 
 `python3 tests/two_machine_smoke.py` passed with both roles and the service on the same Linux host over loopback, including a service-process kill, observed unavailability, restart with the same database, and identical retries. That validates the exercise orchestration only. The actual two-machine run, default-loopback remote reachability check, explicit non-loopback binding, network interruption, OS-crash recovery and representative operator validation remain open.
+
+On 2026-12-06 the prepared peer procedure was extended to start a fresh
+`wait-inbox` process at cursor zero after the request was accepted and compare
+its complete result with the recipient inbox page. Its completion record now
+includes `inbox_waiter_recovered`. This adds a remote retained-message recovery
+check when the procedure is actually run; it does not test a waiter already
+blocked during a network interruption, group routing, saved agent progress, or
+idle polling. The amended exercise has not yet been run with loopback or on two
+machines; the historical smoke result above predates this addition.
 
 ## Fresh source build and isolated startup (2026-11-10)
 
@@ -867,7 +887,7 @@ The linked requirements specify the test fixtures and observable pass conditions
 | T-121 | [SYS-112](requirements.md#requirements-derived-from-the-consolidated-stories) | Scenario test | Service and recipient discovery locally exercised; terminal and broader acceptance open |
 | T-122 | [SYS-113](requirements.md#requirements-derived-from-the-consolidated-stories) | Protocol demonstration | Two-agent service exchange and restart locally exercised; broader failure, remote and agent acceptance open |
 | T-123 | [SYS-114](requirements.md#requirements-derived-from-the-consolidated-stories) | Terminal demonstration | Planned |
-| T-124 | [SYS-115](requirements.md#requirements-derived-from-the-consolidated-stories) | Terminal demonstration | Planned |
+| T-124 | [SYS-115](requirements.md#requirements-derived-from-the-consolidated-stories) | Terminal demonstration | Mixed-priority tmux scenario exercised locally; compatibility and broader acceptance open |
 | T-125 | [SYS-116](requirements.md#requirements-derived-from-the-consolidated-stories) | Terminal demonstration | Planned |
 | T-126 | [SYS-117](requirements.md#requirements-derived-from-the-consolidated-stories) | Integration demonstration | Planned |
 | T-127 | [SYS-118](requirements.md#requirements-derived-from-the-consolidated-stories) | History test | Planned |
@@ -880,7 +900,7 @@ The linked requirements specify the test fixtures and observable pass conditions
 | T-134 | [SYS-125](requirements.md#requirements-derived-from-the-consolidated-stories) | Policy test | Planned |
 | T-135 | [SYS-126](requirements.md#requirements-derived-from-the-consolidated-stories) | Service integration | Direct/group counts and retry locally exercised; broader acceptance open |
 | T-136 | [SYS-127](requirements.md#requirements-derived-from-the-consolidated-stories) | Service integration | Unknown presence exercised; known presence remains unimplemented |
-| T-137 | [SYS-128](requirements.md#requirements-derived-from-the-consolidated-stories) | Restart test | Planned |
+| T-137 | [SYS-128](requirements.md#requirements-derived-from-the-consolidated-stories) | Restart test | Notice-rooted state after service restart and reorder exercised locally; representative agent and broader acceptance open |
 | T-138 | [SYS-129](requirements.md#requirements-derived-from-the-consolidated-stories) | Scenario demonstration | Planned |
 | T-139 | [SYS-130](requirements.md#requirements-derived-from-the-consolidated-stories) | Protocol test | Planned |
 | T-140 | [SYS-131](requirements.md#requirements-derived-from-the-consolidated-stories) | Protocol demonstration | Planned |
@@ -935,9 +955,19 @@ A controlled-time storage test covered one and two due originals, a pending memb
 
 `correction_service.py` exercised rejection before an answer, original-answer preservation, requester-scoped discovery, explicit receipt, identity conflict and retry, lost correction and acknowledgment replies, restart recovery, a live change-hint waiter, concurrent answer/correction and acknowledgment attempts, and bounded 350,000-character pages. A schema-13 upgrade test retained an existing answer and retry identity while adding corrections. With loopback access, `cargo test --locked -- --test-threads=1` passed 64 unit and 33 integration tests; schema fixture, decision queue, terminal, skill and Python/libzmq workflows passed locally. The normal terminal creation and integrated history/status workflows, broader concurrency, remote operation, OS-crash recovery and representative operator acceptance remain open. A stored receipt does not establish comprehension or reversal of external action. The mutating clippy-fix hook was skipped because the pre-existing untracked `aviary.sqlite.lock` makes it refuse a dirty worktree; no clippy pass is claimed.
 
-## Planned operator feedback checks (T-145–T-152)
+## Planned operator feedback checks (T-145–T-153)
 
-The acceptance cases for SYS-136–SYS-143 are in [requirements](requirements.md#operator-feedback-requirements-2026-12-04-v1). Exercise real CLI and terminal paths, controlled time and durable restart/race cases where specified. Review scannability, wording and recommendation distinction with a representative operator. Existing timestamp, navigation and recommendation evidence predates these changed criteria and must be rechecked. All eight checks are planned, not run; the upgrade investigation does not establish automatic restart feasibility or acceptance.
+The acceptance cases for SYS-136–SYS-144 are in [requirements](requirements.md#operator-feedback-requirements-2026-12-04-v1). Exercise real CLI and terminal paths, controlled time and durable restart/race cases where specified. Review scannability, wording and recommendation distinction with a representative operator. Existing timestamp, navigation and recommendation evidence predates these changed criteria and must be rechecked. Local increments and their limitations are recorded below; T-145–T-152 remain open. The upgrade investigation does not establish automatic restart feasibility or acceptance. T-153 is a planned regression across the normal composer, reply, custom answer, recipient, search and history lookup editors: verify one block cursor and no second caret while moving and editing, including supported wrapped lines and terminal cursor restoration.
+
+For T-153, a local PTY reproduction opened the normal instruction composer, entered `example`, observed the steady-block cursor control sequence and a separate visible `^` on the next line, and then exited normally. This confirms the reported duplicate cue in that composer path, not the corrected behavior or representative coverage across all editors. The fix and T-153 acceptance remain open; earlier T-083 editing evidence does not establish absence of the redundant caret.
+
+On 2026-12-05, the current dirty tree based on `813fd4c` passed
+`tests/instruction_unicode_terminal.py` with loopback access; a sandboxed attempt
+failed at socket creation with EPERM. This exercises the instruction composer
+and custom-answer editing, not the full T-153 editor and restoration matrix.
+The same tree passed `cargo test --locked -- --test-threads=1` (90 unit and 40
+integration tests; the tmux paging test was ignored). These results are not
+immutable-revision evidence.
 
 ## Atomic project priority update (2026-12-04)
 
@@ -1048,6 +1078,349 @@ returned priority corresponds to its revision. `cargo test --locked --
 local evidence, not exhaustive scheduling, future mutation-path coverage, or
 live terminal acceptance.
 
+## Completion report scope freshness (2026-12-05)
+
+The draft ticket report now hashes every backlog row in full: the implementation
+and acceptance tables place acceptance and trace in their final column, so
+excluding that column could miss changed criteria. `python3 -m unittest
+tests/ticket_report_test.py` passed five tests, including a regression changing
+that final column. `python3 scripts/ticket_report.py` validated the current dirty
+inventory and reported 0/82 V1, 0/20 V2 and 0/10 V3 tickets verified; these are
+unaudited evidence counts, not a finding that implemented behavior is absent.
+A status-only edit also requires review and hash refresh. This check does not
+independently attest the completeness or truth of the evidence register.
+
+On the same dirty checkout, `cargo test --locked -- --test-threads=1` passed
+76 unit and 39 integration tests. `python3 tests/instruction_unicode_terminal.py`
+failed before service startup because Python socket creation returned EPERM;
+this run supplies no new T-153 live-terminal evidence.
+
+P-10.1 evidence audit (2026-12-05): `tests/wait_inbox.py` covers an
+unrelated direct message followed by a direct arrival, plus a separate live
+group arrival; `tests/wait_inbox_boundary.py` observes idle inbox-read counts
+and the subscription boundary. The historical 2026-12-02 entries above report
+local passes but do not identify the tested commit or establish that all
+currently affected paths are unchanged. The draft evidence register therefore
+keeps both SYS-087/T-096 obligations open and leaves the criteria review
+incomplete while broader and remote acceptance is assessed. A current attempt
+at `python3 tests/wait_inbox.py` failed at Python socket creation with EPERM,
+before starting the service; it supplies no new routing evidence.
+
+The [unrelated-group waiter check](evidence/inbox-unrelated-group-local.md)
+adds local CLI evidence for retained and newly submitted group traffic from a
+channel excluding the waiting participant. Its timing and broader limits are
+recorded there; P-10.1 remains open.
+
+The draft completion checker also rejects mutable Git names as evidence
+revisions and treats affected paths literally, so a glob or symbolic `HEAD`
+cannot accidentally certify a different set of files or revision. Its five
+focused tests passed after those changes; they do not establish the truth or
+completeness of manually supplied evidence.
+
+## Decision authorship guidance (T-151, 2026-12-05)
+
+The portable skill now tells agents to identify the acting person or agent in
+newly authored questions and choices, illustrates a recommended choice and a
+custom response, and preserves submitted text. A local shell/JSON check ran the
+first example with a stub CLI and verified that `agent-a` appears in the
+question and both choices and that the recommendation and reason are present.
+`cargo test --locked installed_binary_exposes_matching_skill_and_reference --
+--test-threads=1` passed, confirming the installed binary exposes the bundled
+skill and reference. `cargo test --locked -- --test-threads=1` passed 76 unit and
+39 integration tests. `python3 tests/skill_smoke.py` could not start its service:
+Python socket creation returned EPERM. The stub check is not a service workflow;
+the live skill example and representative guidance review remain open.
+
+## Partial list wrapping (T-149, 2026-12-05)
+
+Decision-choice Up/Down wraps between the first displayed choice and custom
+answer; the project overview wraps among active projects. Rust key-handler and
+Ratatui test-backend tests exercise both decision boundaries and matching choice
+preview, no submission, the custom-only case, and empty, single and multiple
+project lists. The first full Rust run exposed an older test that assumed
+clamping after extra Down keys; it was updated to reach the custom choice with
+exactly twelve movements. `cargo test --locked -- --test-threads=1` then passed
+78 unit and 39 integration tests. `cargo build --locked --bins` passed.
+`python3 tests/terminal_pty.py` and `python3 tests/skill_smoke.py` both stopped
+before service startup because Python socket creation returned EPERM. Other
+navigable lists, cross-page behavior, live terminal and representative operator
+acceptance remain open; this is not a complete T-149 verification.
+
+Further T-149 increment: focused decision, inbox and notice lists wrap at both
+ends when the full list fits on one page, and Down on the last item of a later
+page requests the first page. A key-handler and Ratatui backend test checks all
+three list kinds, matching rendered previews, no submission, horizontal-key
+compatibility and first-page reload state. It does not exercise the asynchronous
+reload or Up from the first page of a multi-page list. `cargo test --locked --
+--test-threads=1` passed 79 unit and 39 integration tests, and `cargo build
+--locked --bins` passed. Both required Python terminal/skill smoke checks stopped
+at socket creation with EPERM before service startup. Reverse multi-page wrap,
+other list types, live PTY and representative acceptance remain open.
+
+Reverse queue traversal increment: Rust state tests walk three synthetic pages
+for decisions, inbox and notices, checking last selection and prior-page stack.
+They also exercise a read failure, cancellation reset, and the 1,000-page
+limit. The event loop invalidates an in-flight refresh when cancellation or a
+change hint returns to page zero. These are state tests, not an asynchronous
+service/terminal test, and pages remain independent snapshots. `cargo test
+--locked -- --test-threads=1` passed 81 unit and 39 integration tests;
+`cargo build --locked --bins` passed. The required terminal and skill Python
+smoke checks both failed at socket creation with EPERM before service startup.
+Other list types, real page-loading races, terminal behavior and representative
+operator acceptance remain open under T-149.
+
+A new opt-in `tests/paging_terminal.rs` integration test prepares a disposable
+service and an isolated tmux session, forces multiple queue pages, navigates from
+first to last and back, checks the rendered question, and checks that no decision
+was answered. `cargo test --locked --test paging_terminal --no-run` compiled
+it. The explicit run, `cargo test --locked --test paging_terminal -- --ignored
+--test-threads=1`, failed at the initial loopback listener with EPERM, before
+starting the service or tmux; its intended behavior is therefore unverified.
+A targeted existing `channel_routing_and_durable_retry` integration test also
+failed at loopback listener creation with EPERM in this execution. Separately,
+`cargo test --locked --bin aviary -- --test-threads=1` passed all 81 unit tests.
+The previous full-suite passing result is historical to that execution and does
+not override the current loopback restriction.
+
+Grouped-requester T-149 increment: Up/Down navigates across group-member pages
+and wraps at both ends; a bounded last-page traversal uses the existing group
+request epoch to reject stale responses. State tests cover empty and single
+lists, three-page reverse traversal, forward wrap, cancellation and epoch change,
+a shifted-away page and the traversal limit. `cargo test --locked --
+--test-threads=1` passed 82 unit and 39 integration tests before the final
+additional test assertions; the updated group test passed separately.
+`cargo build --locked --bins` passed. `terminal_pty.py` and `skill_smoke.py`
+failed at socket creation with EPERM before service startup. This does not
+establish live event-loop behavior, snapshot consistency across page mutations,
+search/shared-work wrapping, or representative operator acceptance.
+
+Search-result T-149 increment: Up/Down follows result cursors across pages and
+wraps; a bounded reverse scan stops on interruption, failure, a shifted-away
+page or a change hint. Tests exercise empty results, three cursor pages, last
+selection, forward wrap, cancellation, shifted-empty and traversal limit.
+Cancellation aborts the in-flight search before loading the first page; a change
+hint aborts it and offers retry. `cargo test --locked -- --test-threads=1`
+passed 83 unit and 39 integration tests; `cargo build --locked --bins` passed.
+Both required Python smoke checks failed before service startup at socket EPERM.
+The state test does not exercise asynchronous event-loop races, live terminals,
+independent-snapshot changes, or representative operator acceptance; shared
+work and other navigable lists remain open under T-149.
+
+Shared/independent work T-149 increment: Up/Down traverses pages and wraps;
+selection changes reset detail position and a bounded reverse scan stops on
+input, change hint or read failure. State tests exercise three pages for both
+work kinds, selected detail, forward wrap, cancellation, read error and the
+1,000-page limit. `cargo test --locked -- --test-threads=1` passed 84 unit and
+39 integration tests before the final additional test assertions, then the
+updated work-navigation test passed separately. `cargo build --locked --bins`
+passed. Both required Python smoke checks failed at socket creation with EPERM
+before startup. The state tests do not establish live asynchronous paging,
+mutation consistency, all other navigable-list cases or representative
+operator acceptance; T-149 remains open.
+
+Work-list refresh race audit: mode and offset alone could match an old page
+response after navigation returned to the same page. A work-page request epoch
+now advances on navigation and change hints; a unit test delivers an older result
+with the same mode and offset after a restart and checks that it is discarded,
+then checks that the current generation is accepted. `cargo test --locked --
+--test-threads=1` passed 85 unit and 39 integration tests, and `cargo build
+--locked --bins` passed. Required Python terminal and skill smoke checks again
+failed at socket creation with EPERM before startup. This unit test does not
+exercise actual event-loop timing.
+
+The T-149 handler audit identifies selectable decision, inbox and notice
+queues, decision choices, projects, grouped requesters, search results, and
+shared and independent work. Help, composer review, history and detail panes,
+and agent-status text use scroll or page positions rather than a selected item;
+they retain their existing boundary behavior. This distinction is an engineering
+interpretation of SYS-140, pending live and representative operator validation.
+
+## Recommendation marker (T-146, 2026-12-05)
+
+The terminal prefixes only the actual recommended choice with `[recommended]`
+and retains its rationale without a separate recommendation property. A
+Ratatui backend test covers a non-first original recommendation, a long marked
+choice and an unrecommended request; existing keyboard tests check the original
+answer index and explicit confirmation. `cargo test --locked -- --test-threads=1`
+passed 85 unit and 39 integration tests; `cargo build --locked --bins` passed.
+The modified Python workflow fixtures compile. `terminal_pty.py`,
+`skill_smoke.py` and `decision_slice.py` failed before service startup because
+socket creation returned EPERM. Live and representative-operator acceptance,
+including narrow physical terminals, remains open.
+
+## Detail property presentation (T-145, 2026-12-05)
+
+Decision and notice metadata now use a right-aligned label column, bold
+UI-owned labels and literal colons; narrative and choice content retain the
+existing wrapping. A Ratatui backend test checks value alignment at widths 40
+and 100, notice fields, and that supplied text resembling a label does not gain
+label emphasis. Its first fixture selected an unrelated bold list row; narrowing
+the assertion to the detail row corrected the fixture. `cargo test --locked --
+--test-threads=1` passed 86 unit and 39 integration tests; `cargo build --locked
+--bins` passed. `terminal_pty.py`, `terminal_render.py` and `skill_smoke.py`
+failed at socket creation with EPERM before service startup. Live color and
+monochrome rendering, physical terminal behavior, and representative operator
+acceptance remain open; the backend check does not establish them.
+
+## Receipt timestamp and duration format (T-147, 2026-12-05)
+
+Receipt display now uses a space-separated ISO-style date/time and the local
+offset at the recorded instant, with UTC fallback when the offset is unavailable
+or not representable in whole minutes. Missing or unrepresentable times are
+unknown; a future receipt or unavailable clock yields unknown age. Durations
+use days, hours, minutes and seconds. Controlled tests cover positive and
+negative offsets, UTC fallback, unknown and overflow cases, 850 seconds as
+`14m 10s`, and a subprocess with a fixed POSIX timezone checks winter and summer
+offsets without modifying the parent process environment. Existing backend tests
+check advancing age and unchanged ordering. `cargo test --locked --
+--test-threads=1` passed 86 unit and 39 integration tests before the added DST
+case, which passed separately. The updated live age fixture compiles. Build
+passed; `receipt_age_terminal.py`, `terminal_pty.py` and `skill_smoke.py` all
+failed at socket creation with EPERM before service startup. Live redraw and
+unchanged durable records for the updated format, other platforms and
+representative operator review remain open.
+
+## Build identities (T-150, 2026-12-05)
+
+`aviary build-info` reports the running client's embedded package version and
+nullable revision; `--service` queries additive service metadata. The overview
+build view displays client and service labels, using unknown for unavailable or
+old service data. Tests cover revision validation, invalid/missing remote data,
+matching service/client identities over local integration, and distinct and
+unknown values in the terminal formatting helper. `cargo test --locked --
+--test-threads=1` passed 89 unit and 40 integration tests; `cargo build --locked
+--bins` passed and a local `aviary build-info` reported version 0.1.0 and null
+revision. The terminal, overview and skill Python checks failed before service
+startup at socket EPERM. Distinct actually running builds, an older service,
+live terminal display and representative acceptance remain unverified. The
+revision is builder-supplied and does not prove binary provenance.
+
+On 2026-12-05, separately built binaries with synthetic 40-character `a` and
+`b` revisions were used as client and service in `tests/build_identity_running.py`.
+The CLI and an isolated tmux overview displayed their distinct identities; the
+same client reported unknown service identity for a separately built staged
+snapshot whose service response predates the build field. Each service used an
+isolated local loopback address and disposable database. Reproduce by building
+the dirty checkout twice with `AVIARY_SOURCE_REVISION` set to 40 `a` and 40 `b`
+characters, preserving each executable, then running
+`python3 tests/build_identity_running.py CLIENT_A SERVICE_B LEGACY_SERVICE A_REV B_REV`.
+The legacy binary was built from `HEAD` plus the staged diff, which has no build
+metadata. These synthetic revisions test reporting, not provenance; the dirty
+source snapshot is not an immutable revision. Representative operator and
+other-platform acceptance remain open.
+
+A separate build with a synthetic 40-hex `AVIARY_SOURCE_REVISION` reported that
+exact value through `build-info`; rebuilding without the variable restored the
+null revision. The synthetic value tests embedding only and is not a claim about
+the checkout's source. This does not yet compare independently running service
+and client builds.
+
+## Daemon replacement investigation (T-152, 2026-12-05)
+
+On the dirty tree based on `813fd4c`, inspected `startup::ensure_local`,
+`startup::verify_service`, the service info and shutdown paths in
+`src/network.rs`, the schema-version guard and migrations in `src/storage.rs`,
+and the current build metadata implementation. The resulting
+[investigation](daemon-replacement-investigation.md) evaluates the requested
+matching, mismatch, unidentified endpoint, active client, uncertain outcome,
+storage and restart cases and recommends no automatic replacement. This is
+source analysis, not an exercised replacement or rollback; evidence is not yet
+bound to an immutable revision, and T-152 remains open for acceptance review.
+
+## Notice ordering and swap (T-148, 2026-12-05)
+
+On the dirty checkout based on `0f7e6fd`, `cargo test --locked --
+--test-threads=1` passed 90 unit and 40 integration tests; the separate tmux
+paging test was ignored in that run. `tests/notice_order.py` passed locally
+with numeric priorities 0–5 and unspecified, ordered multi-page traversal,
+same-priority and unspecified swaps, cross-priority rejection, conflicting and
+stale retries, failed-write rollback, a committed but unread reply and process
+restart, competing swaps, a swap/dismissal race, revision exhaustion and a
+version-16 database upgrade retaining dismissed notices and submission IDs.
+The Rust migration test injects a schema failure, checks rollback and retained
+data, then successfully upgrades. `tests/notice_order_terminal.py` observed an
+agent swap reflected in an already-open local tmux view. The notice priority,
+schema fixture, terminal and skill smoke, partial-refresh, tmux smoke, decision
+queue, overview, message-state, message handling, shared-work, agent-status,
+follow-up, storage-limit, attention, CLI reference and Python/libzmq checks
+also passed. The first integration attempt exceeded the OS command-argument
+limit while constructing a page fixture; smaller individual payloads still
+crossed a page and the corrected test passed. The first live terminal fixture
+expected full labels that were clipped in the list; selecting by visible record
+ID corrected it. These local process and PTY checks do not establish an OS crash,
+remote network behavior, every possible race or representative operator review.
+The changes and their evidence are not yet tied to an immutable revision.
+
+## Local checkpoint recheck (2026-12-05)
+
+On the dirty checkout based on `0f7e6fd`, `cargo test --locked --
+--test-threads=1` passed 89 unit and 40 integration tests; its separate tmux
+paging test was ignored in that run. After `cargo build --locked --bins`, the
+terminal and skill smoke checks, recipient wait, correction and lost-reply,
+decision/history/inbox/notice seen-state, resurfacing and grouped resurfacing,
+decision slice, receipt age, terminal rendering, partial refresh, reconnect,
+and tmux smoke checks passed with local loopback access outside the sandbox.
+The explicitly run `cargo test --locked --test paging_terminal -- --ignored
+--test-threads=1` also passed, exercising reverse and forward wrap across
+service pages without answering. The tmux smoke fixture initially failed
+because 13 movements now wrap a 13-item list; 12 select the custom choice.
+The paging fixture initially looked for a scrolled-off question, then for title
+brackets that change with focus; it now checks the selected decision ID.
+These results are local PTY/process evidence on an uncommitted tree; they do
+not establish remote operation, OS-crash recovery or representative acceptance.
+`tests/instruction_unicode_terminal.py` also passed: it checks grapheme editing
+and the block cursor in the instruction composer and custom answer in local
+tmux. It does not cover every editor or representative terminal acceptance.
+The prescribed signal, attention, arrival, startup, storage-limit, CLI
+reference, CLI stdin, terminal history and Python/libzmq checks also passed.
+`tests/default_listener.py` skipped because port 7432 was already occupied;
+that skip is not listener evidence. With user authorization, the existing
+`aviary serve` process on that port was stopped and the check reran successfully:
+the default service listened only on 127.0.0.1:7432 and accepted a local request.
+For P-10.1, `tests/wait_inbox_boundary.py` also passed the idle inbox-read count
+and read-before-subscription race with local loopback. The wait and boundary
+results above remain uncommitted-tree evidence; criterion-level revision and
+broader acceptance still need assessment before closure.
+Additional local checks passed for recipient handling and schema upgrade,
+decision and notice follow-ups, multiple-claim recovery and completion races,
+agent status, project work and time-driven project freshness
+(`message_state.py`, `followup_terminal.py`, `multi_claim.py`,
+`agent_status.py`, `project_work.py`, and `project_freshness.py` in `tests/`).
+The correction service, shared-work and independent-work overviews, and
+overview terminal checks passed. The schema-fixture self-check initially failed
+because its synthetic current schema omitted the newer peer-followup and
+operator-revision tables that its helper removes; after adding those tables and
+asserting their removal, `tests/schema_fixture.py` passed. This self-check does
+not by itself establish an actual database upgrade.
+Further local regression checks passed for custom draft navigation, paste,
+decision counts and paragraphs, queue migration and races, grouped decisions,
+message handling and receipts, named recipients, notice priorities, history,
+editing, terminal capabilities, page-shift draft retention and narrow option
+rendering. The test terminal's Unicode cell model was corrected after it left
+stale text following a wide character; the affected expectation was updated.
+The queue migration fixture now drops current triggers before removing their
+tables. The narrow-option fixture was updated for the existing initial choice
+selection. The affected tests were rerun successfully; this remains local
+evidence rather than representative operator or physical-terminal acceptance.
+
+An isolated `HEAD` plus staged-diff snapshot passed 76 Rust unit and 39
+integration tests with local socket access. Its required terminal smoke check
+failed in the large-queue case: the staged `[unseen]` label truncates the
+fixture's `Queue item 0` text in the list while the selected detail is scrolled
+past the question. The full working tree's terminal smoke passed with its
+subsequent display changes. This staged snapshot was not committed as a
+verified increment; the failure does not by itself identify a service failure.
+An isolated candidate using the compact decision-list marker, its help and README
+legend, and updated seen-state fixtures passed the required terminal and skill
+smoke checks plus correction, lost-reply, seen-state and resurfacing workflows
+over loopback. Its Rust tests passed 76 unit and 39 integration tests before the
+subsequent help-text-only edit. This candidate remains outside the index; the
+existing staged changes combine multiple increments and require a deliberate
+commit boundary. `cargo fmt --package aviary -- --check` passed on the working
+tree. `cargo fmt --all -- --check` failed because the vendored ZeroMQ manifest
+references absent examples, tests and benches and its source also has formatting
+differences; no workspace-wide formatting pass is claimed.
+
 See [local operator seen-state evidence](evidence/operator-seen-local.md) for the isolated increment and its limitations.
 
 ## Editor cursor fix (T-153, 2026-12-05)
@@ -1091,3 +1464,788 @@ for page traversal, cancellation, live tmux coverage and remaining limits.
 
 See [local grouped-requester wrapping evidence](evidence/group-wrap-local.md)
 for page traversal and remaining acceptance limits.
+
+## Scheduled checkout verification (2026-12-06)
+
+At dirty checkout `81de2f534b61303f926488153f086dd9f14dad6f`,
+`cargo test --locked -- --test-threads=1` passed 90 unit and 40 integration
+tests; the paging terminal test was ignored because it requires tmux and
+loopback. `cargo fmt --package aviary -- --check` and `git diff --check`
+passed. `python3 tests/terminal_pty.py` and `python3 tests/skill_smoke.py`
+both failed before service startup: socket creation returned `EPERM` in the
+scheduled execution sandbox. These results do not establish terminal workflow,
+remote, OS-crash, or representative operator acceptance. The pre-existing
+working-tree changes remain uncommitted and are part of this test snapshot.
+
+The same day, a state-level regression test exercised bracketed-paste
+cancellation for queue, grouped-requester, search and work last-page scans.
+It checks that each scan reloads the first page and that search text is not
+modified. Key, mouse and paste cancellation share the same handler. After the
+change, `cargo test --locked -- --test-threads=1` passed 91 unit and 40
+integration tests; the loopback/tmux paging test remained ignored. This does
+not exercise paste delivery or cancellation races in a live terminal.
+
+Additional T-149 state tests exercise Up and Down on single-item and
+multi-item, single-page search and shared/independent work lists. They check
+the selected result or matching work detail and that navigation returns a
+redraw rather than opening history or initiating another action. Explicit
+Enter still opens the selected search result. `cargo test --locked --
+--test-threads=1` passed 93 unit and 40 integration tests; the loopback/tmux
+paging test remained ignored. Live rendering, asynchronous behavior and
+representative acceptance remain open.
+
+On 2026-12-06, `cargo test --locked --test paging_terminal -- --ignored
+--test-threads=1` passed both the existing queue test and a new search test on
+the dirty checkout based on `06b064108ba40ce7d1bcb752e7e298683ed9a36a`.
+The latter used tmux and a local service with 27 matching decisions spanning
+two search pages, wrapped Up from the first result to the last and Down back to
+the first, and checked that all decisions remained unanswered. Its first two
+attempts failed because the executable in the shared target directory was a
+stale baseline build from an isolated snapshot; after forcing a rebuild and
+confirming the executable contained the current search-scan message, both
+tests passed. This covers a stable local fixture, not concurrent mutation,
+work-list wrapping, arbitrary terminal behavior or representative acceptance.
+
+A subsequent local tmux check exercised both shared and independent work
+lists, each with 101 items spanning two pages. Up selected the last item and
+its matching detail; Down returned to the first item. The fixture checked both
+lists still contained the final page afterward. `cargo test --locked --test
+paging_terminal -- --ignored --test-threads=1` passed all three queue, search
+and work tests. This stable local scenario does not verify cancellation while
+a page is in flight, concurrent mutations, physical terminals or representative
+operator acceptance.
+
+On 2026-12-06, the opt-in tmux search and shared-work tests additionally stopped
+their disposable service process before requesting the last page, observed the
+scan-in-progress message, sent a cancelling key while the read was blocked,
+resumed the service, and observed the first page again. All three tests in
+`cargo test --locked --test paging_terminal -- --ignored --test-threads=1`
+passed. This tests one live cancellation path for each of those two views; it
+does not establish every input type, a concurrent mutation, independent-work
+cancellation, or physical-terminal and representative operator acceptance.
+
+The [isolated search and work wrapping evidence](evidence/search-work-wrap-local.md)
+records the tested increment, scan behavior and remaining acceptance gaps.
+
+## Notice dismissal recovery (SYS-128 / T-137, 2026-12-06)
+
+On the dirty checkout based on `2cb93bbc7f53765c0743a2c8ee49dfafb9a90243`,
+`cargo test --locked -- --test-threads=1` passed 93 unit and 40 integration
+tests. The extended `completion_notice_retry_and_dismissal_recover` test reads
+the submitted ID and `dismissed:false` through `notices_page`, dismisses the
+notice, restarts the service process, and reads the same ID and payload with
+`dismissed:true` using `include_dismissed:true`. It also checks identical retry
+and that the default open-notice list excludes it. This test uses local
+processes and a disposable database; it does not exercise an agent's saved
+state, concurrent multi-page traversal, a remote connection, or an OS crash.
+The portable skill documents the read and distinguishes dismissal from action
+completion. `python3 tests/skill_smoke.py` failed before service startup because
+socket creation returned EPERM. T-137 and L-20.3 remain open.
+
+The subsequent `agent_recovers_dismissed_notice_across_pages_after_restart`
+integration test submitted four large notices, dismissed the returning
+participant's notice while no agent process was reading, restarted the service,
+then used fresh CLI processes to follow `notices_page` offsets and find the
+same ID with `dismissed:true` and the expected agent label. The fixture spans
+multiple pages. `cargo test --locked -- --test-threads=1` passed 93 unit and 41
+integration tests; the loopback/tmux paging test was ignored. This checks a
+stable local fixture, not a representative agent, concurrent reordering,
+remote access or OS-crash recovery.
+
+The recovery guidance now uses `history_page` with a notice root and
+`root_first:true`, so it does not depend on the notice's position in the
+priority-ordered list. The same integration test uses a shared activity large
+enough to require multiple history pages, reorders other notices after restart,
+and checks that a fresh CLI returns the intended root and dismissal flag as
+the first outcome. `cargo test --locked -- --test-threads=1` passed 93 unit and
+41 integration tests; the tmux paging test remained ignored. This is one local
+ordering scenario, not representative agent, remote, or OS-crash evidence.
+The [isolated notice recovery evidence](evidence/notice-dismissal-recovery-local.md)
+records the independently tested commit increment and the skill-smoke limit.
+
+## Priority-filter service prototype (SYS-115 / T-124, 2026-12-06)
+
+On the dirty checkout based on `2e2122c`, `cargo test --locked --
+--test-threads=1` passed 93 unit and 44 integration tests; three opt-in tmux
+paging checks were ignored. Two new service tests exercised the distinct
+filtered grouped-queue operation: effective project and explicit override
+priority, mixed-priority duplicate representatives, full-group counts, invalid
+threshold rejection, unchanged ordinary queue reads, and multiple filtered
+pages. `cargo build --locked --bins` passed. The Python terminal and skill
+smokes failed before service startup because socket creation returned EPERM.
+No terminal filter is implemented; this is not T-124 acceptance, old-service
+interoperability evidence, representative operator evidence, or remote and
+concurrent-mutation verification.
+
+## Priority filter terminal prototype (SYS-115 / T-124, 2026-12-06)
+
+On a dirty checkout based on `bc2963c`, `cargo test --locked --
+--test-threads=1` passed 94 unit and 44 integration tests. The opt-in command
+`cargo test --locked --test paging_terminal -- --ignored --test-threads=1`
+passed four tmux tests, including a mixed-priority duplicate group: the filter
+selected the eligible low-priority original, clearing it restored the ordinary
+representative, and the stored queue and answers were unchanged. A state test
+checks filter changes, clearing, and preservation of a held answer draft.
+Filter changes advance the existing refresh generation; old-service behavior,
+in-flight response races, empty and multi-page terminal results, and
+representative operator acceptance remain open. Both required Python terminal
+and skill smokes failed before service startup at socket EPERM. T-124 and
+L-05.2 remain open.
+
+The [filter refresh and empty-result check](evidence/priority-filter-refresh-local.md)
+adds one local paused-service scenario; old-service, paged terminal and
+representative acceptance remain open.
+
+The [pre-filter service check](evidence/priority-filter-old-service-local.md)
+subsequently exercised one older local binary: the active filter showed an
+error instead of the unfiltered decision, and clearing it restored that
+decision. This does not establish compatibility with every older release.
+
+The [filtered terminal paging check](evidence/priority-filter-paging-local.md)
+exercised wrap across multiple filtered pages and clearing the filter using a
+stable local fixture. Broader mutation and operator acceptance remain open.
+
+The [live priority-change check](evidence/priority-filter-mutation-local.md)
+then exercised one member moving out of and back into the filtered view; it
+does not establish exhaustive concurrent or draft behavior.
+
+The [filtered answer-draft check](evidence/priority-filter-draft-local.md)
+subsequently exercised one in-progress draft while its target moved outside
+the filter and verified explicit submission still targeted the original.
+
+## Independent-work completion display check (T-107, 2026-12-06)
+
+At 22:08–22:09 UTC, reviewed `tests/independent_work_overview.py` against
+SYS-098. The prior procedure checked that completed work left the service page,
+but its terminal wait could succeed on a stale marker already on screen. The
+working-tree test now submits a later update to the remaining item, waits for
+that new detail, and checks that the completed key is absent from the screen.
+Python AST parsing and `git diff --check` passed. The live PTY procedure was
+not run because the previously observed Python socket creation `EPERM` still
+blocks service startup in this unattended environment; no new T-107 pass or
+closure is claimed. Run `python3 tests/independent_work_overview.py` with
+loopback and PTY access, then review the other P-13.2 criteria and representative
+acceptance. The test edit is uncommitted pending that verification.
+
+## Claim action lost-reply coverage (T-104, 2026-12-06)
+
+At 22:09–22:10 UTC, reviewed SYS-095/T-104 against the existing
+`tests/multi_claim.py` workflow. Its unreceived-reply cases exercised submission
+and claim, while recovery, release and resolution had ordinary retry coverage
+but no corresponding unreceived-reply-after-commit/restart cases. The
+working-tree test now prepares those three multiple-policy cases, checks the
+original receipt after restart, and checks conflicting identity reuse leaves the
+work snapshot unchanged. Python AST parsing and `git diff --check` passed; the
+live workflow was not run because the already observed Python socket creation
+`EPERM` blocks startup in this unattended environment. The test is uncommitted
+pending an authorized loopback run. Single-policy lost-reply action coverage,
+full T-104 scope, remote and broader failure acceptance remain open; this is not
+a ticket closure or a new passing failure-injection result.
+
+At 22:11 UTC the same unrun test was extended to prepare lost-reply cases for
+single-policy claim, recovery, release and resolution, including conflicting
+identity reuse and unchanged work snapshots. The separate submission case uses
+the same durable submission path already covered above. Python AST parsing and
+`git diff --check` passed. Both policy variants still require the actual
+loopback workflow and criterion review; no runtime result is claimed.
+
+At 22:12 UTC, recorded the existing P-16.8 static source review in the draft
+criterion register with its exact revision, source paths and limitations. The
+review flag remains false: the decision and full criterion still need acceptance
+review, and dirty declared acceptance documents make the entry stale for binary
+certification. The local source review is not a live replacement or rollback.
+`python3 scripts/ticket_report.py` still reports 0/112 verified on this dirty
+snapshot; no ticket was closed.
+
+At 22:13–22:14 UTC, linked the 2026-12-06 Rust suite's controlled-clock
+freshness unit result to P-13.3, separately from its live-terminal criteria.
+The [local record](evidence/freshness-boundary-2026-12-06.md) is currently
+untracked: `git add` failed with `Unable to create .git/index.lock: Read-only
+file system`. The source and build inputs were unchanged from the recorded
+revision, but the affected backlog is dirty. This unit result neither verifies
+the terminal workflow nor closes P-13.3. Restore authorized Git index write
+access and run the remaining live and representative checks before review.
+
+## Completion record presence gate (2026-12-06)
+
+At 22:14–22:15 UTC, the completion checker was strengthened to require a
+repository-local record to be a tracked, unchanged regular file; missing,
+untracked, edited and symlink records cannot certify a ticket. External links
+and local section fragments still require manual review. The temporary Git
+repository test exercises those cases, including a staged edit.
+`python3 -m unittest tests/ticket_report_test.py` passed five tests,
+`python3 scripts/ticket_report.py` reported 0/112 verified, and `git diff
+--check` passed. This does not establish that a record's assertions or criterion
+inventory are correct. The checker, tests and documentation remain uncommitted
+because the Git index write was blocked as recorded above.
+The same check now compares both index and worktree against the evidence
+revision. The focused test also stages a change and restores only the worktree;
+the evidence remains stale until the index is restored. The record gate has
+the same protection. The five focused tests and report passed again at 22:15 UTC.
+
+At 22:16 UTC, the checker was also made to reject non-boolean review flags,
+non-list criteria/evidence/ID collections, non-object entries and blank or
+non-text evidence fields. The focused suite passed six tests, including malformed
+attestations, and the current report remains 0/112. The checker cannot confirm
+that the listed IDs or evidence are semantically complete; review remains
+required. Changes are uncommitted because Git index writes remain blocked.
+
+## Shared-work retry storage check (T-103/T-104, 2026-12-06)
+
+At 22:17–22:18 UTC, added and ran
+`storage::tests::shared_work_actions_retry_after_storage_reopen_in_both_policies`.
+It dispatches submission, claim, recovery, release and resolution operations
+through the storage protocol handler under both policies, closes and reopens the
+SQLite pool after each accepted action, compares the original and retry receipt,
+and checks that conflicting identity reuse leaves the work snapshot unchanged.
+The focused test passed. `cargo test --locked` passed 95 unit and 45 integration
+tests; seven tmux/compatibility tests were ignored. `cargo fmt --package aviary
+-- --check` and `git diff --check` passed. `cargo fmt --all -- --check` failed
+because the vendored ZeroMQ manifest references missing examples, benchmarks
+and tests; it also reported vendor formatting differences. No vendor files were
+changed.
+
+These checks use an uncommitted dirty checkout based on `5147975`; they do not
+suppress or lose a service reply, restart a service process, prove OS-crash
+recovery, or satisfy remote acceptance. The prepared `tests/multi_claim.py` live
+workflow still needs authorized loopback. P-12.2 remains OPEN; the Rust test and
+its evidence remain uncommitted because Git index writes are blocked.
+
+## Shared-work recovery discoverability (T-105, 2026-12-06)
+
+At 22:18–22:19 UTC, reviewed SYS-096/T-105. The existing
+`tests/multi_claim.py` checks recovery, an unaffected claimant, replacement and
+stale-generation rejection but did not assert that the partly claimed item
+remained discoverable. Its working-tree version now checks `work_page` after
+recovery. The new offline Rust storage test
+`recovering_one_claim_preserves_other_claims_and_discovery` passed, checking
+that page along with the other claimant, replacement and stale-generation
+rejection. `cargo test --locked` passed 96 unit and 45 integration tests; seven
+tmux/compatibility tests were ignored. Python AST parsing, the Aviary package
+format check and `git diff --check` passed. The updated Python service workflow
+was not run because of the existing loopback restriction. This is not concurrent
+recovery, remote, operator or OS-crash evidence, and P-12.3 remains OPEN. The
+changes are uncommitted because Git index writes are blocked.
+
+## Literal detail styling (T-090, 2026-12-06)
+
+At 22:20–22:21 UTC, expanded the existing Ratatui test-backend fixture to
+compare foreground, background and modifiers for supplied `>` text, escape-like
+text and the following line against ordinary content. The focused test passed.
+`cargo test --locked` failed in the parallel unit suite: the unrelated
+`network::tests::sidecar_lock_is_shared_by_canonical_and_symlink_paths` could
+not reacquire a lock immediately after it was dropped. Its cause is not
+established. A serial `cargo test --locked -- --test-threads=1` passed 96 unit
+and 45 integration tests, with seven tmux/compatibility tests ignored. The
+Aviary package format check and `git diff --check` passed. This is a test-backend
+check, not the original reported terminal fixture or a physical-terminal test;
+P-09.2 remains OPEN. The change is uncommitted because Git index writes are
+blocked.
+
+## Sidecar-lock parallel failure investigation (2026-12-06)
+
+At 22:21–22:22 UTC, inspected the failed fixture and the concurrent test that
+spawns a child process. A separate temporary-file experiment confirmed that a
+forked child retaining a close-on-exec descriptor can keep an `flock` held after
+the parent closes it, until the child closes or exits. This is a possible
+explanation for the transient failure, not evidence that it caused this
+particular run. The serial suite passed, but neither the cause nor a fix is
+established. The failed test's disposable directory remains under `/tmp`;
+`fuser` could not inspect it because it reported `Cannot open a network socket`.
+No lock or cleanup was forced. Diagnose the failed run with suitable process/lock
+instrumentation before changing the lock test or claiming the parallel suite is
+reliable.
+
+## Joint completion after recovery (T-144, 2026-12-06)
+
+At 22:22–22:23 UTC, added an ordered multiple-policy case to the working-tree
+`tests/multi_claim.py`: one claimant completes, recovery of the final active
+claim resolves the item, the result remains available, a later claim is
+rejected, and the recovery receipt survives restart. The existing offline
+storage test now covers the same transition and rejects a post-resolution
+release; its focused run passed before the last assertion, and the unit suite
+passed with the assertion included. Python AST parsing, Aviary package format
+and `git diff --check` passed. The Python service workflow remains unrun under
+the known socket restriction.
+
+The subsequent `cargo test --locked -- --test-threads=1` did **not** pass: after
+the unit suite, `agent_recovers_dismissed_notice_across_pages_after_restart` and
+`channel_routing_and_durable_retry` failed, and the integration process aborted
+inside libzmq (`signaler.cpp:224`, `nbytes == sizeof dummy`). Captured output
+does not establish their cause. No full-suite pass is claimed for this revision
+of the working tree. P-12.4 remains OPEN pending a successful service workflow,
+concurrency and broader acceptance; the changes are uncommitted because Git
+index writes are blocked.
+
+## Offline data transition recheck (T-114, 2026-12-06)
+
+At 22:23–22:24 UTC, `python3 tests/data_transition.py` passed using the installed
+CLI guide and isolated SQLite fixtures on Linux 7.3.4 Nobara. The check compared
+fixture identities and payloads, preserved the source, refused an existing
+destination, and copied an offline uncheckpointed WAL while retaining that WAL.
+The binary SHA-256 was
+ddd959c3966537fc7d06ec17da09f68afb8a7d60445be15bc819f52a28cd0ec7; the working tree was dirty based on
+`51479755bb6dc216bfa51bb6e0a1d7848ad5480f`. The fixture exercises the SQLite
+backup procedure; it is not a full Aviary store opened and upgraded through the
+running service, OS-crash evidence, or T-113's cross-directory service startup.
+P-15.1 remains OPEN; live upgrade, startup and broader acceptance still need an
+authorized environment.
+
+At 22:24–22:25 UTC, strengthened `tests/data_transition.py` to use the
+prototype `requests` and `completion_notices` table shapes accepted by
+`opens_existing_prototype_database`, with realistic decision and notice payloads,
+IDs and state. The installed guide's backup preserved those rows; its separate
+WAL case also preserved `user_version` 9. `python3 tests/data_transition.py` and
+`git diff --check` passed on the dirty checkout. This remains a backup check:
+the copied store has not been opened and migrated by a running service in this
+run. T-114 and P-15.1 remain OPEN. The test and evidence are uncommitted because
+Git index writes are blocked.
+
+At 22:25–22:26 UTC, strengthened the existing
+`opens_existing_prototype_database` Rust test to compare the stored decision ID,
+identity and exact payload and the notice identity and exact payload after
+migration. The focused test and `cargo test --locked --bin aviary --
+--test-threads=1` passed (96 unit tests); Aviary package formatting and `git
+diff --check` passed. This migration fixture and the documented backup fixture
+are separate runs; they do not yet demonstrate copying one fixture and opening
+that same copy through a running service. The full integration suite was not
+retried after the recorded failures and libzmq abort. P-15.1 remains OPEN and
+these changes remain uncommitted.
+
+## Installed skill packaging recheck (T-115, 2026-12-06)
+
+At 22:26 UTC, `cargo test --locked --test slice
+installed_binary_exposes_matching_skill_and_reference` passed on the dirty
+checkout based on `51479755bb6dc216bfa51bb6e0a1d7848ad5480f`. The test copies
+the binary to an isolated directory, invokes `skill` and `skill --reference`,
+compares the output with bundled source, and checks an invalid argument. The
+binary SHA-256 was
+`ddd959c3966537fc7d06ec17da09f68afb8a7d60445be15bc819f52a28cd0ec7` and
+the test-file SHA-256 was
+`accfa171dbdda9768f3d23dd6508ce5c3a68cb122b103463b6e150ed8465bc3b`.
+This check does not submit or retrieve a request, establish platform packaging,
+or demonstrate representative-agent use. The live skill example still needs the
+blocked service capability; P-15.2 remains OPEN.
+
+## Event-update criterion inventory (P-06, 2026-12-06)
+
+At 22:27–22:28 UTC, decomposed the previously empty P-06 register entry into
+provisional live-notification, resource-bound, durable-reconciliation and
+transport-evaluation obligations, using SYS-070–071 and T-070–071. Existing
+historical observations above still need revision-bound evidence review; no
+PASS entries or completion attestation were added. Reordered hints, aggregate
+memory bounds, remote partitions and broader acceptance remain unproven. The
+six ticket-report tests passed and the report remains 0/112. The register is
+uncommitted with the preserved checkout changes.
+
+## Subscription routing-identity source review (P-06, 2026-12-06)
+
+At 22:28–22:29 UTC, inspected service subscriber bookkeeping and the vendored
+ROUTER's disconnect paths. The service keys subscribers and previously used
+peers by routing identity; the ROUTER monitor uses a bounded channel and
+`try_send`, so disconnect events may be dropped. The vendored backend also
+replaces an existing peer under the same identity, while writer and fair-queue
+disconnect callbacks identify peers only by that identity. A reused explicit
+identity overlapping an older connection, or a missed disconnect event, could
+therefore affect a replacement subscription. This is a source-level risk, not
+a reproduced failure or evidence that ordinary default-identity clients fail;
+Aviary's own watcher creates a new default-identity socket on each reconnect.
+Before changing protocol or claiming full P-06 coverage, construct a controlled
+session-replacement/disconnect interleaving and a live same-identity reconnect
+case, verify that the active peer and its durable reconciliation survive, and
+recheck dedicated-subscription and slow-peer behavior. The live test needs the
+previously blocked socket capability. P-06 remains OPEN.
+
+At 22:29 UTC, the bounded offline vendor-test preflight
+`cargo test --locked --offline -p zeromq --lib --no-run` failed before building:
+Cargo reports that `zeromq` is not a workspace member and requires its own
+dev-dependencies. This does not validate or refute the routing-identity risk.
+A supported standalone vendor test setup and authorized live loopback are
+needed for the proposed interleaving; no workspace or dependency changes were
+made to work around the limitation.
+
+At 22:29 UTC, strengthened the offline T-114 conflict fixture by adding a
+record only to the destination before repeating the documented transition. The
+existing byte-for-byte comparisons now detect replacement or merge of distinct
+source and destination contents. `python3 tests/data_transition.py` and `git
+diff --check` passed on the dirty checkout. This remains an offline SQLite
+fixture, not a live service upgrade or OS-crash test; P-15.1 remains OPEN.
+
+At 22:30 UTC, split the previously empty P-15.1 register entry into provisional
+cross-directory startup, retained-record transition and conflicting-store
+criteria. The offline backup and separate migration observations above are not
+treated as a live combined upgrade, and no passing evidence or review
+attestation was added. `python3 scripts/ticket_report.py` still reports 0/112;
+P-15.1 remains OPEN pending revision-bound evidence and the blocked live checks.
+
+At 22:31 UTC, the offline T-114 fixture additionally exercised a corrupt source:
+the documented backup failed with its inspection warning, preserved the source,
+left the created destination in place, and refused a second attempt without
+altering either file. `python3 tests/data_transition.py` and `git diff --check`
+passed. This is an isolated corrupt-file case, not proof of every storage
+failure, an Aviary service upgrade, or OS-crash durability. P-15.1 remains OPEN.
+
+## Narrow composer cursor source finding (P-16.9, 2026-12-06)
+
+At 22:31–22:32 UTC, source inspection found that `render_with_cursor` suppresses
+cursor placement whenever a preceding output line exceeds the frame width.
+The normal instruction composer's preceding default-recipient hint,
+`Ctrl-T chooses recipient; group is default`, is 42 columns, so its source path
+cannot place the editor cursor at a 40-column frame. The earlier fallback caret
+was subsequently removed under SYS-144; the older primary-editor decision that
+mentions the fallback is therefore historical. This is a source-derived defect,
+not a new live-terminal observation. Fixing it needs wrap-aware editor layout
+that keeps the insertion point and destination visible, preserves selection and
+safe confirmation, and handles narrow heights. Reproduce and verify the normal
+composer and other affected editors through the PTY/tmux entry point when the
+blocked service capability is available; a test-backend check alone would not
+establish terminal cursor shape or restoration. P-16.9 remains OPEN.
+
+At 22:33–22:35 UTC, a Ratatui test-backend regression reproduced the 40-column
+composer-header case: the draft rendered at row 4 while the cursor remained at
+the default position. The renderer now maps logical editor rows through the
+same Ratatui wrap calculation for cursor and selection. The focused check
+passed for a wide-grapheme draft, selection and empty draft; the serial offline
+Aviary binary suite passed 97 unit tests. `cargo fmt --package aviary --
+--check` and `git diff --check` passed. The input line itself wrapping or the
+cursor falling outside the viewport is still not handled; real PTY/tmux cursor
+shape, restoration, remaining editors and full integration checks remain open
+under P-16.9. The earlier parallel and serial integration failures remain
+recorded above and were not retried under the unchanged live restriction. The
+Cargo feature and source changes are uncommitted because Git index writes are
+blocked.
+
+At 22:36–22:37 UTC, the wrapped-header regression was expanded to compare the
+cursor position with the actual Ratatui-rendered draft across widths 8, 20 and
+40, including Unicode, spaces, empty headers and word wrapping. The focused
+test and serial offline binary suite passed (98 unit tests); package formatting
+and `git diff --check` passed. This does not cover a wrapped input line, a cursor
+outside the viewport, terminal cursor shape or restoration, or live composer
+confirmation. P-16.9 remains OPEN, and the changes remain uncommitted.
+
+## Decision properties render check (T-085, 2026-12-06)
+
+At 22:37–22:38 UTC, expanded the existing decision-detail test-backend check
+to assert the agent, question, importance, explanation and context are visible
+at widths 40 and 100, while supplied label-like text remains unstyled. The
+focused test and serial offline binary suite passed (98 unit tests). The initial
+package format check found a formatting difference in the new assertion; after
+formatting, `cargo fmt --package aviary -- --check` and `git diff --check`
+passed. The fixture is 40 rows tall and is not a live PTY, narrow-height,
+physical-terminal or representative-operator demonstration. P-09.2 remains
+OPEN; the changes remain uncommitted.
+
+At 22:38–22:39 UTC, a 40×12 Ratatui test-backend check traversed each detail
+scroll offset and found the agent, question, importance, explanation and
+context without changing the selected request or entering an action. The focused
+test and serial offline binary suite passed (99 unit tests); package formatting
+and `git diff --check` passed. The test sets scroll offsets directly and does
+not establish keyboard or mouse traversal, a live PTY, physical-terminal or
+operator acceptance. P-09.2 remains OPEN and the test is uncommitted.
+
+## Detail page traversal (SYS-077/T-085, 2026-12-06)
+
+At 22:39–22:41 UTC, source review found that the 40×12 stacked layout can show
+three detail lines while Page Down previously advanced six, skipping content.
+The handler now uses the rendered pane's inner height. A Ratatui test-backend
+check drives Page Down through 24 distinct lines at 40×12 and 100×24, verifies
+none are skipped, and checks Page Up and unchanged non-submission state. The
+focused test and serial offline binary suite passed (100 unit tests); package
+formatting and `git diff --check` passed. This is not a live PTY, terminal
+resize-race, or representative-operator check. The earlier integration-suite
+failure and libzmq abort remain unresolved; P-09.2 remains OPEN. Changes are
+uncommitted because Git index writes are blocked.
+
+At 22:41–22:42 UTC, added a test-backend check that Page Down and Page Up use
+the three visible detail rows in both Inbox and Notices at 40×12, without
+entering an action. The focused check and serial offline binary suite passed
+(101 unit tests); package formatting and `git diff --check` passed. This checks
+key-handler offsets on rendered fixtures, not full live-terminal traversal or
+operator acceptance. The implementation and tests remain uncommitted.
+
+At 22:41–22:42 UTC, prepared `tests/detail_page_traversal.py` to exercise the
+page-key change through the real 40×12 tmux UI, collecting 24 distinct detail
+lines and checking that the decision remains unanswered. Python AST parsing and
+`git diff --check` passed. The test has not been run: its service setup needs
+the previously blocked socket capability. It is untracked and is not acceptance
+evidence; run it with authorized loopback and tmux, then review resize, other
+views and operator behavior. P-09.2 and the related keyboard-navigation criteria
+remain OPEN.
+
+At 22:42 UTC, extended the existing T-153 tmux fixture to resize the normal
+instruction composer to 40×12, verify the group destination and block-cursor
+position after the header wraps, and move onto a wide grapheme before returning
+to the original size. Python AST parsing and `git diff --check` passed. This
+updated live fixture has not been run because the service needs the blocked
+socket capability; it is not PTY or operator acceptance evidence. P-16.9 remains
+OPEN, and the change is uncommitted.
+
+## Fair-queue replacement interleaving (P-06, 2026-12-06)
+
+At 22:44–22:46 UTC, constructed an offline diagnostic using the actual vendored
+`fair_queue.rs` (SHA-256
+`78d03ce77835cafdb4824fb684b80d7c44e741ea950e7904175aa038a691c156`). It
+inserts a replacement stream for the same key during the old stream's poll.
+`CARGO_TARGET_DIR=/tmp/aviary-fair-queue-repro/target cargo run --locked
+--offline --manifest-path tests/fair_queue_repro/Cargo.toml` failed its intended
+assertion: the next item came from the old stream (`1`) instead of the
+replacement (`2`). The harness is untracked and intentionally exits nonzero
+until fixed. It proves this deterministic in-memory queue interleaving, not a
+live ROUTER/session failure or loss of an accepted message.
+
+The queue polls outside its lock and reinserts the old stream afterward. A fix
+must also account for old-stream completion/disconnect callbacks and old writer
+callbacks racing with a replacement sharing the same routing identity, rather
+than treating the one observed Pending case as full reconnect safety. The
+standalone vendored test suite and live loopback remain unavailable as recorded
+above. P-06 and dependent acceptance remain OPEN; do not use this result as a
+passing subscription or remote test.
+
+The diagnostic was extended at 22:46 UTC with a second controlled
+interleaving: if the old stream ends after a replacement is inserted, the queue
+emits a disconnect callback for the shared key even though the replacement
+remains queued. The same offline command reports `disconnect=true` for this
+case and still exits nonzero on the Pending replacement assertion. This is an
+in-memory callback observation; its effect on a live ROUTER has not been run.
+Any fix must fence both old poll results and disconnect callbacks against the
+active connection generation, including the backend writer path.
+
+At 22:48 UTC, documented candidate session-token invariants and the required
+queue, writer, monitor, subscription and normal-entry checks in
+[transport session replacement design](transport-session-replacement-design.md).
+This is a design record, not an implemented or accepted fix. The P-06 register
+blocker now explicitly includes the reproduced in-memory failure; the ticket
+remains OPEN and its criterion review is incomplete.
+
+## P-06 scoped round-robin registration candidate (2026-12-07)
+
+The uncommitted candidate was exercised in an isolated HEAD archive with the
+candidate backend overlaid; the in-memory results and unrun live and full-suite
+checks are recorded in [the candidate evidence](evidence/p06-router-scheduling-candidate-2026-12-07.md).
+The candidate does not complete P-06 or establish total-memory boundedness.
+
+At 09:41 UTC the scoped candidate's previously unrun vendored unit test passed
+in a standalone package copy, along with six neighboring backend tests using
+Aviary's feature selection; the fair-queue unit tests and 94 binary unit tests
+in the isolated archive also passed. See the candidate evidence for provenance
+and remaining limits. This does not replace the full locked integration suite
+or live verification.
+
+At 09:43 UTC an additional isolated vendored test exercised actual ROUTER
+identity routing through an in-memory framed writer and checked the encoded
+payload and non-target output. The earlier candidate evidence records the first
+failed test version, corrected check and limits; live transport remains unrun.
+
+At 09:45 UTC, a temporary fair-queue generation experiment passed seven existing
+queue tests and controlled Pending, EOF, ready-item, stale-waker and removal
+probes. The [experiment record](evidence/p06-fair-queue-experiment-2026-12-07.md)
+documents the unaddressed callback race and other limitations. No production
+fair-queue change or P-06 acceptance is claimed.
+
+At 09:47 UTC an in-memory diagnostic forced an old generic-backend writer to
+fail after a replacement registered under the same identity; the old failure
+removed the replacement. Both committed and candidate backend sources
+reproduced it. See [the stale-writer evidence](evidence/p06-stale-writer-2026-12-07.md)
+for exact setup and limits. This is a reproduced failure, not P-06 acceptance.
+
+At 09:50 UTC, an isolated writer-session prototype passed controlled old/current
+writer failure and normal-disconnect reclamation checks and seven existing
+backend tests. It has significant synchronization and cross-path gaps; see
+[the experiment](evidence/p06-writer-session-experiment-2026-12-07.md). No
+production session fence or live acceptance is claimed.
+
+At 09:51 UTC, a temporary sender-clone approach to reducing peer-map lock scope
+failed two pending-send assertions and allowed 100 sequential sends to an
+unread capacity-one queue. See [the experiment](evidence/p06-cloned-sender-experiment-2026-12-07.md).
+It has not been applied to production and is not P-06 acceptance.
+
+At 09:53 UTC a standalone shared-sender experiment passed four bounded-channel,
+cancellation and replacement-handle tests; the
+[evidence](evidence/p06-shared-sender-prototype-2026-12-07.md) records its
+unresolved outcome, notification-coalescing and concurrency limits. It does
+not exercise the backend or close P-06.
+
+At 09:54 UTC, three additional standalone sender-retirement tests passed;
+the [prototype evidence](evidence/p06-shared-sender-prototype-2026-12-07.md)
+records its race limits and the service's distinct `BufferFull` semantics.
+No backend integration or P-06 acceptance is claimed.
+
+At 09:59 UTC an isolated backend experiment passed controlled bounded-send and
+stale send/writer-failure checks plus existing backend/ROUTER unit tests. The
+[experiment record](evidence/p06-shared-backend-experiment-2026-12-07.md)
+records the initial expected-defect assertion failures and remaining critical
+receive, busy-queue and concurrency gaps. No production integration or P-06
+acceptance is claimed.
+
+At 10:02 UTC a controlled delayed-EOF test passed with an experimental
+session-aware callback and failed with the key-only callback as a negative
+control. Queue and neighboring backend/ROUTER unit checks passed in the isolated
+package; [the evidence](evidence/p06-receive-session-experiment-2026-12-07.md)
+records the unfenced receive-item, service and live-test gaps. P-06 remains open.
+
+At 10:05 UTC an isolated in-memory tagged ROUTER reply test rejected a stale
+session and delivered a current response; it failed when the session comparison
+was removed. The [experiment record](evidence/p06-tagged-reply-experiment-2026-12-07.md)
+describes service integration, transport and acceptance gaps. P-06 remains open.
+
+At 10:09 UTC an isolated session-aware service candidate passed `cargo check`
+and 96 binary unit tests, including two bookkeeping checks and a negative
+control. The [experiment record](evidence/p06-service-session-experiment-2026-12-07.md)
+describes the untested live loop and critical busy-queue and transport gaps.
+P-06 remains open.
+
+At 10:13 UTC an isolated busy-hint retry candidate passed 98 Aviary binary unit
+tests and five vendored ROUTER tests, including readiness wake and a busy/full
+negative control. The [experiment record](evidence/p06-busy-retry-experiment-2026-12-07.md)
+identifies separate-test and live-service limitations; P-06 remains open.
+
+At 10:16 UTC the isolated busy-retry candidate passed a combined disposable
+SQLite mutation, service helper and in-memory ROUTER writer test, plus all 99
+binary unit tests. The [record](evidence/p06-combined-busy-experiment-2026-12-07.md)
+includes a failing negative control, test-only hooks and remaining normal-entry
+and P-06 acceptance gaps.
+
+At 10:19 UTC, a temporary multi-peer busy-hint test verified an independent
+in-memory peer can receive a hint and a delayed old retry cannot remove or
+notify a recorded replacement; its key-only negative control failed. Dropping
+pending local futures released their session references. The
+[evidence](evidence/p06-busy-replacement-experiment-2026-12-07.md) records
+limits; all 101 candidate binary unit tests passed, and P-06 remains open.
+
+At 10:22 UTC the temporary service loop passed a combined synthetic framed
+subscription, durable mutation and busy-hint retry test; dropping retry failed
+its negative control. All 102 candidate binary unit tests passed. The
+[evidence](evidence/p06-service-loop-experiment-2026-12-07.md) records test-only
+hooks and missing normal-entry, lifecycle and broader P-06 acceptance.
+
+At 10:24 UTC an isolated candidate service-loop test preserved a replacement
+subscription after an injected delayed key-only disconnect and delivered a
+later hint; its key-only negative control failed. All 103 candidate binary unit
+tests passed. The [evidence](evidence/p06-service-replacement-loop-experiment-2026-12-07.md)
+records synthetic I/O and remaining P-06 acceptance gaps.
+
+At 10:28 UTC, a temporary candidate loop returned after an injected shutdown
+while a hint retry was pending and retained its committed SQLite record; a
+missing-branch negative control timed out. A real SIGTERM test and a minimal
+signal-stream probe timed out, so actual signal handling remains unverified.
+The [record](evidence/p06-service-shutdown-experiment-2026-12-07.md) details the
+zero-test invocation, repeated probe, synthetic test and remaining gaps.
+
+## P-06 pending cached-send replacement probe (2026-12-08)
+
+A controlled in-memory test found that the unintegrated session candidate can
+return success after a pending cached send enqueues to the replaced session.
+An isolated check returned an unknown outcome in that ordering, but did not
+prevent the old enqueue. See [the experiment](evidence/p06-cached-send-success-2026-12-08.md)
+for the reproduction, failed first setup, patches, commands and limits. Neither
+candidate is accepted as a production fix; P-06 and T-070/T-071 remain OPEN.
+
+At 09:37–09:39 UTC on 2026-12-08, expanded the isolated P-06 candidate probe
+across cached and uncached targeted and round-robin paths. A replacement can
+also leave an old full-queue send pending. See [send-path and retirement
+experiment](evidence/p06-send-paths-retirement-2026-12-08.md) for tests,
+negative control, proposed check and limitations. The candidate remains
+unintegrated and P-06 remains OPEN.
+
+The isolated P-06 abortable-writer experiment woke a blocked old sender on
+replacement in one controlled test; interrupting or discarding queued writes
+leaves material outcome and lifecycle questions. See [the experiment](evidence/p06-abort-writer-retirement-2026-12-08.md).
+It is not integrated or accepted; P-06 remains OPEN.
+
+An isolated P-06 follow-up classifies failures from retired sessions as an
+unknown send outcome and woke two blocked test sends; 104 unit tests passed in
+a temporary synthetic service candidate. See [retired-send outcome experiment](evidence/p06-retired-send-outcome-2026-12-08.md).
+The candidate is not integrated and P-06 remains OPEN.
+
+An isolated P-06 backend allowed a peer registration after shutdown. A
+candidate lifecycle flag rejected late registration and cleared an earlier
+peer in sequential tests; 104 temporary synthetic service unit tests passed.
+See [shutdown registration experiment](evidence/p06-shutdown-registration-2026-12-08.md)
+for limits. The patch is not integrated; P-06 remains OPEN.
+
+On 2026-12-09 a 200-iteration concurrent registration/shutdown probe passed
+against the unintegrated P-06 candidate. It does not establish exhaustive
+ordering or live transport behavior; see [the probe](evidence/p06-concurrent-shutdown-2026-12-09.md).
+P-06 remains OPEN.
+
+A 2026-12-09 controlled candidate test exposed a cached fast-send during peer
+replacement publication. An experimental lifecycle fence passed that test and
+selected related probes; see [the experiment](evidence/p06-cached-publication-fence-2026-12-09.md)
+for the negative control and limits. It is not integrated; P-06 remains OPEN.
+
+The isolated candidate's delayed writer-failure test was adapted to coordinate
+failure cleanup across replacement; the test, a key-only negative control and
+21 backend tests are recorded in [the experiment](evidence/p06-writer-failure-race-2026-12-09.md).
+The candidate remains unintegrated and P-06 remains OPEN.
+
+An isolated P-06 service candidate now has an experimental bounded
+request-session registry and session-specific overflow retirement. A synthetic
+service-loop test and 105 binary unit tests passed; the [experiment](evidence/p06-peer-registry-cap-2026-12-09.md)
+records its smaller test limit, negative control and open transport bounds.
+The candidate is not integrated and P-06 remains OPEN.
+
+The isolated P-06 registry-cap test was extended to 1,024 synthetic sessions,
+including a rejected mutation verified absent from SQLite and an existing peer
+responding at capacity; [the follow-up](evidence/p06-peer-cap-full-scale-2026-12-09.md)
+records the scope and limits. P-06 remains OPEN.
+
+A 2026-12-09 storage-operation test exercises two deliberate deferrals with an
+intervening arrival, retry identities, events and database reopen. See
+[T-005 evidence](evidence/t005-deferral-storage-2026-12-09.md); service and
+terminal acceptance remain open.
+
+Prepared `tests/deferral_repeated.py` for the amended SYS-005 sequence through
+the service, including both retries, retained events and service restart. Its
+Python syntax check passed on 2026-12-09; execution is **not run** because this
+environment denies socket creation. It does not itself exercise terminal
+interaction or establish remote or OS-crash behavior.
+
+A 2026-12-09 [P-10 evidence audit](evidence/p10-evidence-freshness-2026-12-09.md)
+found all recorded message-slice evidence stale against declared current paths
+and identified missing draft criteria for composer identity/retry and target
+confirmation. No message-slice ticket was closed.
+
+A controlled P-06 fair-queue probe found outer wakers called while its mutex is
+held. One isolated wake path was adjusted and tested; insertion and clear still
+fail the unlocked-callback probe. See [lock-order evidence](evidence/p06-waker-lock-order-2026-12-09.md).
+No live deadlock is claimed and the candidate remains unintegrated.
+
+A follow-up P-06 candidate transfers insertion and shutdown wakeups to callers
+and passes controlled generic-backend lock probes plus offline tests. The
+[experiment](evidence/p06-wake-transfer-2026-12-09.md) records its negative
+controls and unresolved stream-drop and caller-safety risks; it is not integrated.
+
+A further isolated P-06 experiment transfers retired queue readers to callers
+for destruction after queue and lifecycle unlock. Controlled destructor probes
+and synthetic service tests passed; [the evidence](evidence/p06-reader-retirement-2026-12-09.md)
+records negative controls and remaining lock and live-transport risks. It is not integrated.
+
+An isolated P-06 probe found writer aborts invoke wakers under backend locks;
+a candidate defers abort until unlock. The [experiment](evidence/p06-abort-unlock-2026-12-09.md)
+records passing synthetic checks and the new retired-writer window. It is not integrated.
+
+A forced P-06 candidate ordering showed an old in-memory writer emitting bytes
+after replacement publication and before deferred abort. The diagnostic and
+negative control are in [the writer-window evidence](evidence/p06-retired-writer-window-2026-12-09.md).
+The deferred-abort candidate is not accepted.
+
+A forced active write-poll interleaving showed the old in-memory writer can
+finish after replacement and abort. [The probe](evidence/p06-active-poll-abort-2026-12-09.md)
+uses an intentionally paused test poll and does not establish live delivery.
+
+An isolated atomic writer-retirement gate model passed single-waiter tests but
+lost one of two simultaneous wakeups. [The model](evidence/p06-retirement-gate-model-2026-12-09.md)
+is not connected to transport and is not a production candidate.
+
+A test-only shared retirement future woke two concurrent waiters and handled a
+cancelled waiter in controlled tests. The [model](evidence/p06-shared-retirement-model-2026-12-09.md)
+has no waiter bound or transport integration and is not accepted for P-06.
+
+The test-only shared retirement model now limits admitted waiters and exercises
+concurrent admission, cancellation and completion. [The model evidence](evidence/p06-bounded-retirement-waiters-2026-12-09.md)
+records the experimental limit, negative control and unresolved integration.
+
+A test-only retirement gate wrapped the actual queued-writer future in a forced
+in-memory interleaving; retirement waited for its active poll and returned an
+unknown outcome. [The model evidence](evidence/p06-fenced-writer-model-2026-12-09.md)
+records its negative control and remaining lifecycle and liveness gaps.

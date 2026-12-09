@@ -21,14 +21,20 @@ operator; separate two-machine checks and actual OS-crash evidence from loopback
 and process-kill tests. The register does not replace the detailed evidence in
 verification.md. Its review flag is a human/engineering attestation that the
 criterion list is complete, not an inference by the reporting script.
+The review flag must be the JSON boolean `true`; criteria, requirement IDs,
+test IDs and evidence must be nonempty lists with nonempty text fields.
 
 The script requires a full immutable Git commit ID that is an ancestor of HEAD and its
-declared affected paths to be unchanged through the current worktree. Choose
+declared affected paths to be unchanged in both the index and worktree. Choose
 those paths to include every implementation, test, dependency, configuration
 and acceptance document that can invalidate the criterion. A change outside
 the declared paths can still invalidate evidence, so reviewers must reassess
 scope when changes occur. Do not interpret OPEN as proof that behavior is absent.
 Affected paths are literal repository paths, not Git pathspec patterns.
+Local evidence records must be tracked regular files with no uncommitted
+changes; optional `#fragment` suffixes identify sections but are not checked
+by the script. The script does not fetch external evidence links, so reviewers
+must verify their availability and contents separately.
 The scope hash covers the entire backlog row, including its status: changing a
 status also requires reviewing and refreshing that ticket's register entry.
 It cannot certify that an attested criterion list or evidence record is truthful:
