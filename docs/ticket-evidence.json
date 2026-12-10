@@ -1625,9 +1625,37 @@
               "record": "docs/evidence/p10-p13-recheck-d7f9e4a.md"
             }
           ]
+        },
+        {
+          "description": "Stored report order selects the latest status when report timestamps tie or move backward; retries do not supersede it.",
+          "requirements": [
+            "SYS-097"
+          ],
+          "tests": [
+            "T-106"
+          ],
+          "evidence": [
+            {
+              "result": "PASS",
+              "revision": "50d774a71cc1504f7b1225bcc1bf4d31462d8f84",
+              "procedure": "CCACHE_DISABLE=1 cargo test --locked --offline --bin aviary -- --test-threads=1",
+              "environment": "Linux 7.3.4 Nobara x86_64; rustc 1.90.0; controlled SQLite timestamp instrumentation",
+              "affected_paths": [
+                "src",
+                "vendor/zeromq",
+                "Cargo.toml",
+                "Cargo.lock",
+                "docs/requirements.md",
+                "docs/decisions.md",
+                "docs/tickets.md",
+                "docs/verification.md"
+              ],
+              "record": "docs/verification.md#agent-status-ordering-under-clock-changes-t-106-2026-12-10"
+            }
+          ]
         }
       ],
-      "blocker": "Review complete criteria and representative, clock, platform and remote acceptance; local revision-bound checks recorded",
+      "blocker": "Rerun T-106 through the portable interface and terminal at the current revision; review known-agent scope and obtain representative, platform and remote acceptance.",
       "backlog_trace": "Accept agent status reports and expose their freshness | status contract recorded",
       "backlog_state": "Independent reports, timestamps, unknown labels, retry and restart locally exercised in the CLI and terminal; broader agent and operator validation remain open. SYS-097 / T-106",
       "scope_sha256": "4b732d7b772386f4c06e027e544392074a76b8c80f74c1ec84df38f438fe2c95"
