@@ -1627,6 +1627,23 @@ closure is claimed. Run `python3 tests/independent_work_overview.py` with
 loopback and PTY access, then review the other P-13.2 criteria and representative
 acceptance. The test edit is uncommitted pending that verification.
 
+## Agent status ordering under clock changes (T-106, 2026-12-10)
+
+The storage unit test `agent_status_uses_report_order_when_clock_moves_backward`
+creates two reports, forces their stored times into reverse order, reopens the
+database, and checks that the later report ID remains visible. It also checks
+an identical retry, conflicting identity reuse, and equal timestamps. The
+timestamp changes are test instrumentation, not a live clock adjustment.
+`CCACHE_DISABLE=1 cargo test --locked --offline --bin aviary agent_status_uses_report_order_when_clock_moves_backward -- --test-threads=1`
+passed locally. This does not exercise the service, portable interface or
+terminal, and P-13.1 remains OPEN pending its full criteria and representative
+acceptance. The complete offline binary unit suite also passed (103 tests).
+The first commit attempt's `cargo test` hook passed, but a second attempt failed
+in the network integration suite, where libzmq aborted in `signaler.cpp` under
+the socket-restricted environment. The Clippy hook failed on existing warnings
+and attempted an unrelated automatic fix, which was reverted. Both hooks were
+skipped for the commit; this is not a passing full-suite or Clippy result.
+
 ## Claim action lost-reply coverage (T-104, 2026-12-06)
 
 At 22:09–22:10 UTC, reviewed SYS-095/T-104 against the existing

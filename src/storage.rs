@@ -2488,6 +2488,56 @@ mod tests {
     use crate::protocol::Operation;
 
     #[tokio::test]
+    async fn agent_status_uses_report_order_when_clock_moves_backward(
+    ) -> std::result::Result<(), Box<dyn std::error::Error>> {
+        let directory =
+            std::env::temp_dir().join(format!("aviary-status-clock-order-{}", std::process::id()));
+        std::fs::create_dir_all(&directory)?;
+        let path = directory.join("state.sqlite");
+        let database = path.to_str().ok_or("database path is not UTF-8")?;
+        let storage = Storage::open(database).await?;
+        let first = json!({"op":"report_agent_status","identity":"clock-status-1","agent":"alpha","status":"building"});
+        let original = storage
+            .handle(serde_json::from_value(first.clone())?)
+            .await?;
+        let second = json!({"op":"report_agent_status","identity":"clock-status-2","agent":"alpha","status":"blocked"});
+        let latest = storage.handle(serde_json::from_value(second)?).await?;
+        // Force a clock rollback independent of how quickly the two reports ran.
+        sqlx::query("UPDATE agent_status_reports SET reported_at = CASE id WHEN ? THEN 200 ELSE 100 END WHERE id IN (?, ?)")
+            .bind(original["id"].as_i64().ok_or("missing first id")?)
+            .bind(original["id"].as_i64().ok_or("missing first id")?)
+            .bind(latest["id"].as_i64().ok_or("missing second id")?)
+            .execute(&storage.pool).await?;
+        storage.pool.close().await;
+        let storage = Storage::open(database).await?;
+        let agents = storage.agent_status_page(0).await?;
+        assert_eq!(
+            agents["agents"],
+            json!([{ "agent":"alpha", "status":"blocked", "reported_at":100 }])
+        );
+        let retry = storage
+            .handle(serde_json::from_value(first.clone())?)
+            .await?;
+        assert_eq!(retry["id"], original["id"]);
+        assert_eq!(retry["reported_at"], 200);
+        let mut conflict = first;
+        conflict["status"] = json!("changed");
+        assert!(matches!(
+            storage.handle(serde_json::from_value(conflict)?).await,
+            Err(AppError::IdentityConflict)
+        ));
+        assert_eq!(storage.agent_status_page(0).await?, agents);
+        sqlx::query("UPDATE agent_status_reports SET reported_at = 100 WHERE id = ?")
+            .bind(original["id"].as_i64().ok_or("missing first id")?)
+            .execute(&storage.pool)
+            .await?;
+        assert_eq!(storage.agent_status_page(0).await?, agents);
+        storage.pool.close().await;
+        std::fs::remove_dir_all(directory)?;
+        Ok(())
+    }
+
+    #[tokio::test]
     async fn shared_work_actions_retry_after_storage_reopen_in_both_policies(
     ) -> std::result::Result<(), Box<dyn std::error::Error>> {
         async fn reopen_and_retry(
