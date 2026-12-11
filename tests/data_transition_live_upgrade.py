@@ -81,12 +81,12 @@ def main():
             answer = call({"op": "get", "id": 7})
             notices = call({"op": "notices_page", "offset": 0})["notices"]
             assert len(requests) == 1 and requests[0]["id"] == 7
-            assert requests[0]["request"]["identity"] == "upgrade-decision"
-            assert requests[0]["request"]["question"] == "Retained decision?"
+            assert all(requests[0]["request"].get(key) == value
+                       for key, value in json.loads(decision).items())
             assert answer["id"] == 7 and answer["answer"] is None
             assert len(notices) == 1 and notices[0]["id"] == 3
-            assert notices[0]["notice"]["identity"] == "upgrade-notice"
-            assert notices[0]["notice"]["result"] == "done"
+            assert all(notices[0]["notice"].get(key) == value
+                       for key, value in json.loads(notice).items())
             assert source.read_bytes() == source_bytes
         finally:
             if service.poll() is None:
