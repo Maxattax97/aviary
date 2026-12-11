@@ -2488,6 +2488,61 @@ mod tests {
     use crate::protocol::Operation;
 
     #[tokio::test]
+    async fn known_agent_status_includes_documented_sources_without_duplicates(
+    ) -> std::result::Result<(), Box<dyn std::error::Error>> {
+        let directory =
+            std::env::temp_dir().join(format!("aviary-known-agent-sources-{}", std::process::id()));
+        std::fs::create_dir_all(&directory)?;
+        let path = directory.join("state.sqlite");
+        let database = path.to_str().ok_or("database path is not UTF-8")?;
+        let storage = Storage::open(database).await?;
+        for operation in [
+            json!({"op":"create_channel","channel":{"name":"team","members":["operator","channel-only","overlap"]}}),
+            json!({"op":"submit","request":{"identity":"known-decision","agent":"request-only","question":"Review?","options":[]}}),
+            json!({"op":"create_project","id":"known-project","description":"work","status":"in_progress","priority":1}),
+            json!({"op":"report_project_work","identity":"known-work","project_id":"known-project","owners":["project-only","overlap"],"update":"working"}),
+            json!({"op":"report_agent_status","identity":"known-status","agent":"report-only","status":"ready"}),
+            json!({"op":"report_agent_status","identity":"known-overlap","agent":"overlap","status":"busy"}),
+        ] {
+            storage.handle(serde_json::from_value(operation)?).await?;
+        }
+        let expected = storage.agent_status_page(0).await?;
+        let agents = expected["agents"].as_array().ok_or("missing agent page")?;
+        assert_eq!(
+            agents
+                .iter()
+                .map(|item| item["agent"].as_str().expect("agent label"))
+                .collect::<Vec<_>>(),
+            vec![
+                "channel-only",
+                "overlap",
+                "project-only",
+                "report-only",
+                "request-only"
+            ]
+        );
+        for item in agents {
+            let agent = item["agent"].as_str().ok_or("missing agent label")?;
+            match agent {
+                "overlap" | "report-only" => {
+                    assert!(item["reported_at"].as_i64().is_some());
+                    assert_eq!(
+                        item["status"],
+                        if agent == "overlap" { "busy" } else { "ready" }
+                    );
+                }
+                _ => assert!(item["status"].is_null() && item["reported_at"].is_null()),
+            }
+        }
+        storage.pool.close().await;
+        let reopened = Storage::open(database).await?;
+        assert_eq!(reopened.agent_status_page(0).await?, expected);
+        reopened.pool.close().await;
+        std::fs::remove_dir_all(directory)?;
+        Ok(())
+    }
+
+    #[tokio::test]
     async fn agent_status_uses_report_order_when_clock_moves_backward(
     ) -> std::result::Result<(), Box<dyn std::error::Error>> {
         let directory =
