@@ -2419,3 +2419,10 @@ dismissal and restart checks after the fix.
 The [live notice-author check](evidence/p13-live-notice-author-2026-12-11.md)
 observed an unknown author appear in the open agent-status view without a
 manual refresh.
+
+## Controlled in-flight freshness clock (P-13.3, 2026-12-11)
+
+The [controlled-clock record](evidence/p13-controlled-clock-2026-12-11.md)
+exercises the live project overview at the stale boundary, with a backward
+clock and a new report. P-13.3 remains open pending its prerequisites and
+complete acceptance review.
