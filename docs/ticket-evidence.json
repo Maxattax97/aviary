@@ -4287,6 +4287,31 @@
                 "tests/terminal_signals.py"
               ],
               "record": "docs/evidence/p16-wrapped-renderer-2026-12-11.md"
+            },
+            {
+              "result": "PASS",
+              "revision": "aca75e514a2e577ae75cc398316313650c16c7be",
+              "procedure": "python3 tests/terminal_signals.py (isolated candidate matching committed product and tests)",
+              "environment": "Linux 7.3.4 Nobara x86_64; Python 3.14.8; tmux 3.8; local loopback and PTY",
+              "affected_paths": [
+                "src/main.rs",
+                "src/client.rs",
+                "src/network.rs",
+                "src/protocol.rs",
+                "src/storage.rs",
+                "src/storage",
+                "src/error.rs",
+                "src/startup.rs",
+                "src/build_info.rs",
+                "vendor/zeromq",
+                "Cargo.toml",
+                "Cargo.lock",
+                "tests/support.py",
+                "docs/requirements.md",
+                "docs/tickets.md",
+                "tests/terminal_signals.py"
+              ],
+              "record": "docs/evidence/p16-editor-cursor-matrix-2026-12-11.md"
             }
           ]
         },
@@ -4360,9 +4385,81 @@
               "record": "docs/evidence/p16-standalone-combining-2026-12-11.md"
             }
           ]
+        },
+        {
+          "description": "Primary editor contexts have a visible cursor at the insertion character and no redundant caret at the two tested pane sizes.",
+          "requirements": [
+            "SYS-144"
+          ],
+          "tests": [
+            "T-153"
+          ],
+          "evidence": [
+            {
+              "result": "PASS",
+              "revision": "aca75e514a2e577ae75cc398316313650c16c7be",
+              "procedure": "python3 tests/editor_cursor_matrix.py (isolated candidate matching committed product and tests)",
+              "environment": "Linux 7.3.4 Nobara x86_64; Python 3.14.8; tmux 3.8; local loopback and PTY",
+              "affected_paths": [
+                "src/main.rs",
+                "src/client.rs",
+                "src/network.rs",
+                "src/protocol.rs",
+                "src/storage.rs",
+                "src/storage",
+                "src/error.rs",
+                "src/startup.rs",
+                "src/build_info.rs",
+                "vendor/zeromq",
+                "Cargo.toml",
+                "Cargo.lock",
+                "tests/support.py",
+                "docs/requirements.md",
+                "docs/tickets.md",
+                "tests/editor_cursor_matrix.py"
+              ],
+              "record": "docs/evidence/p16-editor-cursor-matrix-2026-12-11.md"
+            }
+          ]
+        },
+        {
+          "description": "Normal terminal exit restores settings, paste mode and cursor shape without submitting a draft.",
+          "requirements": [
+            "SYS-144"
+          ],
+          "tests": [
+            "T-153"
+          ],
+          "evidence": [
+            {
+              "result": "PASS",
+              "revision": "aca75e514a2e577ae75cc398316313650c16c7be",
+              "procedure": "python3 tests/terminal_signals.py (isolated candidate matching committed product and tests)",
+              "environment": "Linux 7.3.4 Nobara x86_64; Python 3.14.8; tmux 3.8; local loopback and PTY",
+              "affected_paths": [
+                "src/main.rs",
+                "src/client.rs",
+                "src/network.rs",
+                "src/protocol.rs",
+                "src/storage.rs",
+                "src/storage",
+                "src/error.rs",
+                "src/startup.rs",
+                "src/build_info.rs",
+                "vendor/zeromq",
+                "Cargo.toml",
+                "Cargo.lock",
+                "tests/support.py",
+                "docs/requirements.md",
+                "docs/tickets.md",
+                "tests/terminal_signals.py"
+              ],
+              "record": "docs/evidence/p16-editor-cursor-matrix-2026-12-11.md"
+            }
+          ]
         }
       ],
-      "blocker": "Local standalone-combining, cursor and terminal regressions passed; complete editor criteria, dirty affected paths and representative platform acceptance remain.",
+      "blocker": "Local primary editor cursor matrix and normal/signal restoration passed; complete editor criteria, live wrapped-input scope, dirty affected paths and representative platform acceptance remain.",
       "backlog_trace": "Remove redundant editor carets while preserving the visible block cursor and editing behavior | SYS-144 / T-153",
       "backlog_state": "Composer and custom-answer cursor fix exercised locally; remaining editor, restoration and representative acceptance remain open.",
       "scope_sha256": "7e283cf76957c28bad4239d62acb6ed9c57b801444d5f4493a361faef4272230"
