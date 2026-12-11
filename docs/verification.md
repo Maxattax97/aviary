@@ -2355,3 +2355,9 @@ The [local overview record](evidence/work-overview-linked-position-2026-12-11.md
 documents linked decision navigation, page-shift recovery, uncertain selection
 handling and P-10 regression checks. Offset pages are not a snapshot; full
 SYS-116 scope and representative acceptance remain open.
+
+## Editor layout regression checks (2026-12-11)
+
+The [local editor record](evidence/editor-layout-regressions-2026-12-11.md)
+documents the additional renderer and state tests and their limits. Live and
+representative acceptance remains separate.

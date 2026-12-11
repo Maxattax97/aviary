@@ -8388,6 +8388,52 @@ mod tests {
     use crate::protocol::DecisionRequest;
 
     #[test]
+    fn long_recipient_keeps_editor_visible() -> Result<()> {
+        let mut screen = Terminal::new(ratatui::backend::TestBackend::new(40, 12))?;
+        let mut view = View::new();
+        let output = format!("Compose instruction\n{}\nCtrl-T chooses recipient; group is default\nDRAFT\nEnter sends; Ctrl-N newline; ←/→ moves; Esc discards.\nCtrl-R shows full recipient.", named_destination_line(&"recipient".repeat(80), 40));
+        render_with_cursor(&mut screen, &mut view, &output, Some((3, 2)), None)?;
+        let lines = screen
+            .backend()
+            .buffer()
+            .content
+            .chunks(40)
+            .map(|row| row.iter().map(|cell| cell.symbol()).collect::<String>())
+            .collect::<Vec<_>>();
+        let row = lines
+            .iter()
+            .position(|line| line.contains("DRAFT"))
+            .expect("draft must remain visible");
+        assert!(lines
+            .iter()
+            .any(|line| line.contains("Ctrl-R shows full recipient")));
+        let column = lines[row].find("DRAFT").expect("draft column") + 2;
+        assert_eq!(
+            screen.backend_mut().get_cursor_position()?,
+            (column as u16, row as u16).into()
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn destination_summary_fits_and_preserves_graphemes() {
+        let prefix_width = UnicodeWidthStr::width("Destination: all · ");
+        let available = 40 - prefix_width;
+        let exact = "x".repeat(available);
+        assert_eq!(
+            named_destination_line(&exact, 40),
+            format!("Destination: all · {exact}")
+        );
+        let truncated = named_destination_line(&(exact + "x"), 40);
+        assert!(truncated.ends_with('…'));
+        assert!(UnicodeWidthStr::width(truncated.as_str()) <= 40);
+        let wide = named_destination_line(&"鳥e\u{301}".repeat(20), 40);
+        assert!(wide.ends_with('…'));
+        assert!(UnicodeWidthStr::width(wide.as_str()) <= 40);
+        assert!(!wide.contains("e…"));
+    }
+
+    #[test]
     fn draft_previews_preserve_grapheme_positions_across_newlines() -> Result<()> {
         let text = "a\n\u{301}b";
         assert_eq!(text.graphemes(true).count(), 4);
@@ -8412,110 +8458,302 @@ mod tests {
     }
 
     #[test]
-    fn cursor_and_selection_follow_wrapped_input() -> Result<()> {
-        let mut screen = Terminal::new(ratatui::backend::TestBackend::new(8, 12))?;
-        let mut view = View::new();
-        render_with_cursor(
-            &mut screen,
-            &mut view,
-            "abcdefghijk\nfooter",
-            Some((0, 10)),
-            Some((0, 7, 11)),
-        )?;
-        let buffer = screen.backend().buffer();
-        let position = buffer
-            .content
-            .iter()
-            .position(|cell| cell.symbol() == "k")
-            .expect("wrapped input visible");
-        assert_eq!(
-            screen.backend_mut().get_cursor_position()?,
-            ((position % 8) as u16, (position / 8) as u16).into()
-        );
-        let buffer = screen.backend().buffer();
-        assert!(buffer.content[position]
-            .modifier
-            .contains(Modifier::REVERSED));
-        assert!(buffer
-            .content
-            .iter()
-            .all(|cell| cell.bg != Color::Rgb(1, 2, 3)));
-        render_with_cursor(
-            &mut screen,
-            &mut view,
-            "abcdefgh\nfooter",
-            Some((0, 8)),
-            None,
-        )?;
-        assert_eq!(screen.backend_mut().get_cursor_position()?, (0, 1).into());
-        for (text, column, symbol) in [("aa 鳥bb cc", 3, "鳥"), ("aa bb cc", 5, " ")] {
-            render_with_cursor(&mut screen, &mut view, text, Some((0, column)), None)?;
-            let position = screen.backend_mut().get_cursor_position()?;
-            let cell = screen
-                .backend()
-                .buffer()
-                .cell(position)
-                .expect("cursor cell");
-            assert_eq!(cell.symbol(), symbol, "text={text:?}");
-        }
-        for text in [
-            "a bcdef gh ijk lmnop",
-            "abcdefgh ij klmnop",
-            "a   bcdef ghi",
-        ] {
-            let mut initial = None;
-            for (column, expected) in text.chars().enumerate() {
-                render_with_cursor(&mut screen, &mut view, text, Some((0, column)), None)?;
-                let position = screen.backend_mut().get_cursor_position()?;
-                let cell = screen
+    fn custom_answer_cursor_uses_visible_detail_width() -> Result<()> {
+        for (width, height) in [(40, 12), (100, 24)] {
+            for (marker, expected) in [("Z", "Z"), ("鳥", "鳥")] {
+                let mut view = View::new();
+                view.requests.push(request(None, 0));
+                view.request_loaded = true;
+                view.selected = Some(0);
+                view.list_focus = false;
+                view.editing = true;
+                view.custom = format!("{}{marker}{}", "a".repeat(50), "b".repeat(50));
+                view.custom_cursor = 50;
+                let mut screen = Terminal::new(ratatui::backend::TestBackend::new(width, height))?;
+                display_queue_at(&mut screen, &mut view, Some(100))?;
+                let cursor = screen.backend_mut().get_cursor_position()?;
+                let output = screen
                     .backend()
                     .buffer()
-                    .cell(position)
-                    .expect("cursor cell");
+                    .content
+                    .chunks(usize::from(width))
+                    .map(|row| row.iter().map(|cell| cell.symbol()).collect::<String>())
+                    .collect::<Vec<_>>()
+                    .join("\n");
                 assert_eq!(
-                    cell.symbol(),
-                    expected.to_string(),
-                    "text={text:?}, column={column}"
+                    screen
+                        .backend()
+                        .buffer()
+                        .cell(cursor)
+                        .expect("custom cursor")
+                        .symbol(),
+                    expected,
+                    "{width}x{height} cursor={cursor:?}\n{output}"
                 );
-                let shown = screen
-                    .backend()
-                    .buffer()
-                    .content
-                    .iter()
-                    .map(|cell| cell.symbol())
-                    .collect::<String>();
-                if let Some(initial) = &initial {
-                    assert_eq!(&shown, initial, "cursor movement changed layout: {text:?}");
-                } else {
-                    initial = Some(shown);
+                let graphemes: Vec<String> =
+                    view.custom.graphemes(true).map(str::to_owned).collect();
+                for position in [0, 1, 10, 49, 50, 51, 100, graphemes.len()] {
+                    view.custom_cursor = position;
+                    display_queue_at(&mut screen, &mut view, Some(100))?;
+                    let cursor = screen.backend_mut().get_cursor_position()?;
+                    let actual = screen
+                        .backend()
+                        .buffer()
+                        .cell(cursor)
+                        .expect("custom cursor")
+                        .symbol();
+                    let wanted = graphemes.get(position).map_or(" ", String::as_str);
+                    assert_eq!(
+                        actual, wanted,
+                        "{width}x{height}, position {position}, cursor {cursor:?}"
+                    );
                 }
-                assert!(screen
-                    .backend()
-                    .buffer()
-                    .content
-                    .iter()
-                    .all(|cell| !matches!(cell.bg, Color::Rgb(1, 2, 3..=5))));
             }
         }
         Ok(())
     }
 
     #[test]
-    fn destination_summary_fits_and_preserves_graphemes() {
-        let prefix_width = UnicodeWidthStr::width("Destination: all · ");
-        let available = 40 - prefix_width;
-        let exact = "x".repeat(available);
+    fn actual_reply_and_lookup_use_drawing_surface_width() -> Result<()> {
+        let text = format!("{}Z{}", "a".repeat(40), "b".repeat(40));
+        let mut view = View::new();
+        view.composer = Some(Composer {
+            reply_to: Some(1),
+            stage: 1,
+            fields: ["identity".into(), text, String::new(), String::new()],
+            cursor: 40,
+            ..Composer::default()
+        });
+        let mut screen = Terminal::new(ratatui::backend::TestBackend::new(40, 12))?;
+        display(&mut screen, &mut view)?;
+        let cursor = screen.backend_mut().get_cursor_position()?;
         assert_eq!(
-            named_destination_line(&exact, 40),
-            format!("Destination: all · {exact}")
+            screen
+                .backend()
+                .buffer()
+                .cell(cursor)
+                .expect("reply cursor")
+                .symbol(),
+            "Z"
         );
-        let truncated = named_destination_line(&(exact + "x"), 40);
-        assert!(truncated.ends_with('…'));
-        assert!(UnicodeWidthStr::width(truncated.as_str()) <= 40);
-        let wide = named_destination_line(&"鳥e\u{301}".repeat(20), 40);
-        assert!(wide.ends_with('…'));
-        assert!(UnicodeWidthStr::width(wide.as_str()) <= 40);
-        assert!(!wide.contains("e…"));
+        view.composer = None;
+        let digits = format!("{}9{}", "1".repeat(40), "2".repeat(40));
+        view.history_lookup = Some(HistoryLookup {
+            kind: Some(HistoryKind::Decision),
+            id: digits,
+            cursor: 40,
+            ..HistoryLookup::default()
+        });
+        display(&mut screen, &mut view)?;
+        let cursor = screen.backend_mut().get_cursor_position()?;
+        assert_eq!(
+            screen
+                .backend()
+                .buffer()
+                .cell(cursor)
+                .expect("lookup cursor")
+                .symbol(),
+            "9"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn actual_destination_review_displays_each_complete_page() -> Result<()> {
+        let destination: String = "ABCDEFG"
+            .chars()
+            .flat_map(|ch| std::iter::repeat_n(ch, 114))
+            .collect();
+        let mut view = View::new();
+        view.composer = Some(Composer {
+            fields: [
+                "identity".into(),
+                "all".into(),
+                destination.clone(),
+                "DRAFT".into(),
+            ],
+            destination_review: Some(0),
+            ..Composer::default()
+        });
+        view.suspended_instruction = Some(Composer::default());
+        view.poll_error = Some("refresh unavailable".into());
+        view.poll_summary = Some("Refresh: decisions, notices".into());
+        let mut screen = Terminal::new(ratatui::backend::TestBackend::new(40, 12))?;
+        let mut observed = String::new();
+        for page in 0..7 {
+            view.composer.as_mut().expect("composer").destination_review = Some(page);
+            display(&mut screen, &mut view)?;
+            let rows = screen
+                .backend()
+                .buffer()
+                .content
+                .chunks(40)
+                .map(|row| row.iter().map(|cell| cell.symbol()).collect::<String>())
+                .collect::<Vec<_>>();
+            let heading = rows
+                .iter()
+                .position(|row| row.contains(&format!("page {}/7", page + 1)))
+                .expect("page heading visible");
+            let footer = rows
+                .iter()
+                .position(|row| row.contains("j/k pages"))
+                .expect("review controls visible");
+            let content = rows[heading + 1..footer]
+                .iter()
+                .map(|row| row.trim_end())
+                .collect::<String>();
+            assert_eq!(
+                content.len(),
+                114,
+                "page {} was clipped: {rows:?}",
+                page + 1
+            );
+            observed.push_str(&content);
+            if page == 2 {
+                screen.backend_mut().resize(80, 24);
+                display(&mut screen, &mut view)?;
+                let wide = screen
+                    .backend()
+                    .buffer()
+                    .content
+                    .chunks(80)
+                    .map(|row| row.iter().map(|cell| cell.symbol()).collect::<String>())
+                    .collect::<Vec<_>>()
+                    .join("\n");
+                assert!(
+                    wide.contains("page 3/7") && wide.contains(&"C".repeat(40)),
+                    "{wide}"
+                );
+                screen.backend_mut().resize(40, 12);
+                assert_eq!(
+                    view.composer.as_ref().expect("composer").destination_review,
+                    Some(2)
+                );
+            }
+        }
+        assert_eq!(observed, destination);
+        Ok(())
+    }
+
+    #[test]
+    fn actual_composer_display_keeps_long_destination_and_draft_accessible() -> Result<()> {
+        let destination = "recipient".repeat(80);
+        let mut view = View::new();
+        view.composer = Some(Composer {
+            fields: ["identity".into(), "all".into(), destination, "DRAFT".into()],
+            cursor: 2,
+            ..Composer::default()
+        });
+        view.suspended_instruction = Some(Composer::default());
+        view.poll_error = Some("refresh unavailable".into());
+        view.poll_summary = Some("Refresh: decisions, notices".into());
+        let mut screen = Terminal::new(ratatui::backend::TestBackend::new(40, 12))?;
+        display(&mut screen, &mut view)?;
+        let rows = screen
+            .backend()
+            .buffer()
+            .content
+            .chunks(40)
+            .map(|row| row.iter().map(|cell| cell.symbol()).collect::<String>())
+            .collect::<Vec<_>>();
+        assert!(rows.iter().any(|row| row.contains("DRAFT")), "{rows:?}");
+        assert!(
+            rows.iter()
+                .any(|row| row.contains("Ctrl-R shows full recipient")),
+            "{rows:?}"
+        );
+        let cursor = screen.backend_mut().get_cursor_position()?;
+        assert_eq!(
+            screen
+                .backend()
+                .buffer()
+                .cell(cursor)
+                .expect("cursor cell")
+                .symbol(),
+            "A"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn refresh_diagnostic_cannot_obscure_an_active_composer() -> Result<()> {
+        let mut view = View::new();
+        view.poll_error = Some(format!("Refresh incomplete: {}", "detail".repeat(200)));
+        view.poll_summary = Some("Refresh: decisions, notices".into());
+        view.composer = Some(Composer::default());
+        for width in [40, 80] {
+            let notice = refresh_notice(&view, width).expect("refresh notice");
+            assert!(notice.starts_with("Refresh:"));
+            assert!(UnicodeWidthStr::width(notice.as_str()) < usize::from(width));
+        }
+        let notice = refresh_notice(&view, 40).expect("refresh notice");
+        let output = format!("{notice}\nInstruction draft suspended; m resumes from decisions.\nCompose instruction\n{}\nCtrl-T chooses recipient; group is default\nDRAFT\nEnter sends; Ctrl-N newline; ←/→ moves; Esc discards.\nCtrl-R shows full recipient.", named_destination_line(&"recipient".repeat(80), 40));
+        let mut screen = Terminal::new(ratatui::backend::TestBackend::new(40, 12))?;
+        render_with_cursor(&mut screen, &mut view, &output, Some((5, 2)), None)?;
+        let rows = screen
+            .backend()
+            .buffer()
+            .content
+            .chunks(40)
+            .map(|row| row.iter().map(|cell| cell.symbol()).collect::<String>())
+            .collect::<Vec<_>>();
+        assert!(rows.iter().any(|row| row.contains("DRAFT")));
+        assert!(rows
+            .iter()
+            .any(|row| row.contains("Ctrl-R shows full recipient")));
+        let cursor = screen.backend_mut().get_cursor_position()?;
+        assert_eq!(
+            screen
+                .backend()
+                .buffer()
+                .cell(cursor)
+                .expect("cursor cell")
+                .symbol(),
+            "A"
+        );
+        view.composer = None;
+        view.history_lookup = Some(HistoryLookup::default());
+        assert!(
+            UnicodeWidthStr::width(refresh_notice(&view, 80).expect("lookup notice").as_str()) < 80
+        );
+        view.history_lookup = None;
+        assert_eq!(refresh_notice(&view, 80), view.poll_error);
+        Ok(())
+    }
+
+    #[test]
+    fn uncertain_long_recipient_discard_controls_remain_visible() -> Result<()> {
+        let composer = Composer {
+            fields: [
+                format!("tui-{}", "f".repeat(32)),
+                "all".into(),
+                "recipient".repeat(80),
+                "draft".into(),
+            ],
+            error: Some("outcome unknown".into()),
+            confirm_discard: true,
+            ..Composer::default()
+        };
+        let mut screen = Terminal::new(ratatui::backend::TestBackend::new(40, 12))?;
+        let mut view = View::new();
+        render_with_cursor(
+            &mut screen,
+            &mut view,
+            &uncertain_discard_text(&composer, 40),
+            None,
+            None,
+        )?;
+        let output = screen
+            .backend()
+            .buffer()
+            .content
+            .chunks(40)
+            .map(|row| row.iter().map(|cell| cell.symbol()).collect::<String>())
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert!(output.contains("y discards"), "{output}");
+        assert!(output.contains("Ctrl-R for full recipient"), "{output}");
+        Ok(())
     }
 
     #[test]
@@ -8611,56 +8849,89 @@ mod tests {
     }
 
     #[test]
-    fn custom_answer_cursor_uses_visible_detail_width() -> Result<()> {
-        for (width, height) in [(40, 12), (100, 24)] {
-            for (marker, expected) in [("Z", "Z"), ("鳥", "鳥")] {
-                let mut view = View::new();
-                view.requests.push(request(None, 0));
-                view.request_loaded = true;
-                view.selected = Some(0);
-                view.list_focus = false;
-                view.editing = true;
-                view.custom = format!("{}{marker}{}", "a".repeat(50), "b".repeat(50));
-                view.custom_cursor = 50;
-                let mut screen = Terminal::new(ratatui::backend::TestBackend::new(width, height))?;
-                display_queue_at(&mut screen, &mut view, Some(100))?;
-                let cursor = screen.backend_mut().get_cursor_position()?;
-                let output = screen
+    fn cursor_and_selection_follow_wrapped_input() -> Result<()> {
+        let mut screen = Terminal::new(ratatui::backend::TestBackend::new(8, 12))?;
+        let mut view = View::new();
+        render_with_cursor(
+            &mut screen,
+            &mut view,
+            "abcdefghijk\nfooter",
+            Some((0, 10)),
+            Some((0, 7, 11)),
+        )?;
+        let buffer = screen.backend().buffer();
+        let position = buffer
+            .content
+            .iter()
+            .position(|cell| cell.symbol() == "k")
+            .expect("wrapped input visible");
+        assert_eq!(
+            screen.backend_mut().get_cursor_position()?,
+            ((position % 8) as u16, (position / 8) as u16).into()
+        );
+        let buffer = screen.backend().buffer();
+        assert!(buffer.content[position]
+            .modifier
+            .contains(Modifier::REVERSED));
+        assert!(buffer
+            .content
+            .iter()
+            .all(|cell| cell.bg != Color::Rgb(1, 2, 3)));
+        render_with_cursor(
+            &mut screen,
+            &mut view,
+            "abcdefgh\nfooter",
+            Some((0, 8)),
+            None,
+        )?;
+        assert_eq!(screen.backend_mut().get_cursor_position()?, (0, 1).into());
+        for (text, column, symbol) in [("aa 鳥bb cc", 3, "鳥"), ("aa bb cc", 5, " ")] {
+            render_with_cursor(&mut screen, &mut view, text, Some((0, column)), None)?;
+            let position = screen.backend_mut().get_cursor_position()?;
+            let cell = screen
+                .backend()
+                .buffer()
+                .cell(position)
+                .expect("cursor cell");
+            assert_eq!(cell.symbol(), symbol, "text={text:?}");
+        }
+        for text in [
+            "a bcdef gh ijk lmnop",
+            "abcdefgh ij klmnop",
+            "a   bcdef ghi",
+        ] {
+            let mut initial = None;
+            for (column, expected) in text.chars().enumerate() {
+                render_with_cursor(&mut screen, &mut view, text, Some((0, column)), None)?;
+                let position = screen.backend_mut().get_cursor_position()?;
+                let cell = screen
+                    .backend()
+                    .buffer()
+                    .cell(position)
+                    .expect("cursor cell");
+                assert_eq!(
+                    cell.symbol(),
+                    expected.to_string(),
+                    "text={text:?}, column={column}"
+                );
+                let shown = screen
                     .backend()
                     .buffer()
                     .content
-                    .chunks(usize::from(width))
-                    .map(|row| row.iter().map(|cell| cell.symbol()).collect::<String>())
-                    .collect::<Vec<_>>()
-                    .join("\n");
-                assert_eq!(
-                    screen
-                        .backend()
-                        .buffer()
-                        .cell(cursor)
-                        .expect("custom cursor")
-                        .symbol(),
-                    expected,
-                    "{width}x{height} cursor={cursor:?}\n{output}"
-                );
-                let graphemes: Vec<String> =
-                    view.custom.graphemes(true).map(str::to_owned).collect();
-                for position in [0, 1, 10, 49, 50, 51, 100, graphemes.len()] {
-                    view.custom_cursor = position;
-                    display_queue_at(&mut screen, &mut view, Some(100))?;
-                    let cursor = screen.backend_mut().get_cursor_position()?;
-                    let actual = screen
-                        .backend()
-                        .buffer()
-                        .cell(cursor)
-                        .expect("custom cursor")
-                        .symbol();
-                    let wanted = graphemes.get(position).map_or(" ", String::as_str);
-                    assert_eq!(
-                        actual, wanted,
-                        "{width}x{height}, position {position}, cursor {cursor:?}"
-                    );
+                    .iter()
+                    .map(|cell| cell.symbol())
+                    .collect::<String>();
+                if let Some(initial) = &initial {
+                    assert_eq!(&shown, initial, "cursor movement changed layout: {text:?}");
+                } else {
+                    initial = Some(shown);
                 }
+                assert!(screen
+                    .backend()
+                    .buffer()
+                    .content
+                    .iter()
+                    .all(|cell| !matches!(cell.bg, Color::Rgb(1, 2, 3..=5))));
             }
         }
         Ok(())
