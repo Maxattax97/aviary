@@ -1076,37 +1076,30 @@
     {
       "backlog_state": "Implemented locally with schema v2 and documented JSON operations; inheritance, reprioritization, explicit override, association and listing behavior pass `project_priority_inheritance_and_decision_override`. Terminal provides an in-flight project subview from the existing overview, refreshed on change hints and keyboard navigable; `tests/overview_terminal.py` covers display and return navigation. Broader operator validation remains open.",
       "backlog_trace": "SYS-072\u2013074",
-      "blocker": "Local lifecycle and association checks passed; audit the remaining project, migration, inheritance and operator criteria and dirty affected paths.",
+      "blocker": "Local lifecycle, priority and overview checks passed; synthetic legacy decision and notice payloads survived migration. Full migration record scope and V1-24, V1-20 and P-01 prerequisites remain open.",
       "criteria": [
         {
-          "description": "CLI project create/update fields and decision count survive service process restart.",
+          "description": "Create, list and update project fields and preserve them and decision counts after restart.",
           "evidence": [
             {
               "affected_paths": [
-                "src/main.rs",
-                "src/client.rs",
-                "src/network.rs",
-                "src/protocol.rs",
-                "src/storage.rs",
-                "src/storage",
-                "src/error.rs",
-                "src/startup.rs",
-                "src/build_info.rs",
+                "src",
                 "vendor/zeromq",
                 "Cargo.toml",
                 "Cargo.lock",
-                "tests/support.py",
                 "docs/requirements.md",
+                "docs/decisions.md",
                 "docs/tickets.md",
+                "docs/cli.md",
                 "tests/project_lifecycle.py",
-                "tests/terminal_reconnect.py",
-                "docs/cli.md"
+                "tests/support.py",
+                "tests/terminal_reconnect.py"
               ],
               "environment": "Linux 7.3.4 Nobara x86_64; rustc 1.90.0; Python 3.14.8; local loopback and PTY where applicable",
-              "procedure": "python3 tests/project_lifecycle.py (isolated candidate matching committed source and tests)",
-              "record": "docs/evidence/p13-overview-project-local-2026-12-11.md",
+              "procedure": "python3 tests/project_lifecycle.py",
+              "record": "docs/evidence/p08-current-criteria-2026-12-11.md",
               "result": "PASS",
-              "revision": "2d56614a7e41e4192cdadfbd711a2dab2726dcd3"
+              "revision": "56397d589eab4d69008124ee56a440223df72c27"
             }
           ],
           "requirements": [
@@ -1117,34 +1110,27 @@
           ]
         },
         {
-          "description": "Decision association and removal update queue and project counts without changing activity.",
+          "description": "Associate and disassociate decisions independently of activity, updating queue and counts.",
           "evidence": [
             {
               "affected_paths": [
-                "src/main.rs",
-                "src/client.rs",
-                "src/network.rs",
-                "src/protocol.rs",
-                "src/storage.rs",
-                "src/storage",
-                "src/error.rs",
-                "src/startup.rs",
-                "src/build_info.rs",
+                "src",
                 "vendor/zeromq",
                 "Cargo.toml",
                 "Cargo.lock",
-                "tests/support.py",
                 "docs/requirements.md",
+                "docs/decisions.md",
                 "docs/tickets.md",
+                "docs/cli.md",
                 "tests/project_lifecycle.py",
-                "tests/terminal_reconnect.py",
-                "docs/cli.md"
+                "tests/support.py",
+                "tests/terminal_reconnect.py"
               ],
               "environment": "Linux 7.3.4 Nobara x86_64; rustc 1.90.0; Python 3.14.8; local loopback and PTY where applicable",
-              "procedure": "python3 tests/project_lifecycle.py (isolated candidate matching committed source and tests)",
-              "record": "docs/evidence/p13-overview-project-local-2026-12-11.md",
+              "procedure": "python3 tests/project_lifecycle.py",
+              "record": "docs/evidence/p08-current-criteria-2026-12-11.md",
               "result": "PASS",
-              "revision": "2d56614a7e41e4192cdadfbd711a2dab2726dcd3"
+              "revision": "56397d589eab4d69008124ee56a440223df72c27"
             }
           ],
           "requirements": [
@@ -1153,9 +1139,117 @@
           "tests": [
             "T-073"
           ]
+        },
+        {
+          "description": "Inherit project importance, honor and clear explicit overrides, and preserve unassociated importance.",
+          "evidence": [
+            {
+              "affected_paths": [
+                "src",
+                "vendor/zeromq",
+                "Cargo.toml",
+                "Cargo.lock",
+                "docs/requirements.md",
+                "docs/decisions.md",
+                "docs/tickets.md",
+                "docs/cli.md",
+                "tests/slice.rs"
+              ],
+              "environment": "Linux 7.3.4 Nobara x86_64; rustc 1.90.0; Python 3.14.8; local loopback and PTY where applicable",
+              "procedure": "CCACHE_DISABLE=1 cargo test --locked --offline --test slice project_priority_inheritance_and_decision_override -- --test-threads=1",
+              "record": "docs/evidence/p08-current-criteria-2026-12-11.md",
+              "result": "PASS",
+              "revision": "56397d589eab4d69008124ee56a440223df72c27"
+            }
+          ],
+          "requirements": [
+            "SYS-074"
+          ],
+          "tests": [
+            "T-074"
+          ]
+        },
+        {
+          "description": "Show the independent in-flight project overview through the terminal.",
+          "evidence": [
+            {
+              "affected_paths": [
+                "src",
+                "vendor/zeromq",
+                "Cargo.toml",
+                "Cargo.lock",
+                "docs/requirements.md",
+                "docs/decisions.md",
+                "docs/tickets.md",
+                "docs/cli.md",
+                "tests/overview_terminal.py",
+                "tests/support.py",
+                "tests/terminal_reconnect.py"
+              ],
+              "environment": "Linux 7.3.4 Nobara x86_64; rustc 1.90.0; Python 3.14.8; local loopback and PTY where applicable",
+              "procedure": "python3 tests/overview_terminal.py",
+              "record": "docs/evidence/p08-current-criteria-2026-12-11.md",
+              "result": "PASS",
+              "revision": "56397d589eab4d69008124ee56a440223df72c27"
+            }
+          ],
+          "requirements": [
+            "SYS-072"
+          ],
+          "tests": [
+            "T-072"
+          ]
+        },
+        {
+          "description": "Preserve all applicable existing records and payloads through the versioned project migration. The synthetic legacy fixture covers decision and notice payloads; remaining record coverage must be audited.",
+          "evidence": [],
+          "requirements": [
+            "SYS-072"
+          ],
+          "tests": [
+            "T-072"
+          ]
+        },
+        {
+          "description": "V1-24 overview prerequisite is verified complete.",
+          "evidence": [],
+          "requirements": [
+            "SYS-050"
+          ],
+          "tests": [
+            "T-050"
+          ]
+        },
+        {
+          "description": "V1-20 activity-context prerequisite is verified complete.",
+          "evidence": [],
+          "requirements": [
+            "SYS-031",
+            "SYS-032"
+          ],
+          "tests": [
+            "T-031",
+            "T-032"
+          ]
+        },
+        {
+          "description": "P-01 queue-order prerequisite is verified complete.",
+          "evidence": [],
+          "requirements": [
+            "SYS-058",
+            "SYS-059",
+            "SYS-060",
+            "SYS-069"
+          ],
+          "tests": [
+            "T-058",
+            "T-059",
+            "T-060",
+            "T-069"
+          ]
         }
       ],
-      "criteria_reviewed": false,
+      "criteria_reviewed": true,
       "id": "P-08",
       "release": "V1",
       "scope_sha256": "36808cd42a94302a68cc747587aecb5d2d284df60c04064201f51a6bb90289f8"
