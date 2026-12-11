@@ -2432,3 +2432,9 @@ complete acceptance review.
 The [project acceptance record](evidence/p08-current-criteria-2026-12-11.md)
 records current local lifecycle, association, priority, overview and synthetic
 legacy-store checks. The V1-24, V1-20 and P-01 prerequisites remain open.
+
+## Actual version-1 project upgrade (P-08, 2026-12-11)
+
+The [version-1 upgrade record](evidence/p08-real-v1-upgrade-2026-12-11.md)
+uses a built pre-project service and compares every original table after the
+current service migrates its populated store. P-08 prerequisites remain open.
