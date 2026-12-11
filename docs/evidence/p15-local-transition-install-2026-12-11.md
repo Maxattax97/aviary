@@ -16,6 +16,10 @@ passed in temporary directories with isolated per-user data and state paths:
 - `python3 tests/auto_startup.py`: concurrent automatic startup and reuse,
   common state across two working directories under the same isolated XDG
   paths, service persistence and restart, and explicit endpoint conflicts.
+  A rerun against the same candidate with `tests/auto_startup.py` blob
+  `dce48bf836f9c784ca45361abe6b0fad756e8511` also checked identical database
+  and log paths from both directories, and used Linux procfs to verify the
+  managed service's stderr points to that log before and after restart.
 - `python3 tests/startup_smoke.py`: a service with an explicit relative
   database in a fresh directory survives terminal closure and recovers request
   and reply state.

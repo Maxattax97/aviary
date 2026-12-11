@@ -74,6 +74,12 @@ def main():
         test_env = {**os.environ, "XDG_DATA_HOME": str(Path(paths, "data")), "XDG_STATE_HOME": str(Path(paths, "state"))}
         other_env = {**test_env, "XDG_DATA_HOME": str(Path(paths, "different-data"))}
         database = Path(paths, "data", "aviary", "aviary.sqlite")
+        log = Path(paths, "state", "aviary", "service.log")
+        expected_paths = {"database": str(database), "log": str(log)}
+        for working_directory in (cwd, other):
+            output = subprocess.check_output([str(BINARY), "paths"], cwd=working_directory,
+                                             env=test_env, text=True)
+            assert json.loads(output) == expected_paths
         terminals = []
         pid = None
         try:
@@ -83,6 +89,9 @@ def main():
             info = call(cwd, {"op": "service_info"})
             assert info["service"] == "aviary" and info["database"] == str(database.resolve())
             pid = info["pid"]
+            assert log.is_file()
+            if Path("/proc/self/fd").is_dir():
+                assert Path(os.readlink(f"/proc/{pid}/fd/2")) == log
             for process, fd in terminals:
                 quit_terminal(process, fd)
             terminals.clear()
@@ -106,6 +115,8 @@ def main():
             terminals.append((process, fd))
             wait_screen(process, fd)
             pid = call(cwd, {"op": "service_info"})["pid"]
+            if Path("/proc/self/fd").is_dir():
+                assert Path(os.readlink(f"/proc/{pid}/fd/2")) == log
             assert call(cwd, request)["id"] == request_id
             quit_terminal(process, fd)
             terminals.clear()
