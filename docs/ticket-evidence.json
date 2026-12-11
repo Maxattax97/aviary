@@ -15,9 +15,232 @@
     {
       "id": "SL-02",
       "release": "V1",
-      "criteria_reviewed": false,
-      "criteria": [],
-      "blocker": "Criterion-level evidence audit required",
+      "criteria_reviewed": true,
+      "criteria": [
+        {
+          "description": "Suggested and custom answers are returned with their structured type and value.",
+          "requirements": [
+            "SYS-011"
+          ],
+          "tests": [
+            "T-011"
+          ],
+          "evidence": [
+            {
+              "result": "PASS",
+              "revision": "944d1fd6db181a061d7c626cc4de41dec5c25d30",
+              "procedure": "python3 tests/terminal_pty.py (isolated archive with unchanged product and test inputs)",
+              "environment": "Linux 7.3.4 Nobara x86_64; rustc 1.90.0; Python 3.14.8; local loopback and PTY where applicable",
+              "affected_paths": [
+                "src/main.rs",
+                "src/client.rs",
+                "src/network.rs",
+                "src/protocol.rs",
+                "src/storage.rs",
+                "src/storage",
+                "src/error.rs",
+                "src/startup.rs",
+                "src/build_info.rs",
+                "vendor/zeromq",
+                "Cargo.toml",
+                "Cargo.lock",
+                "tests/support.py",
+                "docs/requirements.md",
+                "docs/tickets.md",
+                "docs/cli.md",
+                "tests/terminal_pty.py"
+              ],
+              "record": "docs/evidence/sl02-local-service-2026-12-11.md"
+            }
+          ]
+        },
+        {
+          "description": "A requester can recover a correlated response after interruption or restart.",
+          "requirements": [
+            "SYS-016"
+          ],
+          "tests": [
+            "T-016"
+          ],
+          "evidence": [
+            {
+              "result": "PASS",
+              "revision": "944d1fd6db181a061d7c626cc4de41dec5c25d30",
+              "procedure": "python3 tests/decision_slice.py (isolated archive with unchanged product and test inputs)",
+              "environment": "Linux 7.3.4 Nobara x86_64; rustc 1.90.0; Python 3.14.8; local loopback and PTY where applicable",
+              "affected_paths": [
+                "src/main.rs",
+                "src/client.rs",
+                "src/network.rs",
+                "src/protocol.rs",
+                "src/storage.rs",
+                "src/storage",
+                "src/error.rs",
+                "src/startup.rs",
+                "src/build_info.rs",
+                "vendor/zeromq",
+                "Cargo.toml",
+                "Cargo.lock",
+                "tests/support.py",
+                "docs/requirements.md",
+                "docs/tickets.md",
+                "docs/cli.md",
+                "tests/decision_slice.py",
+                "tests/terminal_reconnect.py"
+              ],
+              "record": "docs/evidence/sl02-local-service-2026-12-11.md"
+            }
+          ]
+        },
+        {
+          "description": "The documented CLI submits and retrieves communications with parseable results.",
+          "requirements": [
+            "SYS-023"
+          ],
+          "tests": [
+            "T-023"
+          ],
+          "evidence": [
+            {
+              "result": "PASS",
+              "revision": "944d1fd6db181a061d7c626cc4de41dec5c25d30",
+              "procedure": "python3 tests/cli_reference.py (isolated archive with unchanged product and test inputs)",
+              "environment": "Linux 7.3.4 Nobara x86_64; rustc 1.90.0; Python 3.14.8; local loopback and PTY where applicable",
+              "affected_paths": [
+                "src/main.rs",
+                "src/client.rs",
+                "src/network.rs",
+                "src/protocol.rs",
+                "src/storage.rs",
+                "src/storage",
+                "src/error.rs",
+                "src/startup.rs",
+                "src/build_info.rs",
+                "vendor/zeromq",
+                "Cargo.toml",
+                "Cargo.lock",
+                "tests/support.py",
+                "docs/requirements.md",
+                "docs/tickets.md",
+                "docs/cli.md",
+                "tests/cli_reference.py"
+              ],
+              "record": "docs/evidence/sl02-local-service-2026-12-11.md"
+            }
+          ]
+        },
+        {
+          "description": "Competing answers accept one winner and retrieval consistently returns it.",
+          "requirements": [
+            "SYS-036"
+          ],
+          "tests": [
+            "T-036"
+          ],
+          "evidence": [
+            {
+              "result": "PASS",
+              "revision": "944d1fd6db181a061d7c626cc4de41dec5c25d30",
+              "procedure": "CCACHE_DISABLE=1 cargo test --locked --offline --test slice durable_retry_and_single_answer -- --test-threads=1 (isolated archive with unchanged product and test inputs)",
+              "environment": "Linux 7.3.4 Nobara x86_64; rustc 1.90.0; Python 3.14.8; local loopback and PTY where applicable",
+              "affected_paths": [
+                "src/main.rs",
+                "src/client.rs",
+                "src/network.rs",
+                "src/protocol.rs",
+                "src/storage.rs",
+                "src/storage",
+                "src/error.rs",
+                "src/startup.rs",
+                "src/build_info.rs",
+                "vendor/zeromq",
+                "Cargo.toml",
+                "Cargo.lock",
+                "tests/support.py",
+                "docs/requirements.md",
+                "docs/tickets.md",
+                "docs/cli.md",
+                "tests/slice.rs"
+              ],
+              "record": "docs/evidence/sl02-local-service-2026-12-11.md"
+            }
+          ]
+        },
+        {
+          "description": "The default local service listens on IPv4 loopback and accepts a local request.",
+          "requirements": [
+            "SYS-043"
+          ],
+          "tests": [
+            "T-043"
+          ],
+          "evidence": [
+            {
+              "result": "PASS",
+              "revision": "944d1fd6db181a061d7c626cc4de41dec5c25d30",
+              "procedure": "python3 tests/default_listener.py (isolated archive with unchanged product and test inputs)",
+              "environment": "Linux 7.3.4 Nobara x86_64; rustc 1.90.0; Python 3.14.8; local loopback and PTY where applicable",
+              "affected_paths": [
+                "src/main.rs",
+                "src/client.rs",
+                "src/network.rs",
+                "src/protocol.rs",
+                "src/storage.rs",
+                "src/storage",
+                "src/error.rs",
+                "src/startup.rs",
+                "src/build_info.rs",
+                "vendor/zeromq",
+                "Cargo.toml",
+                "Cargo.lock",
+                "tests/support.py",
+                "docs/requirements.md",
+                "docs/tickets.md",
+                "docs/cli.md",
+                "tests/default_listener.py"
+              ],
+              "record": "docs/evidence/sl02-local-service-2026-12-11.md"
+            }
+          ]
+        },
+        {
+          "description": "A remote host cannot connect to the default listener.",
+          "requirements": [
+            "SYS-043"
+          ],
+          "tests": [
+            "T-043"
+          ],
+          "evidence": []
+        },
+        {
+          "description": "An explicitly selected non-loopback listener exchanges a message with a second trusted machine.",
+          "requirements": [
+            "SYS-044"
+          ],
+          "tests": [
+            "T-044"
+          ],
+          "evidence": []
+        },
+        {
+          "description": "The declared SL-01 durable-storage prerequisite has completed its cited acceptance criteria.",
+          "requirements": [
+            "SYS-025",
+            "SYS-026",
+            "SYS-041",
+            "SYS-042"
+          ],
+          "tests": [
+            "T-025",
+            "T-026",
+            "T-041",
+            "T-042"
+          ],
+          "evidence": []
+        }
+      ],
+      "blocker": "Local structured service and CLI checks passed. Remote default-listener reachability, trusted two-machine non-loopback exchange and the SL-01 prerequisite remain open.",
       "backlog_trace": "SYS-011, 016, 023, 036, 043, 044; T-011, 016, 023, 036, 043, 044",
       "backlog_state": "Prototype implemented; complete acceptance and remote test pending",
       "scope_sha256": "719127af010a4123f891a148d600411d95daef827d5e1f2c816c8f165bb62d8d"
