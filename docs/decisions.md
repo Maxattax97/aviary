@@ -832,3 +832,9 @@ Size the custom-answer preview from the actual queue detail pane and retain
 the insertion grapheme in the visible preview. Derive grapheme positions from
 the original draft before rendering controls, so display substitutions do not
 change the editing position. Other editor layout and acceptance remain open.
+
+### Standalone combining marks in draft previews (2026-12-11)
+
+Render each original draft grapheme independently. A zero-width standalone
+mark receives a visible dotted-circle base in the preview; cursor and selection
+columns follow that display while the underlying submitted text is unchanged.

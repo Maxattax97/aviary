@@ -2328,3 +2328,9 @@ open; P-10.3 is not closed.
 The [wrapped renderer record](evidence/p16-wrapped-renderer-2026-12-11.md)
 documents the test-backend reproduction and local editor regressions. It does
 not claim a live wrapped-input reproduction or complete T-153 acceptance.
+
+## Standalone combining mark in a draft (2026-12-11)
+
+The [local Unicode record](evidence/p16-standalone-combining-2026-12-11.md)
+documents the live reproduction, corrected editing and unchanged delivered
+text. The remaining T-153 editor and representative acceptance scope is open.

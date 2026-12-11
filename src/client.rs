@@ -6233,32 +6233,44 @@ fn draft_preview(
 ) -> (String, usize, Option<(usize, usize)>) {
     let capacity = usize::from(width.saturating_sub(4)).max(1) / 2;
     let start = cursor.saturating_sub(capacity.saturating_sub(1));
-    let visible: String = text.graphemes(true).skip(start).take(capacity).collect();
+    let visible: String = text
+        .graphemes(true)
+        .skip(start)
+        .take(capacity)
+        .map(display_draft_grapheme)
+        .collect();
     let before_cursor: String = text
         .graphemes(true)
         .skip(start)
         .take(cursor.saturating_sub(start))
+        .map(display_draft_grapheme)
         .collect();
-    let column =
-        usize::from(start > 0) + UnicodeWidthStr::width(safe_draft(&before_cursor).as_str());
+    let column = usize::from(start > 0) + UnicodeWidthStr::width(before_cursor.as_str());
     let selection = selection_range(cursor, anchor).and_then(|(lo, hi)| {
         let lo = lo.max(start);
         let hi = hi.min(start + capacity).min(text.graphemes(true).count());
         if lo >= hi {
             return None;
         }
-        let before: String = text.graphemes(true).skip(start).take(lo - start).collect();
-        let selected: String = text.graphemes(true).skip(lo).take(hi - lo).collect();
-        let left = usize::from(start > 0) + UnicodeWidthStr::width(safe_draft(&before).as_str());
-        Some((
-            left,
-            left + UnicodeWidthStr::width(safe_draft(&selected).as_str()),
-        ))
+        let before: String = text
+            .graphemes(true)
+            .skip(start)
+            .take(lo - start)
+            .map(display_draft_grapheme)
+            .collect();
+        let selected: String = text
+            .graphemes(true)
+            .skip(lo)
+            .take(hi - lo)
+            .map(display_draft_grapheme)
+            .collect();
+        let left = usize::from(start > 0) + UnicodeWidthStr::width(before.as_str());
+        Some((left, left + UnicodeWidthStr::width(selected.as_str())))
     });
     let preview = format!(
         "{}{}{}",
         if start > 0 { "…" } else { "" },
-        safe_draft(&visible),
+        visible,
         if start + capacity < text.graphemes(true).count() {
             "…"
         } else {
@@ -8133,6 +8145,30 @@ fn render_with_cursor<B: Backend>(
 mod tests {
     use super::*;
     use crate::protocol::DecisionRequest;
+
+    #[test]
+    fn draft_previews_preserve_grapheme_positions_across_newlines() -> Result<()> {
+        let text = "a\n\u{301}b";
+        assert_eq!(text.graphemes(true).count(), 4);
+        let (shown, offset, _) = preview_at_cursor(text, 3, None, 40);
+        assert_eq!(shown.chars().nth(offset), Some('b'));
+        let (shown, column, selection) = draft_preview(text, 2, Some(3), 40);
+        assert_eq!(selection, Some((2, 3)));
+        let mut screen = Terminal::new(ratatui::backend::TestBackend::new(40, 12))?;
+        let mut view = View::new();
+        render_with_cursor(&mut screen, &mut view, &shown, Some((0, column)), None)?;
+        let cursor = screen.backend_mut().get_cursor_position()?;
+        assert_eq!(
+            screen
+                .backend()
+                .buffer()
+                .cell(cursor)
+                .expect("cursor cell")
+                .symbol(),
+            "◌\u{301}"
+        );
+        Ok(())
+    }
 
     #[test]
     fn cursor_and_selection_follow_wrapped_input() -> Result<()> {
