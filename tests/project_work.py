@@ -53,6 +53,10 @@ def main():
             terminal.expect("Owners: alpha, beta")
             service.call({"op": "answer_custom", "id": decision, "value": "resolved"})
             terminal.expect("Pending decision: none")
+            service.call({"op": "update_project", "id": "active", "description": "Work active", "status": "completed", "priority": 3})
+            service.call(dict(first, identity="work-report-completion", update="Completion observed"))
+            screen = terminal.expect("Latest update: Completion observed")
+            assert b"active \xe2\x80\x94 in_progress" not in screen
             terminal.send("q")
             terminal.expect("No decisions")
             terminal.quit()

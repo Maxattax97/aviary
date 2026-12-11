@@ -2387,3 +2387,9 @@ remote listener checks and SL-01 prerequisite remain open.
 The [status acceptance record](evidence/p13-status-acceptance-2026-12-11.md)
 records the current local service, portable CLI, terminal and focused storage
 checks for SYS-097/T-106, with the environment and wider limits identified.
+
+## In-flight completion transition (P-13.2, 2026-12-11)
+
+The [overview record](evidence/p13-overview-transition-2026-12-11.md)
+covers local project, shared and independent workflows, including a visible
+project leaving the in-flight view after its completion. P-13.2 remains open.
