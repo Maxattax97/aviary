@@ -24,3 +24,10 @@ includes explicit default-listener reachability and trusted two-machine
 non-loopback checks that this local test does not establish. Process restart
 is not OS-crash evidence. V1-05 remains OPEN while that dependency and the
 complete criterion audit are unresolved.
+
+A subsequent criterion review split V1-05 into option usability,
+recommendation/rationale, standalone context, and its declared SL-02
+prerequisite. The first three have the local evidence above. The prerequisite
+is explicitly unevidenced in the ticket register until SL-02 itself meets all
+of its cited criteria. The direct V1-05 criteria do not independently call for
+a representative operator session or a remote test.

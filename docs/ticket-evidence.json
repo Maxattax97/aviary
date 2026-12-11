@@ -154,9 +154,144 @@
     {
       "id": "V1-05",
       "release": "V1",
-      "criteria_reviewed": false,
-      "criteria": [],
-      "blocker": "Criterion-level evidence audit required",
+      "criteria_reviewed": true,
+      "criteria": [
+        {
+          "description": "Zero, two and many suggestions are accepted, retained across restart, displayed and usable.",
+          "requirements": [
+            "SYS-006"
+          ],
+          "tests": [
+            "T-006"
+          ],
+          "evidence": [
+            {
+              "result": "PASS",
+              "revision": "b35e64052f9b0522ebbb00689e5e55af5441c644",
+              "procedure": "python3 tests/decision_suggestions_workflow.py (isolated archive plus committed test)",
+              "environment": "Linux 7.3.4 Nobara x86_64; rustc 1.90.0; Python 3.14.8; local loopback and PTY",
+              "affected_paths": [
+                "src/main.rs",
+                "src/client.rs",
+                "src/network.rs",
+                "src/protocol.rs",
+                "src/storage.rs",
+                "src/storage",
+                "src/error.rs",
+                "src/startup.rs",
+                "src/build_info.rs",
+                "vendor/zeromq",
+                "Cargo.toml",
+                "Cargo.lock",
+                "tests/support.py",
+                "docs/requirements.md",
+                "docs/tickets.md",
+                "docs/decisions.md",
+                "tests/decision_suggestions_workflow.py",
+                "tests/terminal_reconnect.py"
+              ],
+              "record": "docs/evidence/v1-05-decision-suggestions-2026-12-11.md"
+            }
+          ]
+        },
+        {
+          "description": "A valid recommendation and rationale are retained and displayed; invalid indexes and missing or empty rationale are rejected.",
+          "requirements": [
+            "SYS-007"
+          ],
+          "tests": [
+            "T-007"
+          ],
+          "evidence": [
+            {
+              "result": "PASS",
+              "revision": "b35e64052f9b0522ebbb00689e5e55af5441c644",
+              "procedure": "python3 tests/decision_suggestions_workflow.py and CCACHE_DISABLE=1 cargo test --locked --offline --test slice decision_suggestions_and_optional_recommendation -- --test-threads=1 (isolated archive plus committed test)",
+              "environment": "Linux 7.3.4 Nobara x86_64; rustc 1.90.0; Python 3.14.8; local loopback and PTY",
+              "affected_paths": [
+                "src/main.rs",
+                "src/client.rs",
+                "src/network.rs",
+                "src/protocol.rs",
+                "src/storage.rs",
+                "src/storage",
+                "src/error.rs",
+                "src/startup.rs",
+                "src/build_info.rs",
+                "vendor/zeromq",
+                "Cargo.toml",
+                "Cargo.lock",
+                "tests/support.py",
+                "docs/requirements.md",
+                "docs/tickets.md",
+                "docs/decisions.md",
+                "tests/decision_suggestions_workflow.py",
+                "tests/terminal_reconnect.py",
+                "tests/slice.rs"
+              ],
+              "record": "docs/evidence/v1-05-decision-suggestions-2026-12-11.md"
+            }
+          ]
+        },
+        {
+          "description": "Standalone nonempty agent reason or context without a recommendation is retained and inspectable.",
+          "requirements": [
+            "SYS-083"
+          ],
+          "tests": [
+            "T-091"
+          ],
+          "evidence": [
+            {
+              "result": "PASS",
+              "revision": "b35e64052f9b0522ebbb00689e5e55af5441c644",
+              "procedure": "python3 tests/attention_smoke.py and CCACHE_DISABLE=1 cargo test --locked --offline --bin aviary decision_detail_shows_reason_without_recommendation -- --test-threads=1 (isolated archive plus committed test)",
+              "environment": "Linux 7.3.4 Nobara x86_64; rustc 1.90.0; Python 3.14.8; local loopback and PTY",
+              "affected_paths": [
+                "src/main.rs",
+                "src/client.rs",
+                "src/network.rs",
+                "src/protocol.rs",
+                "src/storage.rs",
+                "src/storage",
+                "src/error.rs",
+                "src/startup.rs",
+                "src/build_info.rs",
+                "vendor/zeromq",
+                "Cargo.toml",
+                "Cargo.lock",
+                "tests/support.py",
+                "docs/requirements.md",
+                "docs/tickets.md",
+                "docs/decisions.md",
+                "tests/attention_smoke.py"
+              ],
+              "record": "docs/evidence/v1-05-decision-suggestions-2026-12-11.md"
+            }
+          ]
+        },
+        {
+          "description": "The declared SL-02 service prerequisite has completed all its cited acceptance criteria.",
+          "requirements": [
+            "SYS-011",
+            "SYS-016",
+            "SYS-023",
+            "SYS-036",
+            "SYS-043",
+            "SYS-044"
+          ],
+          "tests": [
+            "T-011",
+            "T-016",
+            "T-023",
+            "T-036",
+            "T-043",
+            "T-044"
+          ],
+          "evidence": []
+        }
+      ],
+      "blocker": "Local suggestion and rationale criteria passed. SL-02 remains OPEN, including the explicitly required default-listener remote reachability and trusted two-machine non-loopback checks.",
       "backlog_trace": "SYS-006, SYS-007 / T-006, T-007",
       "backlog_state": "Zero, two and many suggestions accepted; optional recommendation requires a nonempty reason. Standalone nonempty reason/context is accepted and retained; full decision details display it. Targeted local tests cover accepted and rejected shapes.",
       "scope_sha256": "15198b651593c31420349810f6ae3609228c8c703e64fd181137c99b28c6eed8"
