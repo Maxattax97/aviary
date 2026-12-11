@@ -2280,3 +2280,11 @@ The [local overview and lifecycle record](evidence/p13-overview-project-local-20
 reports project, shared and independent work checks, elapsed freshness changes,
 and project association and restart. Controlled boundary, operator, remote and
 crash scope are distinguished there; P-08 and P-13.2–P-13.3 remain OPEN.
+
+## Local message handling and follow-ups (2026-12-11)
+
+The [P-11 local record](evidence/p11-message-handling-local-2026-12-11.md)
+documents per-recipient state, handling and reply recovery, and directed
+follow-up messages and source links retrieved after service restart. The
+checks do not establish broader failure, representative or remote acceptance;
+P-11.1 through P-11.3 remain OPEN.

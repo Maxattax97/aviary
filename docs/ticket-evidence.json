@@ -1843,11 +1843,37 @@
                 "docs/tickets.md"
               ],
               "record": "docs/evidence/p11-p12-local-6cc4bdf.md"
+            },
+            {
+              "result": "PASS",
+              "revision": "e4e04e9323674e33e6840d0b48b7b72f4a6d4334",
+              "procedure": "python3 tests/message_state.py (isolated candidate matching committed source and test)",
+              "environment": "Linux 7.3.4 Nobara x86_64; Python 3.14.8; local loopback and PTY where applicable",
+              "affected_paths": [
+                "src/main.rs",
+                "src/client.rs",
+                "src/network.rs",
+                "src/protocol.rs",
+                "src/storage.rs",
+                "src/storage",
+                "src/error.rs",
+                "src/startup.rs",
+                "src/build_info.rs",
+                "vendor/zeromq",
+                "Cargo.toml",
+                "Cargo.lock",
+                "tests/support.py",
+                "tests/terminal_reconnect.py",
+                "docs/requirements.md",
+                "docs/tickets.md",
+                "tests/message_state.py"
+              ],
+              "record": "docs/evidence/p11-message-handling-local-2026-12-11.md"
             }
           ]
         }
       ],
-      "blocker": "Review complete criteria and representative, remote and broader failure acceptance; local checks recorded",
+      "blocker": "Local handling or follow-up check passed on isolated committed content; dirty affected paths, full criteria and dependencies, representative, remote and broader failure acceptance remain.",
       "backlog_trace": "Persist per-recipient read and handled state | \u2014",
       "backlog_state": "Local two-recipient transition, repeat, pending discovery, restart and version-5 upgrade exercised; remote and broader acceptance remain open. SYS-090 / T-099",
       "scope_sha256": "a44683791e0dee0e65b464c3705047b3425f41a767189af949a03a5e8a58b931"
@@ -1893,11 +1919,38 @@
                 "docs/tickets.md"
               ],
               "record": "docs/evidence/p11-p12-local-6cc4bdf.md"
+            },
+            {
+              "result": "PASS",
+              "revision": "e4e04e9323674e33e6840d0b48b7b72f4a6d4334",
+              "procedure": "python3 tests/handle_message.py (isolated candidate matching committed source and test)",
+              "environment": "Linux 7.3.4 Nobara x86_64; Python 3.14.8; local loopback and PTY where applicable",
+              "affected_paths": [
+                "src/main.rs",
+                "src/client.rs",
+                "src/network.rs",
+                "src/protocol.rs",
+                "src/storage.rs",
+                "src/storage",
+                "src/error.rs",
+                "src/startup.rs",
+                "src/build_info.rs",
+                "vendor/zeromq",
+                "Cargo.toml",
+                "Cargo.lock",
+                "tests/support.py",
+                "tests/terminal_reconnect.py",
+                "docs/requirements.md",
+                "docs/tickets.md",
+                "tests/handle_message.py",
+                "tests/zeromq_interop.py"
+              ],
+              "record": "docs/evidence/p11-message-handling-local-2026-12-11.md"
             }
           ]
         }
       ],
-      "blocker": "Review complete criteria and representative, remote and broader failure acceptance; local checks recorded",
+      "blocker": "Local handling or follow-up check passed on isolated committed content; dirty affected paths, full criteria and dependencies, representative, remote and broader failure acceptance remain.",
       "backlog_trace": "Record handling with an optional linked reply | \u2014",
       "backlog_state": "Local no-reply, group and direct reply, linked history, lost receipt, rollback and restart exercised; remote and broader agent acceptance remain open. SYS-091 / T-100",
       "scope_sha256": "21a2aed1989864dc2323468e8807de853a3eb06aeeda31ecad58d795273a8228"
@@ -1943,11 +1996,38 @@
                 "docs/tickets.md"
               ],
               "record": "docs/evidence/p11-p12-local-6cc4bdf.md"
+            },
+            {
+              "result": "PASS",
+              "revision": "e4e04e9323674e33e6840d0b48b7b72f4a6d4334",
+              "procedure": "python3 tests/followup_terminal.py (isolated candidate matching committed source and test)",
+              "environment": "Linux 7.3.4 Nobara x86_64; Python 3.14.8; local loopback and PTY where applicable",
+              "affected_paths": [
+                "src/main.rs",
+                "src/client.rs",
+                "src/network.rs",
+                "src/protocol.rs",
+                "src/storage.rs",
+                "src/storage",
+                "src/error.rs",
+                "src/startup.rs",
+                "src/build_info.rs",
+                "vendor/zeromq",
+                "Cargo.toml",
+                "Cargo.lock",
+                "tests/support.py",
+                "tests/terminal_reconnect.py",
+                "docs/requirements.md",
+                "docs/tickets.md",
+                "tests/followup_terminal.py",
+                "tests/zeromq_interop.py"
+              ],
+              "record": "docs/evidence/p11-message-handling-local-2026-12-11.md"
             }
           ]
         }
       ],
-      "blocker": "Review complete criteria and representative, remote and broader failure acceptance; local checks recorded",
+      "blocker": "Local handling or follow-up check passed on isolated committed content; dirty affected paths, full criteria and dependencies, representative, remote and broader failure acceptance remain.",
       "backlog_trace": "Compose linked follow-ups from a notice or decision | SYS-027",
       "backlog_state": "Local PTY exercises both sources, named routing, unavailable route, retry and retained source links; broader operator, remote and OS-crash acceptance remain open. SYS-092 / T-101",
       "scope_sha256": "bef3b860cd588d2754be78589654d7982bb8d910cb722531a65e5958ec04dd35"
