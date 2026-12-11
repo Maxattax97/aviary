@@ -2680,6 +2680,87 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn concurrent_recovery_and_replacement_preserve_other_claims(
+    ) -> std::result::Result<(), Box<dyn std::error::Error>> {
+        let directory =
+            std::env::temp_dir().join(format!("aviary-concurrent-recovery-{}", std::process::id()));
+        std::fs::create_dir_all(&directory)?;
+        let path = directory.join("state.sqlite");
+        let database = path.to_str().ok_or("database path is not UTF-8")?;
+        let storage = Storage::open(database).await?;
+        storage.set_work_policy("multiple".into()).await?;
+        let mut retained = Vec::new();
+        for iteration in 0..16 {
+            let work = serde_json::from_value(
+                json!({"identity":format!("concurrent-work-{iteration}"),"body":"work"}),
+            )?;
+            let id = storage.submit_work(work).await?["id"]
+                .as_i64()
+                .ok_or("missing work id")?;
+            let first = storage
+                .claim_work(id, "a".into(), format!("claim-a-{iteration}"))
+                .await?;
+            let second = storage
+                .claim_work(id, "b".into(), format!("claim-b-{iteration}"))
+                .await?;
+            let generation = first["generation"].as_i64().ok_or("missing generation")?;
+            let recovery_id = format!("recover-a-{iteration}");
+            let replacement_id = format!("claim-c-{iteration}");
+            let (recovery, replacement) = tokio::join!(
+                storage.recover_claim(id, "a".into(), generation, recovery_id.clone()),
+                storage.claim_work(id, "c".into(), replacement_id.clone())
+            );
+            let recovery = recovery?;
+            let replacement = replacement?;
+            assert_eq!(
+                storage
+                    .recover_claim(id, "a".into(), generation, recovery_id)
+                    .await?,
+                recovery
+            );
+            assert_eq!(
+                storage.claim_work(id, "c".into(), replacement_id).await?,
+                replacement
+            );
+            assert_ne!(replacement["generation"], first["generation"]);
+            assert!(matches!(
+                storage
+                    .resolve_work(
+                        id,
+                        "a".into(),
+                        generation,
+                        format!("stale-{iteration}"),
+                        "done".into()
+                    )
+                    .await,
+                Err(AppError::IdentityConflict)
+            ));
+            let item = storage.get_work(id).await?;
+            let claims = item["claims"].as_array().ok_or("missing claims")?;
+            assert!(claims.iter().any(|claim| claim["participant"] == "b"
+                && claim["state"] == "active"
+                && claim["generation"] == second["generation"]));
+            assert!(claims.iter().any(|claim| claim["participant"] == "c"
+                && claim["state"] == "active"
+                && claim["generation"] == replacement["generation"]));
+            assert!(storage.work_page(0).await?["items"]
+                .as_array()
+                .ok_or("missing page")?
+                .iter()
+                .any(|work| work["id"] == id));
+            retained.push((id, item));
+        }
+        storage.pool.close().await;
+        let reopened = Storage::open(database).await?;
+        for (id, item) in retained {
+            assert_eq!(reopened.get_work(id).await?, item);
+        }
+        reopened.pool.close().await;
+        std::fs::remove_dir_all(directory)?;
+        Ok(())
+    }
+
+    #[tokio::test]
     async fn recovering_one_claim_preserves_other_claims_and_discovery(
     ) -> std::result::Result<(), Box<dyn std::error::Error>> {
         let directory =
