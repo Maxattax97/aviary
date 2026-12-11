@@ -4051,8 +4051,81 @@
       "id": "P-16.9",
       "release": "V1",
       "criteria_reviewed": false,
-      "criteria": [],
-      "blocker": "Criterion-level evidence audit required",
+      "criteria": [
+        {
+          "description": "A long custom-answer preview keeps the block cursor at its insertion grapheme in tested narrow and wide layouts.",
+          "requirements": [
+            "SYS-144"
+          ],
+          "tests": [
+            "T-153"
+          ],
+          "evidence": [
+            {
+              "result": "PASS",
+              "revision": "e09cc14e8820f4ae81c6df64c418eef45e31a06a",
+              "procedure": "CCACHE_DISABLE=1 cargo test --locked --offline --bin aviary custom_answer_cursor_uses_visible_detail_width -- --test-threads=1 and python3 tests/instruction_unicode_terminal.py (isolated candidate matching committed source and test)",
+              "environment": "Linux 7.3.4 Nobara x86_64; rustc 1.90.0; Python 3.14.8; tmux 3.8; loopback and PTY",
+              "affected_paths": [
+                "src/main.rs",
+                "src/client.rs",
+                "src/network.rs",
+                "src/protocol.rs",
+                "src/storage.rs",
+                "src/storage",
+                "src/error.rs",
+                "src/startup.rs",
+                "src/build_info.rs",
+                "vendor/zeromq",
+                "Cargo.toml",
+                "Cargo.lock",
+                "tests/support.py",
+                "docs/requirements.md",
+                "docs/tickets.md",
+                "tests/instruction_unicode_terminal.py"
+              ],
+              "record": "docs/evidence/p16-custom-answer-cursor-2026-12-11.md"
+            }
+          ]
+        },
+        {
+          "description": "SIGINT and SIGTERM restore terminal settings while unsent drafts remain unsubmitted.",
+          "requirements": [
+            "SYS-144"
+          ],
+          "tests": [
+            "T-153"
+          ],
+          "evidence": [
+            {
+              "result": "PASS",
+              "revision": "e09cc14e8820f4ae81c6df64c418eef45e31a06a",
+              "procedure": "python3 tests/terminal_signals.py (isolated candidate matching committed source and test)",
+              "environment": "Linux 7.3.4 Nobara x86_64; rustc 1.90.0; Python 3.14.8; tmux 3.8; loopback and PTY",
+              "affected_paths": [
+                "src/main.rs",
+                "src/client.rs",
+                "src/network.rs",
+                "src/protocol.rs",
+                "src/storage.rs",
+                "src/storage",
+                "src/error.rs",
+                "src/startup.rs",
+                "src/build_info.rs",
+                "vendor/zeromq",
+                "Cargo.toml",
+                "Cargo.lock",
+                "tests/support.py",
+                "docs/requirements.md",
+                "docs/tickets.md",
+                "tests/terminal_signals.py"
+              ],
+              "record": "docs/evidence/p16-custom-answer-cursor-2026-12-11.md"
+            }
+          ]
+        }
+      ],
+      "blocker": "Custom-answer cursor and signal restoration passed locally; other editors, wrapped input, full criteria, dirty affected paths, terminal/platform and representative acceptance remain.",
       "backlog_trace": "Remove redundant editor carets while preserving the visible block cursor and editing behavior | SYS-144 / T-153",
       "backlog_state": "Composer and custom-answer cursor fix exercised locally; remaining editor, restoration and representative acceptance remain open.",
       "scope_sha256": "7e283cf76957c28bad4239d62acb6ed9c57b801444d5f4493a361faef4272230"
