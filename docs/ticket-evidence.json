@@ -3353,9 +3353,9 @@
               ],
               "environment": "Linux 7.3.4 Nobara x86_64; rustc 1.90.0; Python 3.14.8; local loopback and PTY for service and terminal check",
               "procedure": "python3 tests/agent_status.py",
-              "record": "docs/evidence/p13-notice-author-2026-12-11.md",
+              "record": "docs/evidence/p13-live-notice-author-2026-12-11.md",
               "result": "PASS",
-              "revision": "6b511f578d25a5c80977f1397a1774e4055cabfa"
+              "revision": "452cb2492b93cf7ad3ed832381f350bb97aedc44"
             }
           ],
           "requirements": [
@@ -3378,10 +3378,7 @@
                 "docs/cli.md",
                 "docs/requirements.md",
                 "docs/decisions.md",
-                "docs/tickets.md",
-                "tests/agent_status.py",
-                "tests/support.py",
-                "tests/terminal_reconnect.py"
+                "docs/tickets.md"
               ],
               "environment": "Linux 7.3.4 Nobara x86_64; rustc 1.90.0; Python 3.14.8; local loopback and PTY for service and terminal check",
               "procedure": "CCACHE_DISABLE=1 cargo test --locked --offline -- --test-threads=1",
@@ -3410,16 +3407,34 @@
                 "docs/cli.md",
                 "docs/requirements.md",
                 "docs/decisions.md",
+                "docs/tickets.md"
+              ],
+              "environment": "Linux 7.3.4 Nobara x86_64; rustc 1.90.0; Python 3.14.8; local loopback and PTY for service and terminal check",
+              "procedure": "CCACHE_DISABLE=1 cargo test --locked --offline -- --test-threads=1",
+              "record": "docs/evidence/p13-notice-author-2026-12-11.md",
+              "result": "PASS",
+              "revision": "6b511f578d25a5c80977f1397a1774e4055cabfa"
+            },
+            {
+              "affected_paths": [
+                "src",
+                "vendor/zeromq",
+                "Cargo.toml",
+                "Cargo.lock",
+                "skills/aviary/SKILL.md",
+                "docs/cli.md",
+                "docs/requirements.md",
+                "docs/decisions.md",
                 "docs/tickets.md",
                 "tests/agent_status.py",
                 "tests/support.py",
                 "tests/terminal_reconnect.py"
               ],
               "environment": "Linux 7.3.4 Nobara x86_64; rustc 1.90.0; Python 3.14.8; local loopback and PTY for service and terminal check",
-              "procedure": "python3 tests/agent_status.py and CCACHE_DISABLE=1 cargo test --locked --offline -- --test-threads=1",
-              "record": "docs/evidence/p13-notice-author-2026-12-11.md",
+              "procedure": "python3 tests/agent_status.py",
+              "record": "docs/evidence/p13-live-notice-author-2026-12-11.md",
               "result": "PASS",
-              "revision": "6b511f578d25a5c80977f1397a1774e4055cabfa"
+              "revision": "452cb2492b93cf7ad3ed832381f350bb97aedc44"
             }
           ],
           "requirements": [
