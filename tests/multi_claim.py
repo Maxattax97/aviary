@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Verify policy snapshots, multi-claim recovery and joint completion."""
+import json
 import sqlite3
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -17,9 +18,12 @@ def main():
         def claim(id, participant, identity):
             return {"op": "claim_work", "id": id, "participant": participant, "identity": identity}
         single = submit("single-before-change")
+        single_requests = [claim(single, "a", "single-a"), claim(single, "b", "single-b")]
         with ThreadPoolExecutor(max_workers=2) as pool:
-            attempts = list(pool.map(service.run, [claim(single, "a", "single-a"), claim(single, "b", "single-b")]))
+            attempts = list(pool.map(service.run, single_requests))
         assert sum(result.returncode == 0 for result in attempts) == 1
+        single_winner = next(i for i, result in enumerate(attempts) if result.returncode == 0)
+        single_receipt = json.loads(attempts[single_winner].stdout)
         assert service.call({"op": "set_work_policy", "policy": "multiple"})["policy"] == "multiple"
         assert service.call({"op": "get_work", "id": single})["policy"] == "single"
         duplicate_race = submit("duplicate-race")
@@ -37,6 +41,11 @@ def main():
         stop(service)
         restart(service)
         assert service.call({"op": "get_work_policy"})["policy"] == "multiple"
+        persisted_single = service.call({"op": "get_work", "id": single})
+        assert persisted_single["policy"] == "single" and persisted_single["status"] == "claimed"
+        assert persisted_single["claimant"] == single_requests[single_winner]["participant"]
+        assert persisted_single["generation"] == single_receipt["generation"]
+        assert service.call(single_requests[single_winner])["generation"] == single_receipt["generation"]
         claims = service.call({"op": "get_work", "id": work})["claims"]
         assert {item["participant"] for item in claims if item["state"] == "active"} == {"a", "b"}
         service.call({"op": "set_work_policy", "policy": "single"})
@@ -64,6 +73,12 @@ def main():
         item = service.call({"op": "get_work", "id": work})
         assert item["status"] == "resolved"
         assert {c["result"] for c in item["claims"] if c["state"] == "completed"} == {"B done", "C done"}
+        assert service.run(dict(finish_b, identity="resolved-finish-again")).returncode != 0
+        assert service.run({"op": "release_work", "id": work, "participant": "c",
+                            "generation": third["generation"], "identity": "resolved-release"}).returncode != 0
+        assert service.run({"op": "recover_claim", "id": work, "participant": "c",
+                            "generation": third["generation"], "identity": "resolved-recover"}).returncode != 0
+        assert service.call({"op": "get_work", "id": work}) == item
 
         # When one participant finishes first, recovering the last active
         # claim must also resolve the item and retain the completed result.

@@ -35,6 +35,8 @@ def main():
             state = service.call({"op": "get_work", "id": item})
             if won_finish:
                 assert state["status"] == "resolved" and state["result"] == "finished by a"
+                resolved_participant = "agent-a"
+                resolved_generation = claim["generation"]
             else:
                 assert state["status"] == "available" and state["claimant"] is None
                 assert any(entry["id"] == item for entry in service.call({"op": "work_page"})["items"])
@@ -47,8 +49,18 @@ def main():
                               "result": "finished by b"})
                 state = service.call({"op": "get_work", "id": item})
                 assert state["status"] == "resolved" and state["result"] == "finished by b"
+                resolved_participant = "agent-b"
+                resolved_generation = replacement["generation"]
             assert service.run({"op": "claim_work", "id": item, "participant": "late",
                                 "identity": f"late-{number}"}).returncode != 0
+            assert service.run({"op": "recover_work", "id": item,
+                                "identity": f"resolved-recover-{number}"}).returncode != 0
+            assert service.run({"op": "release_work", "id": item, "participant": resolved_participant,
+                                "generation": resolved_generation, "identity": f"resolved-release-{number}"}).returncode != 0
+            assert service.run({"op": "resolve_work", "id": item, "participant": resolved_participant,
+                                "generation": resolved_generation, "identity": f"resolved-again-{number}",
+                                "result": "must not replace"}).returncode != 0
+            assert service.call({"op": "get_work", "id": item}) == state
             outcomes.append((item, winner, receipt, state["result"]))
         stop(service)
         restart(service)
