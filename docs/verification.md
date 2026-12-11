@@ -2361,3 +2361,10 @@ SYS-116 scope and representative acceptance remain open.
 The [local editor record](evidence/editor-layout-regressions-2026-12-11.md)
 documents the additional renderer and state tests and their limits. Live and
 representative acceptance remains separate.
+
+## Decision suggestions and rationale (2026-12-11)
+
+The [local decision record](evidence/v1-05-decision-suggestions-2026-12-11.md)
+documents the zero-, two- and eleven-option workflows, invalid recommendations
+and standalone rationale. V1-05 remains OPEN while its SL-02 prerequisite and
+complete acceptance audit remain unresolved.
