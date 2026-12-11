@@ -719,8 +719,85 @@
       "id": "P-08",
       "release": "V1",
       "criteria_reviewed": false,
-      "criteria": [],
-      "blocker": "Criterion-level evidence audit required",
+      "criteria": [
+        {
+          "description": "CLI project create/update fields and decision count survive service process restart.",
+          "requirements": [
+            "SYS-072"
+          ],
+          "tests": [
+            "T-072"
+          ],
+          "evidence": [
+            {
+              "result": "PASS",
+              "revision": "2d56614a7e41e4192cdadfbd711a2dab2726dcd3",
+              "procedure": "python3 tests/project_lifecycle.py (isolated candidate matching committed source and tests)",
+              "environment": "Linux 7.3.4 Nobara x86_64; rustc 1.90.0; Python 3.14.8; local loopback and PTY where applicable",
+              "affected_paths": [
+                "src/main.rs",
+                "src/client.rs",
+                "src/network.rs",
+                "src/protocol.rs",
+                "src/storage.rs",
+                "src/storage",
+                "src/error.rs",
+                "src/startup.rs",
+                "src/build_info.rs",
+                "vendor/zeromq",
+                "Cargo.toml",
+                "Cargo.lock",
+                "tests/support.py",
+                "docs/requirements.md",
+                "docs/tickets.md",
+                "tests/project_lifecycle.py",
+                "tests/terminal_reconnect.py",
+                "docs/cli.md"
+              ],
+              "record": "docs/evidence/p13-overview-project-local-2026-12-11.md"
+            }
+          ]
+        },
+        {
+          "description": "Decision association and removal update queue and project counts without changing activity.",
+          "requirements": [
+            "SYS-073"
+          ],
+          "tests": [
+            "T-073"
+          ],
+          "evidence": [
+            {
+              "result": "PASS",
+              "revision": "2d56614a7e41e4192cdadfbd711a2dab2726dcd3",
+              "procedure": "python3 tests/project_lifecycle.py (isolated candidate matching committed source and tests)",
+              "environment": "Linux 7.3.4 Nobara x86_64; rustc 1.90.0; Python 3.14.8; local loopback and PTY where applicable",
+              "affected_paths": [
+                "src/main.rs",
+                "src/client.rs",
+                "src/network.rs",
+                "src/protocol.rs",
+                "src/storage.rs",
+                "src/storage",
+                "src/error.rs",
+                "src/startup.rs",
+                "src/build_info.rs",
+                "vendor/zeromq",
+                "Cargo.toml",
+                "Cargo.lock",
+                "tests/support.py",
+                "docs/requirements.md",
+                "docs/tickets.md",
+                "tests/project_lifecycle.py",
+                "tests/terminal_reconnect.py",
+                "docs/cli.md"
+              ],
+              "record": "docs/evidence/p13-overview-project-local-2026-12-11.md"
+            }
+          ]
+        }
+      ],
+      "blocker": "Local lifecycle and association checks passed; audit the remaining project, migration, inheritance and operator criteria and dirty affected paths.",
       "backlog_trace": "SYS-072\u2013074",
       "backlog_state": "Implemented locally with schema v2 and documented JSON operations; inheritance, reprioritization, explicit override, association and listing behavior pass `project_priority_inheritance_and_decision_override`. Terminal provides an in-flight project subview from the existing overview, refreshed on change hints and keyboard navigable; `tests/overview_terminal.py` covers display and return navigation. Broader operator validation remains open.",
       "scope_sha256": "36808cd42a94302a68cc747587aecb5d2d284df60c04064201f51a6bb90289f8"
@@ -2442,6 +2519,32 @@
                 "docs/tickets.md"
               ],
               "record": "docs/evidence/p10-p13-recheck-d7f9e4a.md"
+            },
+            {
+              "result": "PASS",
+              "revision": "2d56614a7e41e4192cdadfbd711a2dab2726dcd3",
+              "procedure": "python3 tests/project_work.py (isolated candidate matching committed source and tests)",
+              "environment": "Linux 7.3.4 Nobara x86_64; rustc 1.90.0; Python 3.14.8; local loopback and PTY where applicable",
+              "affected_paths": [
+                "src/main.rs",
+                "src/client.rs",
+                "src/network.rs",
+                "src/protocol.rs",
+                "src/storage.rs",
+                "src/storage",
+                "src/error.rs",
+                "src/startup.rs",
+                "src/build_info.rs",
+                "vendor/zeromq",
+                "Cargo.toml",
+                "Cargo.lock",
+                "tests/support.py",
+                "docs/requirements.md",
+                "docs/tickets.md",
+                "tests/project_work.py",
+                "tests/terminal_reconnect.py"
+              ],
+              "record": "docs/evidence/p13-overview-project-local-2026-12-11.md"
             }
           ]
         },
@@ -2477,6 +2580,32 @@
                 "docs/tickets.md"
               ],
               "record": "docs/evidence/p10-p13-recheck-d7f9e4a.md"
+            },
+            {
+              "result": "PASS",
+              "revision": "2d56614a7e41e4192cdadfbd711a2dab2726dcd3",
+              "procedure": "python3 tests/shared_work_overview.py (isolated candidate matching committed source and tests)",
+              "environment": "Linux 7.3.4 Nobara x86_64; rustc 1.90.0; Python 3.14.8; local loopback and PTY where applicable",
+              "affected_paths": [
+                "src/main.rs",
+                "src/client.rs",
+                "src/network.rs",
+                "src/protocol.rs",
+                "src/storage.rs",
+                "src/storage",
+                "src/error.rs",
+                "src/startup.rs",
+                "src/build_info.rs",
+                "vendor/zeromq",
+                "Cargo.toml",
+                "Cargo.lock",
+                "tests/support.py",
+                "docs/requirements.md",
+                "docs/tickets.md",
+                "tests/shared_work_overview.py",
+                "tests/terminal_reconnect.py"
+              ],
+              "record": "docs/evidence/p13-overview-project-local-2026-12-11.md"
             }
           ]
         },
@@ -2512,11 +2641,37 @@
                 "docs/tickets.md"
               ],
               "record": "docs/evidence/p10-p13-recheck-d7f9e4a.md"
+            },
+            {
+              "result": "PASS",
+              "revision": "2d56614a7e41e4192cdadfbd711a2dab2726dcd3",
+              "procedure": "python3 tests/independent_work_overview.py (isolated candidate matching committed source and tests)",
+              "environment": "Linux 7.3.4 Nobara x86_64; rustc 1.90.0; Python 3.14.8; local loopback and PTY where applicable",
+              "affected_paths": [
+                "src/main.rs",
+                "src/client.rs",
+                "src/network.rs",
+                "src/protocol.rs",
+                "src/storage.rs",
+                "src/storage",
+                "src/error.rs",
+                "src/startup.rs",
+                "src/build_info.rs",
+                "vendor/zeromq",
+                "Cargo.toml",
+                "Cargo.lock",
+                "tests/support.py",
+                "docs/requirements.md",
+                "docs/tickets.md",
+                "tests/independent_work_overview.py",
+                "tests/terminal_reconnect.py"
+              ],
+              "record": "docs/evidence/p13-overview-project-local-2026-12-11.md"
             }
           ]
         }
       ],
-      "blocker": "Review complete criteria and representative, clock, platform and remote acceptance; local revision-bound checks recorded",
+      "blocker": "Local project, shared and independent overview checks passed; dirty affected paths, prerequisite audit and representative, platform and remote acceptance remain.",
       "backlog_trace": "Show in-flight work and its relationship to owners and decisions | SYS-072, SYS-073",
       "backlog_state": "Project, shared and independent work reporting and terminal presentation locally exercised; representative acceptance remains open. SYS-098 / T-107",
       "scope_sha256": "19b44edc532b9d7c2daf52fc9c39e1062af494157891bb984d7256f33ada2128"
@@ -2575,6 +2730,30 @@
                 "docs/tickets.md"
               ],
               "record": "docs/evidence/freshness-boundary-2026-12-06.md"
+            },
+            {
+              "result": "PASS",
+              "revision": "2d56614a7e41e4192cdadfbd711a2dab2726dcd3",
+              "procedure": "CCACHE_DISABLE=1 cargo test --locked --offline -- --test-threads=1 (isolated candidate matching committed source and tests)",
+              "environment": "Linux 7.3.4 Nobara x86_64; rustc 1.90.0; Python 3.14.8; local loopback and PTY where applicable",
+              "affected_paths": [
+                "src/main.rs",
+                "src/client.rs",
+                "src/network.rs",
+                "src/protocol.rs",
+                "src/storage.rs",
+                "src/storage",
+                "src/error.rs",
+                "src/startup.rs",
+                "src/build_info.rs",
+                "vendor/zeromq",
+                "Cargo.toml",
+                "Cargo.lock",
+                "tests/support.py",
+                "docs/requirements.md",
+                "docs/tickets.md"
+              ],
+              "record": "docs/evidence/p13-overview-project-local-2026-12-11.md"
             }
           ]
         },
@@ -2610,6 +2789,31 @@
                 "docs/tickets.md"
               ],
               "record": "docs/evidence/p10-p13-recheck-d7f9e4a.md"
+            },
+            {
+              "result": "PASS",
+              "revision": "2d56614a7e41e4192cdadfbd711a2dab2726dcd3",
+              "procedure": "python3 tests/project_freshness.py (isolated candidate matching committed source and tests)",
+              "environment": "Linux 7.3.4 Nobara x86_64; rustc 1.90.0; Python 3.14.8; local loopback and PTY where applicable",
+              "affected_paths": [
+                "src/main.rs",
+                "src/client.rs",
+                "src/network.rs",
+                "src/protocol.rs",
+                "src/storage.rs",
+                "src/storage",
+                "src/error.rs",
+                "src/startup.rs",
+                "src/build_info.rs",
+                "vendor/zeromq",
+                "Cargo.toml",
+                "Cargo.lock",
+                "tests/support.py",
+                "docs/requirements.md",
+                "docs/tickets.md",
+                "tests/project_freshness.py"
+              ],
+              "record": "docs/evidence/p13-overview-project-local-2026-12-11.md"
             }
           ]
         },
@@ -2645,6 +2849,32 @@
                 "docs/tickets.md"
               ],
               "record": "docs/evidence/p10-p13-recheck-d7f9e4a.md"
+            },
+            {
+              "result": "PASS",
+              "revision": "2d56614a7e41e4192cdadfbd711a2dab2726dcd3",
+              "procedure": "python3 tests/shared_work_overview.py (isolated candidate matching committed source and tests)",
+              "environment": "Linux 7.3.4 Nobara x86_64; rustc 1.90.0; Python 3.14.8; local loopback and PTY where applicable",
+              "affected_paths": [
+                "src/main.rs",
+                "src/client.rs",
+                "src/network.rs",
+                "src/protocol.rs",
+                "src/storage.rs",
+                "src/storage",
+                "src/error.rs",
+                "src/startup.rs",
+                "src/build_info.rs",
+                "vendor/zeromq",
+                "Cargo.toml",
+                "Cargo.lock",
+                "tests/support.py",
+                "docs/requirements.md",
+                "docs/tickets.md",
+                "tests/shared_work_overview.py",
+                "tests/terminal_reconnect.py"
+              ],
+              "record": "docs/evidence/p13-overview-project-local-2026-12-11.md"
             }
           ]
         },
@@ -2680,11 +2910,36 @@
                 "docs/tickets.md"
               ],
               "record": "docs/evidence/p10-p13-recheck-d7f9e4a.md"
+            },
+            {
+              "result": "PASS",
+              "revision": "2d56614a7e41e4192cdadfbd711a2dab2726dcd3",
+              "procedure": "python3 tests/independent_work_overview.py (isolated candidate matching committed source and tests)",
+              "environment": "Linux 7.3.4 Nobara x86_64; rustc 1.90.0; Python 3.14.8; local loopback and PTY where applicable",
+              "affected_paths": [
+                "src/main.rs",
+                "src/client.rs",
+                "src/network.rs",
+                "src/protocol.rs",
+                "src/storage.rs",
+                "src/storage",
+                "src/error.rs",
+                "src/startup.rs",
+                "src/build_info.rs",
+                "vendor/zeromq",
+                "Cargo.toml",
+                "Cargo.lock",
+                "tests/support.py",
+                "docs/requirements.md",
+                "docs/tickets.md",
+                "tests/independent_work_overview.py"
+              ],
+              "record": "docs/evidence/p13-overview-project-local-2026-12-11.md"
             }
           ]
         }
       ],
-      "blocker": "Review complete criteria and representative, clock, platform and remote acceptance; local revision-bound checks recorded",
+      "blocker": "Local freshness boundary and elapsed-time overview checks passed; dirty affected paths, full clock/criterion audit, dependencies and representative, platform and remote acceptance remain.",
       "backlog_trace": "Identify stale and unknown work | provisional configurable threshold",
       "backlog_state": "Project, shared and independent work freshness exercised locally in terminal workflows; clock assumptions and operator review remain open. SYS-099 / T-108",
       "scope_sha256": "253da7f333663990f740f7d4ce1ab870821e7b8353d013144f4c41af2eeebe97"

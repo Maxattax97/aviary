@@ -2273,3 +2273,10 @@ The [isolated P-13.1 record](evidence/p13-known-work-owners-2026-12-11.md)
 covers the known-owner candidate and its local service, terminal and Rust
 checks. Representative, remote, platform and OS-crash acceptance remain
 separate; P-13.1 remains OPEN.
+
+## In-flight overview and project lifecycle (2026-12-11)
+
+The [local overview and lifecycle record](evidence/p13-overview-project-local-2026-12-11.md)
+reports project, shared and independent work checks, elapsed freshness changes,
+and project association and restart. Controlled boundary, operator, remote and
+crash scope are distinguished there; P-08 and P-13.2–P-13.3 remain OPEN.
