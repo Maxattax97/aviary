@@ -994,6 +994,35 @@
               "record": "docs/evidence/p10-p13-recheck-d7f9e4a.md"
             }
           ]
+        },
+        {
+          "description": "The storage cursor returns addressed direct and group messages in ID order after database reopen; an unchanged cursor replays its prior result.",
+          "requirements": [
+            "SYS-088"
+          ],
+          "tests": [
+            "T-097"
+          ],
+          "evidence": [
+            {
+              "result": "PASS",
+              "revision": "9fca2d4d101fba2aead760b36d207aabc943572d",
+              "procedure": "CCACHE_DISABLE=1 cargo test --locked --offline --bin aviary inbox_cursor_replays_addressed_arrivals_after_storage_reopen -- --test-threads=1 (clean archive plus committed test)",
+              "environment": "Linux 7.3.4 Nobara x86_64; rustc 1.90.0; direct storage and database reopen",
+              "affected_paths": [
+                "src/storage.rs",
+                "src/storage",
+                "src/protocol.rs",
+                "src/error.rs",
+                "Cargo.toml",
+                "Cargo.lock",
+                "docs/requirements.md",
+                "docs/decisions.md",
+                "docs/tickets.md"
+              ],
+              "record": "docs/evidence/p10-inbox-cursor-2026-12-11.md"
+            }
+          ]
         }
       ],
       "blocker": "Recorded T-097 results are stale against current source and acceptance documents; rerun cursor ordering, boundary and restart checks with loopback, then audit representative agent, remote and broader failures",
@@ -1490,6 +1519,35 @@
               "record": "docs/evidence/p11-p12-local-6cc4bdf.md"
             }
           ]
+        },
+        {
+          "description": "Concurrent polling of storage recovery and replacement claim preserves the unaffected claim, fences the old generation and retains the resulting work across database reopen.",
+          "requirements": [
+            "SYS-096"
+          ],
+          "tests": [
+            "T-105"
+          ],
+          "evidence": [
+            {
+              "result": "PASS",
+              "revision": "b4f0ef1cff63840a1d926abe2d2704092c6ae5b7",
+              "procedure": "CCACHE_DISABLE=1 cargo test --locked --offline --bin aviary concurrent_recovery_and_replacement_preserve_other_claims -- --test-threads=1 (clean archive plus committed test)",
+              "environment": "Linux 7.3.4 Nobara x86_64; rustc 1.90.0; direct storage and database reopen",
+              "affected_paths": [
+                "src/storage.rs",
+                "src/storage",
+                "src/protocol.rs",
+                "src/error.rs",
+                "Cargo.toml",
+                "Cargo.lock",
+                "docs/requirements.md",
+                "docs/decisions.md",
+                "docs/tickets.md"
+              ],
+              "record": "docs/evidence/p12-concurrent-recovery-2026-12-11.md"
+            }
+          ]
         }
       ],
       "blocker": "Review complete criteria and representative, remote and broader failure acceptance; local checks recorded",
@@ -1651,6 +1709,35 @@
                 "docs/verification.md"
               ],
               "record": "docs/verification.md#agent-status-ordering-under-clock-changes-t-106-2026-12-10"
+            }
+          ]
+        },
+        {
+          "description": "Storage status pages include the currently documented known-label sources, deduplicate labels and retain unknown or reported status after database reopen.",
+          "requirements": [
+            "SYS-097"
+          ],
+          "tests": [
+            "T-106"
+          ],
+          "evidence": [
+            {
+              "result": "PASS",
+              "revision": "7b7f29e9e0d5a97c94db8d2cdb9a7a3a7fc67be7",
+              "procedure": "CCACHE_DISABLE=1 cargo test --locked --offline --bin aviary known_agent_status_includes_documented_sources_without_duplicates -- --test-threads=1 (clean archive plus committed test)",
+              "environment": "Linux 7.3.4 Nobara x86_64; rustc 1.90.0; direct storage and database reopen",
+              "affected_paths": [
+                "src/storage.rs",
+                "src/storage",
+                "src/protocol.rs",
+                "src/error.rs",
+                "Cargo.toml",
+                "Cargo.lock",
+                "docs/requirements.md",
+                "docs/decisions.md",
+                "docs/tickets.md"
+              ],
+              "record": "docs/evidence/p13-known-agent-sources-2026-12-11.md"
             }
           ]
         }
