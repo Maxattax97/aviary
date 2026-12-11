@@ -4324,9 +4324,45 @@
               "record": "docs/evidence/p16-wrapped-renderer-2026-12-11.md"
             }
           ]
+        },
+        {
+          "description": "A standalone combining mark after a newline remains visible, cursor-addressable and editable without changing the submitted text.",
+          "requirements": [
+            "SYS-144"
+          ],
+          "tests": [
+            "T-153"
+          ],
+          "evidence": [
+            {
+              "result": "PASS",
+              "revision": "d7566fec15b2504919422565087c8eef1a32df45",
+              "procedure": "python3 tests/combining_after_newline_terminal.py and CCACHE_DISABLE=1 cargo test --locked --offline --bin aviary draft_previews_preserve_grapheme_positions_across_newlines -- --test-threads=1 (isolated candidate matching committed source and test)",
+              "environment": "Linux 7.3.4 Nobara x86_64; rustc 1.90.0; Python 3.14.8; tmux 3.8; local loopback and PTY",
+              "affected_paths": [
+                "src/main.rs",
+                "src/client.rs",
+                "src/network.rs",
+                "src/protocol.rs",
+                "src/storage.rs",
+                "src/storage",
+                "src/error.rs",
+                "src/startup.rs",
+                "src/build_info.rs",
+                "vendor/zeromq",
+                "Cargo.toml",
+                "Cargo.lock",
+                "tests/support.py",
+                "tests/combining_after_newline_terminal.py",
+                "docs/requirements.md",
+                "docs/tickets.md"
+              ],
+              "record": "docs/evidence/p16-standalone-combining-2026-12-11.md"
+            }
+          ]
         }
       ],
-      "blocker": "Wrapped renderer, custom-answer and local editor regressions passed; a live wrapped-input reproduction, complete editor criteria, dirty paths and representative platform acceptance remain.",
+      "blocker": "Local standalone-combining, cursor and terminal regressions passed; complete editor criteria, dirty affected paths and representative platform acceptance remain.",
       "backlog_trace": "Remove redundant editor carets while preserving the visible block cursor and editing behavior | SYS-144 / T-153",
       "backlog_state": "Composer and custom-answer cursor fix exercised locally; remaining editor, restoration and representative acceptance remain open.",
       "scope_sha256": "7e283cf76957c28bad4239d62acb6ed9c57b801444d5f4493a361faef4272230"
