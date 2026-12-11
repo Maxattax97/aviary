@@ -2488,6 +2488,58 @@ mod tests {
     use crate::protocol::Operation;
 
     #[tokio::test]
+    async fn inbox_cursor_replays_addressed_arrivals_after_storage_reopen(
+    ) -> std::result::Result<(), Box<dyn std::error::Error>> {
+        let directory =
+            std::env::temp_dir().join(format!("aviary-inbox-cursor-{}", std::process::id()));
+        std::fs::create_dir_all(&directory)?;
+        let path = directory.join("state.sqlite");
+        let database = path.to_str().ok_or("database path is not UTF-8")?;
+        let storage = Storage::open(database).await?;
+        storage
+            .handle(serde_json::from_value(
+                json!({"op":"create_channel","channel":{"name":"team","members":["a","b","c"]}}),
+            )?)
+            .await?;
+        let mut ids = Vec::new();
+        for (identity, target) in [
+            ("first", json!({"kind":"participant","name":"b"})),
+            ("unrelated", json!({"kind":"participant","name":"c"})),
+            ("group", json!({"kind":"group"})),
+            ("last", json!({"kind":"participant","name":"b"})),
+        ] {
+            let response = storage.handle(serde_json::from_value(json!({"op":"send_message","message":{"identity":identity,"channel":"team","sender":"a","target":target,"body":identity}}))?).await?;
+            ids.push(response["id"].as_i64().ok_or("missing message id")?);
+        }
+        assert!(ids.windows(2).all(|pair| pair[0] < pair[1]));
+        storage.pool.close().await;
+        let reopened = Storage::open(database).await?;
+        for (cursor, expected) in [
+            (0, ids[0]),
+            (ids[0], ids[2]),
+            (ids[0], ids[2]),
+            (ids[2], ids[3]),
+        ] {
+            assert_eq!(
+                reopened.inbox_next("b".into(), cursor).await?["message"]["id"],
+                expected
+            );
+        }
+        assert!(reopened.inbox_next("b".into(), ids[3]).await?["message"].is_null());
+        assert_eq!(
+            reopened.inbox_next("c".into(), ids[0]).await?["message"]["id"],
+            ids[1]
+        );
+        assert!(matches!(
+            reopened.inbox_next("b".into(), -1).await,
+            Err(AppError::InvalidRequest)
+        ));
+        reopened.pool.close().await;
+        std::fs::remove_dir_all(directory)?;
+        Ok(())
+    }
+
+    #[tokio::test]
     async fn known_agent_status_includes_documented_sources_without_duplicates(
     ) -> std::result::Result<(), Box<dyn std::error::Error>> {
         let directory =
