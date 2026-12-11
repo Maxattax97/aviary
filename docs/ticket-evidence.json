@@ -1076,7 +1076,7 @@
     {
       "backlog_state": "Implemented locally with schema v2 and documented JSON operations; inheritance, reprioritization, explicit override, association and listing behavior pass `project_priority_inheritance_and_decision_override`. Terminal provides an in-flight project subview from the existing overview, refreshed on change hints and keyboard navigable; `tests/overview_terminal.py` covers display and return navigation. Broader operator validation remains open.",
       "backlog_trace": "SYS-072\u2013074",
-      "blocker": "Local lifecycle, priority and overview checks passed; synthetic legacy decision and notice payloads survived migration. Full migration record scope and V1-24, V1-20 and P-01 prerequisites remain open.",
+      "blocker": "Local lifecycle, priority, overview and real version-1 store upgrade checks passed. V1-24, V1-20 and P-01 prerequisites remain open.",
       "criteria": [
         {
           "description": "Create, list and update project fields and preserve them and decision counts after restart.",
@@ -1201,8 +1201,27 @@
           ]
         },
         {
-          "description": "Preserve all applicable existing records and payloads through the versioned project migration. The synthetic legacy fixture covers decision and notice payloads; remaining record coverage must be audited.",
-          "evidence": [],
+          "description": "Preserve version-1 store records, payloads and retry identities through the project schema migration.",
+          "evidence": [
+            {
+              "affected_paths": [
+                "src",
+                "vendor/zeromq",
+                "Cargo.toml",
+                "Cargo.lock",
+                "tests/project_v1_upgrade.py",
+                "tests/support.py",
+                "docs/requirements.md",
+                "docs/decisions.md",
+                "docs/tickets.md"
+              ],
+              "environment": "Linux 7.3.4 Nobara x86_64; Python 3.14.8; local loopback; real schema-1 service store",
+              "procedure": "AVIARY_V1_BINARY=/path/to/pre-project/aviary python3 tests/project_v1_upgrade.py; old build revision 4c5aa35b71a236d76b9e6ab3db2f06412e6e9153",
+              "record": "docs/evidence/p08-real-v1-upgrade-2026-12-11.md",
+              "result": "PASS",
+              "revision": "71ae97a9f6173146618e25cdfcf2b8354432de16"
+            }
+          ],
           "requirements": [
             "SYS-072"
           ],
