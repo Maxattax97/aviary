@@ -2288,3 +2288,10 @@ documents per-recipient state, handling and reply recovery, and directed
 follow-up messages and source links retrieved after service restart. The
 checks do not establish broader failure, representative or remote acceptance;
 P-11.1 through P-11.3 remain OPEN.
+
+## Shared-work claim workflow checks (2026-12-11)
+
+The [P-12 local record](evidence/p12-claim-workflows-2026-12-11.md)
+documents policy races, claim inspection and recovery, retries after lost
+receipts, finality and process restart. Representative, remote and OS-crash
+acceptance remain separate; P-12.1 through P-12.4 remain OPEN.
