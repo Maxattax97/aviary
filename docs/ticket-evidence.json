@@ -1233,7 +1233,7 @@
     {
       "backlog_state": "Direct and group arrivals, unrelated traffic, and idle read counts exercised locally; remote and broader acceptance remain open. SYS-087 / T-096",
       "backlog_trace": "Implement the participant message wait | SYS-014, SYS-070",
-      "blocker": "Local direct/group, unrelated-traffic and idle-read checks passed on a clean candidate; affected worktree paths are dirty. Audit dependencies, remote and broader acceptance.",
+      "blocker": "Current local direct/group, unrelated-traffic and idle-read checks passed. P-06 remains OPEN; its full notification scope and applicable broader acceptance remain.",
       "criteria": [
         {
           "description": "A waiting participant receives applicable direct and group arrivals; unrelated traffic does not complete the wait.",
@@ -1465,7 +1465,7 @@
     {
       "backlog_state": "Ordered replay, forced initial-read/subscription boundary, disconnected waiter, service restart, and version-1 inbox compatibility locally exercised; broader failure and remote acceptance remain open. SYS-088 / T-097",
       "backlog_trace": "Implement durable message resume | initial message cursor contract",
-      "blocker": "Local cursor, boundary and restart checks passed on a clean candidate; affected worktree paths are dirty. Audit representative agent, remote and broader failure acceptance.",
+      "blocker": "Current local cursor, read/subscription boundary and process restart checks passed. P-10.1 remains OPEN; broader failure and applicable remote acceptance remain.",
       "criteria": [
         {
           "description": "Resume in ascending message-ID order and exclude unrelated traffic.",
@@ -1945,7 +1945,7 @@
     {
       "backlog_state": "Group default, displayed named destination, exact audience and invalid-recipient rejection exercised in local PTY. Broader operator and terminal validation remains open. SYS-086 / T-095",
       "backlog_trace": "Add opt-in named-recipient composition | SYS-045, SYS-057",
-      "blocker": "Local named and default routing, long-recipient review and retry passed on an isolated candidate; dirty affected paths, full criteria and representative, platform and remote acceptance remain.",
+      "blocker": "Current local named/default routing, invalid target, generated identity and lost-receipt retry checks passed. Full SYS-057 action scope and V1-09 prerequisite remain OPEN.",
       "criteria": [
         {
           "description": "Fresh drafts default to the group; an explicit named target routes only to that participant, and invalid targets do not fall back.",
@@ -2356,7 +2356,7 @@
     {
       "backlog_state": "Portable fresh-session recovery example and directed terminal send to a resumed waiter exercised locally; broader agent, operator and cross-machine acceptance remain open. SYS-089 / T-098",
       "backlog_trace": "Document restart and verify the complete message slice | \u2014",
-      "blocker": "Local portable recovery and directed terminal-to-resumed-waiter checks passed on a clean candidate; affected worktree paths are dirty. Audit representative and cross-machine acceptance.",
+      "blocker": "Current portable example recovers retained work and drains both inbox messages through the documented CLI. P-10.2, P-10.3 and V1-14 remain OPEN; cross-machine and representative acceptance remain.",
       "criteria": [
         {
           "description": "A fresh client can follow the portable recovery example to retrieve retained inbox, event, answer and reply records.",
