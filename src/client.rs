@@ -6029,14 +6029,15 @@ fn preview_at_cursor(
     text: &str,
     cursor: usize,
     anchor: Option<usize>,
+    width: u16,
 ) -> (String, usize, Vec<(usize, usize)>) {
-    let clean = safe_draft(text);
-    let graphemes: Vec<&str> = clean.graphemes(true).collect();
-    let (width, _) = terminal::size().unwrap_or((80, 24));
+    let graphemes: Vec<&str> = text.graphemes(true).collect();
     let width = if width == 0 { 80 } else { width };
     let limit = (usize::from(width.saturating_sub(1)) / 2).max(1);
     let cursor = cursor.min(graphemes.len());
-    let start = cursor.saturating_sub(limit.saturating_sub(1));
+    // Reserve one grapheme after the insertion point when it exists so the
+    // block cursor covers that grapheme rather than an invented blank cell.
+    let start = cursor.saturating_sub(limit.saturating_sub(2));
     let end = graphemes
         .len()
         .min(start.saturating_add(limit.saturating_sub(1)));
@@ -6057,7 +6058,7 @@ fn preview_at_cursor(
             break;
         }
         let before = shown.chars().count();
-        shown.push_str(graphemes[index]);
+        shown.push_str(&display_draft_grapheme(graphemes[index]));
         if selection_range(cursor, anchor).is_some_and(|(lo, hi)| index >= lo && index < hi) {
             selected.push((before, shown.chars().count()));
         }
@@ -6080,6 +6081,15 @@ fn safe_draft(text: &str) -> String {
             }
         })
         .collect()
+}
+
+fn display_draft_grapheme(grapheme: &str) -> String {
+    let clean = safe_draft(grapheme);
+    if !clean.is_empty() && UnicodeWidthStr::width(clean.as_str()) == 0 {
+        format!("◌{clean}")
+    } else {
+        clean
+    }
 }
 
 fn draft_preview(
@@ -7241,6 +7251,9 @@ fn display_queue_at<B: Backend>(
     view: &mut View,
     now: Option<i64>,
 ) -> Result<()> {
+    let size = screen.size()?;
+    let preview_width =
+        queue_detail_content_area(Rect::new(0, 0, size.width, size.height), 2).width;
     let resurfacing_policy = match (view.connection_unavailable, view.resurfacing_policy) {
         (false, Some((Some(interval), maximum, unknown))) => format!("Policy: every {interval}s, importance ≤ {maximum}; {unknown} unknown/future time(s).\n"),
         (false, Some((None, _, _))) => "Policy: disabled. Configure with the CLI.\n".to_owned(),
@@ -7467,6 +7480,7 @@ fn display_queue_at<B: Backend>(
                         &view.custom,
                         view.custom_cursor,
                         view.custom_selection_anchor,
+                        preview_width,
                     );
                     let base = text.chars().count();
                     custom_cursor_offset = Some(base + offset);
@@ -7583,7 +7597,6 @@ fn display_queue_at<B: Backend>(
         + action_status.as_ref().map_or(0, |status| {
             status.lines().count().saturating_sub(1).min(2) as u16
         });
-    let size = screen.size()?;
     let selection_area =
         queue_detail_content_area(Rect::new(0, 0, size.width, size.height), footer_height);
     view.rendered = Some(draw_with_selection_area(
@@ -7964,6 +7977,62 @@ fn render_with_cursor<B: Backend>(
 mod tests {
     use super::*;
     use crate::protocol::DecisionRequest;
+
+    #[test]
+    fn custom_answer_cursor_uses_visible_detail_width() -> Result<()> {
+        for (width, height) in [(40, 12), (100, 24)] {
+            for (marker, expected) in [("Z", "Z"), ("鳥", "鳥")] {
+                let mut view = View::new();
+                view.requests.push(request(None, 0));
+                view.request_loaded = true;
+                view.selected = Some(0);
+                view.list_focus = false;
+                view.editing = true;
+                view.custom = format!("{}{marker}{}", "a".repeat(50), "b".repeat(50));
+                view.custom_cursor = 50;
+                let mut screen = Terminal::new(ratatui::backend::TestBackend::new(width, height))?;
+                display_queue_at(&mut screen, &mut view, Some(100))?;
+                let cursor = screen.backend_mut().get_cursor_position()?;
+                let output = screen
+                    .backend()
+                    .buffer()
+                    .content
+                    .chunks(usize::from(width))
+                    .map(|row| row.iter().map(|cell| cell.symbol()).collect::<String>())
+                    .collect::<Vec<_>>()
+                    .join("\n");
+                assert_eq!(
+                    screen
+                        .backend()
+                        .buffer()
+                        .cell(cursor)
+                        .expect("custom cursor")
+                        .symbol(),
+                    expected,
+                    "{width}x{height} cursor={cursor:?}\n{output}"
+                );
+                let graphemes: Vec<String> =
+                    view.custom.graphemes(true).map(str::to_owned).collect();
+                for position in [0, 1, 10, 49, 50, 51, 100, graphemes.len()] {
+                    view.custom_cursor = position;
+                    display_queue_at(&mut screen, &mut view, Some(100))?;
+                    let cursor = screen.backend_mut().get_cursor_position()?;
+                    let actual = screen
+                        .backend()
+                        .buffer()
+                        .cell(cursor)
+                        .expect("custom cursor")
+                        .symbol();
+                    let wanted = graphemes.get(position).map_or(" ", String::as_str);
+                    assert_eq!(
+                        actual, wanted,
+                        "{width}x{height}, position {position}, cursor {cursor:?}"
+                    );
+                }
+            }
+        }
+        Ok(())
+    }
 
     #[test]
     fn cursor_follows_wrapped_composer_header() -> Result<()> {

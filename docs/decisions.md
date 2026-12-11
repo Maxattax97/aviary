@@ -826,3 +826,10 @@ A temporary P-06 service-loop experiment uses synthetic framed peers to combine
 request parsing, durable storage and a busy hint retry. It is not adopted or a
 substitute for normal listener and live acceptance; see
 [the evidence](evidence/p06-service-loop-experiment-2026-12-07.md).
+
+### Custom-answer preview width (2026-12-11)
+
+Size the custom-answer preview from the actual queue detail pane and retain
+the insertion grapheme in the visible preview. Derive grapheme positions from
+the original draft before rendering controls, so display substitutions do not
+change the editing position. Other editor layout and acceptance remain open.

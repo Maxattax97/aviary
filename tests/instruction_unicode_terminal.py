@@ -101,6 +101,23 @@ def main():
                     time.sleep(0.05)
                 else:
                     raise AssertionError(f"custom cursor not rendered: {screen()}")
+                # Move to a character inside a long draft; the insertion cursor
+                # must cover that character, not a synthetic blank at the edge
+                # of the abbreviated preview.
+                tmux("send-keys", "-t", "aviary:", "-l", "a" * 60 + "Z" + "b" * 20)
+                tmux("send-keys", "-N", "21", "-t", "aviary:", "Left")
+                for width, height in [(40, 12), (80, 24)]:
+                    tmux("resize-window", "-t", "aviary:", "-x", str(width), "-y", str(height))
+                    deadline = time.monotonic() + 8
+                    while time.monotonic() < deadline:
+                        lines = screen().splitlines()
+                        cursor = tmux("display-message", "-p", "-t", "aviary:", "#{cursor_x},#{cursor_y},#{cursor_flag}").stdout.strip()
+                        x, y, visible = (int(value) for value in cursor.split(","))
+                        if visible and y < len(lines) and x < len(lines[y]) and lines[y][x] == "Z":
+                            break
+                        time.sleep(0.05)
+                    else:
+                        raise AssertionError(f"custom cursor missed long-draft character at {width}x{height}: {cursor}, {lines!r}")
                 tmux("send-keys", "-t", "aviary:", "Escape")
                 deadline = time.monotonic() + 8
                 while time.monotonic() < deadline:

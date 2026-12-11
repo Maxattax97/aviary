@@ -2309,3 +2309,9 @@ The [P-14 local record](evidence/p14-terminal-workflows-2026-12-11.md)
 documents elapsed receipt ages, decision counts, direct navigation, notice
 priority and action detail checks. Clock, prerequisite and broader acceptance
 remain separate; P-14.1 through P-14.5 remain OPEN.
+
+## Custom-answer cursor in narrow panes (2026-12-11)
+
+The [local custom-answer record](evidence/p16-custom-answer-cursor-2026-12-11.md)
+documents the clean-baseline reproduction and focused candidate checks. It
+does not cover all editors or representative terminals; P-16.9 remains OPEN.
