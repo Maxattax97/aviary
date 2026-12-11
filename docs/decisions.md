@@ -741,13 +741,12 @@ including recommendations. Preserve submitted wording and custom answers.
 
 ## Wrapped editor header cursor (2026-12-06)
 
-For editor screens rendered as paragraphs, map a logical input row to the
-visual row using Ratatui's own word-wrap line count before positioning the
-cursor or selection. Ratatui 0.29's `unstable-rendered-line-info` feature is
-used so the count follows the same wrapping rules as the renderer. The cursor
-is still withheld if the input line itself wraps or lies outside the viewport;
-full narrow-height and editor coverage remain open under P-16.9. Preserve the
-visible destination and explicit confirmation; do not silently scroll it away.
+For paragraph editors, position the cursor and selection using the same
+Ratatui layout as the text, including an end-of-text insertion cell. Internal
+layout markers are removed before display. An input outside the viewport can
+still hide its cursor; full narrow-height and editor coverage remain open
+under P-16.9. Preserve the visible destination and explicit confirmation; do
+not silently scroll it away.
 
 ## Detail page-key step (2026-12-06)
 

@@ -8005,6 +8005,7 @@ fn render(screen: &mut Screen, view: &mut View, output: &str) -> Result<()> {
     render_with_cursor(screen, view, output, None, None)
 }
 
+#[cfg(test)]
 fn wrapped_output_row(output: &str, row: usize, width: u16) -> Option<usize> {
     if width == 0 {
         return None;
@@ -8038,13 +8039,56 @@ fn render_with_cursor<B: Backend>(
     cursor: Option<(usize, usize)>,
     selection: Option<(usize, usize, usize)>,
 ) -> Result<()> {
+    // Mark the insertion grapheme while Ratatui wraps the text, then remove
+    // the marker before drawing. This gives cursor and selection the same
+    // word wrapping as the paragraph, including wide graphemes.
+    let cursor_marker = Color::Rgb(1, 2, 3);
+    let end_marker = Color::Rgb(1, 2, 4);
+    let space_marker = Color::Rgb(1, 2, 5);
     let lines: Vec<Line<'_>> = output
         .lines()
-        .map(|line| {
+        .enumerate()
+        .map(|(row, line)| {
             let line = line.trim_end_matches('\r');
-            // This output mixes UI labels and supplied content. Inferring style
-            // from its text would let a request style itself or following rows.
-            Line::from(line)
+            if cursor.is_none_or(|(target, _)| target != row)
+                && selection.is_none_or(|(target, _, _)| target != row)
+            {
+                return Line::from(line);
+            }
+            let mut column = 0;
+            let mut spans = Vec::new();
+            for grapheme in line.graphemes(true) {
+                let width = UnicodeWidthStr::width(grapheme);
+                let mut style = Style::default();
+                if selection.is_some_and(|(target, lo, hi)| {
+                    target == row && lo < column + width && column < hi
+                }) {
+                    style = style.add_modifier(Modifier::REVERSED);
+                }
+                let cursor_here = cursor.is_some_and(|(target, at)| target == row && at == column);
+                let symbol = if grapheme == " " {
+                    // Ratatui discards some wrap-boundary spaces, so reserve
+                    // their cells while laying out the editable line.
+                    style = style.bg(if cursor_here {
+                        end_marker
+                    } else {
+                        space_marker
+                    });
+                    "\u{a0}"
+                } else {
+                    if cursor_here {
+                        style = style.bg(cursor_marker);
+                    }
+                    grapheme
+                };
+                spans.push(Span::styled(symbol, style));
+                column += width;
+            }
+            if cursor.is_some_and(|(target, at)| target == row && at == column) {
+                // Reserve an actual cell for end-of-text, even at a wrap.
+                spans.push(Span::styled("\u{a0}", Style::default().bg(end_marker)));
+            }
+            Line::from(spans)
         })
         .collect();
     view.rendered = Some(draw_with_selection(
@@ -8055,34 +8099,29 @@ fn render_with_cursor<B: Backend>(
                 Paragraph::new(lines).wrap(Wrap { trim: false }),
                 frame.area(),
             );
-            if let Some((row, lo, hi)) = selection {
+            if cursor.is_some() || selection.is_some() {
                 let area = frame.area();
-                let visual_row = wrapped_output_row(output, row, area.width);
-                if visual_row.is_some_and(|row| row < usize::from(area.height))
-                    && lo < hi
-                    && hi <= usize::from(area.width)
-                {
-                    frame.buffer_mut().set_style(
-                        Rect::new(
-                            area.x + lo as u16,
-                            area.y + visual_row.expect("checked row") as u16,
-                            (hi - lo) as u16,
-                            1,
-                        ),
-                        Style::default().add_modifier(Modifier::REVERSED),
-                    );
+                let mut position = None;
+                for y in area.y..area.bottom() {
+                    for x in area.x..area.right() {
+                        if let Some(cell) = frame.buffer_mut().cell_mut((x, y)) {
+                            if cell.bg == cursor_marker
+                                || cell.bg == end_marker
+                                || cell.bg == space_marker
+                            {
+                                if cell.bg != space_marker {
+                                    position.get_or_insert((x, y));
+                                }
+                                if cell.bg != cursor_marker {
+                                    cell.set_symbol(" ");
+                                }
+                                cell.set_bg(Color::Reset);
+                            }
+                        }
+                    }
                 }
-            }
-            if let Some((row, column)) = cursor {
-                let area = frame.area();
-                let visual_row = wrapped_output_row(output, row, area.width);
-                if visual_row.is_some_and(|row| row < usize::from(area.height))
-                    && column < usize::from(area.width)
-                {
-                    frame.set_cursor_position((
-                        area.x + column as u16,
-                        area.y + visual_row.expect("checked row") as u16,
-                    ));
+                if let Some(position) = position {
+                    frame.set_cursor_position(position);
                 }
             }
         },
@@ -8094,6 +8133,95 @@ fn render_with_cursor<B: Backend>(
 mod tests {
     use super::*;
     use crate::protocol::DecisionRequest;
+
+    #[test]
+    fn cursor_and_selection_follow_wrapped_input() -> Result<()> {
+        let mut screen = Terminal::new(ratatui::backend::TestBackend::new(8, 12))?;
+        let mut view = View::new();
+        render_with_cursor(
+            &mut screen,
+            &mut view,
+            "abcdefghijk\nfooter",
+            Some((0, 10)),
+            Some((0, 7, 11)),
+        )?;
+        let buffer = screen.backend().buffer();
+        let position = buffer
+            .content
+            .iter()
+            .position(|cell| cell.symbol() == "k")
+            .expect("wrapped input visible");
+        assert_eq!(
+            screen.backend_mut().get_cursor_position()?,
+            ((position % 8) as u16, (position / 8) as u16).into()
+        );
+        let buffer = screen.backend().buffer();
+        assert!(buffer.content[position]
+            .modifier
+            .contains(Modifier::REVERSED));
+        assert!(buffer
+            .content
+            .iter()
+            .all(|cell| cell.bg != Color::Rgb(1, 2, 3)));
+        render_with_cursor(
+            &mut screen,
+            &mut view,
+            "abcdefgh\nfooter",
+            Some((0, 8)),
+            None,
+        )?;
+        assert_eq!(screen.backend_mut().get_cursor_position()?, (0, 1).into());
+        for (text, column, symbol) in [("aa 鳥bb cc", 3, "鳥"), ("aa bb cc", 5, " ")] {
+            render_with_cursor(&mut screen, &mut view, text, Some((0, column)), None)?;
+            let position = screen.backend_mut().get_cursor_position()?;
+            let cell = screen
+                .backend()
+                .buffer()
+                .cell(position)
+                .expect("cursor cell");
+            assert_eq!(cell.symbol(), symbol, "text={text:?}");
+        }
+        for text in [
+            "a bcdef gh ijk lmnop",
+            "abcdefgh ij klmnop",
+            "a   bcdef ghi",
+        ] {
+            let mut initial = None;
+            for (column, expected) in text.chars().enumerate() {
+                render_with_cursor(&mut screen, &mut view, text, Some((0, column)), None)?;
+                let position = screen.backend_mut().get_cursor_position()?;
+                let cell = screen
+                    .backend()
+                    .buffer()
+                    .cell(position)
+                    .expect("cursor cell");
+                assert_eq!(
+                    cell.symbol(),
+                    expected.to_string(),
+                    "text={text:?}, column={column}"
+                );
+                let shown = screen
+                    .backend()
+                    .buffer()
+                    .content
+                    .iter()
+                    .map(|cell| cell.symbol())
+                    .collect::<String>();
+                if let Some(initial) = &initial {
+                    assert_eq!(&shown, initial, "cursor movement changed layout: {text:?}");
+                } else {
+                    initial = Some(shown);
+                }
+                assert!(screen
+                    .backend()
+                    .buffer()
+                    .content
+                    .iter()
+                    .all(|cell| !matches!(cell.bg, Color::Rgb(1, 2, 3..=5))));
+            }
+        }
+        Ok(())
+    }
 
     #[test]
     fn destination_summary_fits_and_preserves_graphemes() {

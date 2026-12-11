@@ -2322,3 +2322,9 @@ The [local recipient record](evidence/p10-long-recipient-2026-12-11.md)
 documents the narrow-pane reproduction, paged target inspection and routing
 regressions. Representative, remote and broader terminal acceptance remain
 open; P-10.3 is not closed.
+
+## Wrapped editor renderer (2026-12-11)
+
+The [wrapped renderer record](evidence/p16-wrapped-renderer-2026-12-11.md)
+documents the test-backend reproduction and local editor regressions. It does
+not claim a live wrapped-input reproduction or complete T-153 acceptance.
