@@ -2381,3 +2381,9 @@ The [SL-02 local record](evidence/sl02-local-service-2026-12-11.md)
 documents structured answers, requester and service restarts, competing answers,
 CLI reference and a local default-listener observation. The two explicit
 remote listener checks and SL-01 prerequisite remain open.
+
+## P-13.1 current acceptance check (2026-12-11)
+
+The [status acceptance record](evidence/p13-status-acceptance-2026-12-11.md)
+records the current local service, portable CLI, terminal and focused storage
+checks for SYS-097/T-106, with the environment and wider limits identified.
