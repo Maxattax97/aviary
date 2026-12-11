@@ -43,8 +43,17 @@ def main():
         assert events["events"][0]["kind"] == "deferred"
         assert answer["answer"]["value"] == "approved"
         assert reply["response"]["message"]["body"] == "finished"
-        next_message = service.call({"op": "inbox_next", "participant": "agent-a", "after": inbox["message"]["id"]})
+        # Follow the documented drain procedure using the processed position:
+        # the example is single-pass and must be repeated until the inbox is empty.
+        env["AVIARY_AFTER"] = str(inbox["message"]["id"])
+        second = subprocess.run(["/bin/sh", "-eu", "-c", match.group(1)], env=env, text=True,
+                                capture_output=True, timeout=20, check=True)
+        next_message = json.loads(second.stdout.splitlines()[0])
         assert next_message["message"]["message"]["body"] == "new work"
+        env["AVIARY_AFTER"] = str(next_message["message"]["id"])
+        drained = subprocess.run(["/bin/sh", "-eu", "-c", match.group(1)], env=env, text=True,
+                                 capture_output=True, timeout=20, check=True)
+        assert json.loads(drained.stdout.splitlines()[0])["message"] is None
     print("Portable fresh-session recovery of inbox, decision event, answer and reply passed")
 
 

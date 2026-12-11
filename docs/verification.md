@@ -2393,3 +2393,10 @@ checks for SYS-097/T-106, with the environment and wider limits identified.
 The [overview record](evidence/p13-overview-transition-2026-12-11.md)
 covers local project, shared and independent workflows, including a visible
 project leaving the in-flight view after its completion. P-13.2 remains open.
+
+## Current P-10 local workflow audit (2026-12-11)
+
+The [P-10 audit](evidence/p10-current-workflow-2026-12-11.md) records the
+current local CLI and terminal checks, the full ticket criteria reviewed,
+and the remaining prerequisite and acceptance gaps. The portable recovery
+check now repeats the documented example until the retained inbox is drained.
