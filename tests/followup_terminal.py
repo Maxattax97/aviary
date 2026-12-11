@@ -43,6 +43,10 @@ def main():
         assert service.run(dict(retry, body="different")).returncode != 0
         stop(service)
         restart(service)
+        for participant, before in [("a", a), ("b", b)]:
+            recovered = service.call({"op": "inbox", "participant": participant})["messages"]
+            assert recovered == before
+            assert recovered[0]["message"]["target"] == {"kind": "participant", "name": participant}
         for message, kind, source in [(a[0]["id"], "decision", decision), (b[0]["id"], "notice", notice)]:
             assert service.call({"op": "get_followup", "id": message})["source"] == {"kind": kind, "id": source}
             history = service.call({"op": "history_page", "kind": kind, "id": source, "section": "messages"})["messages"]
