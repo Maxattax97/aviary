@@ -100,7 +100,7 @@ Resurfacing is disabled until configured with the [CLI policy operations](docs/c
 
 A brief `New decision received` notification can appear even if the decision belongs on another queue page; it does not move the current selection or draft. It is local to the open interface and can be delayed while reads pause or fail.
 
-An instruction defaults to the `all` group. In its composer, Ctrl-T opens the recipient editor; enter a channel member's name and press Enter to select it, or use Ctrl-D there to select the group. The destination is displayed before Enter sends. An unknown recipient is rejected rather than sent to the group. A failed or unconfirmed submission retains its destination, identity and text for an explicit unchanged retry.
+An instruction defaults to the `all` group. In its composer, Ctrl-T opens the recipient editor; enter a channel member's name and press Enter to select it, or use Ctrl-D there to select the group. The destination is displayed before Enter sends. Long names are abbreviated in the composer; Ctrl-R opens the complete escaped recipient in pages, and Esc returns without sending. An unknown recipient is rejected rather than sent to the group. A failed or unconfirmed submission retains its destination, identity and text for an explicit unchanged retry.
 
 From a decision or completion notice, `f` composes a follow-up to its originating agent. The composer displays the agent and source before Enter sends. Both `operator` and the originating label must be members of `all`; an unavailable route is rejected. The retained source link is available through history and `get_followup`.
 

@@ -1895,6 +1895,7 @@ struct Composer {
     target_draft: Option<String>,
     target_cursor: usize,
     target_selection_anchor: Option<usize>,
+    destination_review: Option<usize>,
 }
 
 struct CorrectionTarget {
@@ -1936,6 +1937,43 @@ async fn fetch_correction_target(address: &str, decision_id: i64) -> Result<Corr
 }
 
 impl Composer {
+    fn named_destination(&self) -> Option<&str> {
+        if let Some(target) = &self.correction {
+            Some(&target.recipient)
+        } else if self.shared_work || self.fields[2].is_empty() {
+            None
+        } else {
+            Some(&self.fields[2])
+        }
+    }
+    fn destination_pages(&self) -> Vec<String> {
+        let escaped: String = self
+            .named_destination()
+            .unwrap_or("")
+            .chars()
+            .map(|ch| {
+                if ch == ' ' {
+                    "\\x20".to_owned()
+                } else if !ch.is_ascii() {
+                    ch.escape_unicode().to_string()
+                } else {
+                    ch.escape_debug().to_string()
+                }
+            })
+            .collect();
+        // The escaped form is ASCII. Keep each page small enough for the
+        // minimum supported 40x12 terminal, including status and controls;
+        // a fixed size also keeps page boundaries stable across resize.
+        const RECIPIENT_PAGE_CHARS: usize = 114;
+        if escaped.is_empty() {
+            return vec![String::new()];
+        }
+        let chars: Vec<char> = escaped.chars().collect();
+        chars
+            .chunks(RECIPIENT_PAGE_CHARS)
+            .map(|page| page.iter().collect())
+            .collect()
+    }
     fn instruction() -> io::Result<Self> {
         Self::with_identity("tui-")
     }
@@ -3202,7 +3240,10 @@ impl View {
             return action;
         }
         if let Some(composer) = &mut self.composer {
-            if composer.error.is_some() || composer.confirm_discard {
+            if composer.error.is_some()
+                || composer.confirm_discard
+                || composer.destination_review.is_some()
+            {
                 return Action::None;
             }
             if let Some(target) = &mut composer.target_draft {
@@ -3370,6 +3411,20 @@ impl View {
                     }
                     return Action::Redraw;
                 }
+                if let Some(page) = composer.destination_review {
+                    match key.code {
+                        KeyCode::Esc | KeyCode::Char('q') => composer.destination_review = None,
+                        KeyCode::Down | KeyCode::Right | KeyCode::Char('j') => {
+                            let last = composer.destination_pages().len().saturating_sub(1);
+                            composer.destination_review = Some(page.saturating_add(1).min(last));
+                        }
+                        KeyCode::Up | KeyCode::Left | KeyCode::Char('k') => {
+                            composer.destination_review = Some(page.saturating_sub(1))
+                        }
+                        _ => {}
+                    }
+                    return Action::Redraw;
+                }
                 match key.code {
                     KeyCode::Esc if composer.error.is_some() => composer.confirm_discard = true,
                     KeyCode::Esc => self.composer = None,
@@ -3383,6 +3438,12 @@ impl View {
                         composer.target_draft = Some(composer.fields[2].clone());
                         composer.target_cursor = composer.fields[2].graphemes(true).count();
                         composer.target_selection_anchor = None;
+                    }
+                    KeyCode::Char('r')
+                        if key.modifiers.contains(KeyModifiers::CONTROL)
+                            && composer.named_destination().is_some() =>
+                    {
+                        composer.destination_review = Some(0);
                     }
                     KeyCode::Enter => {
                         if let Some(work) = composer.work() {
@@ -5797,6 +5858,10 @@ pub async fn terminal(address: &str, stale_after: u64) -> Result<()> {
 // Full question and answer text remain available in their detail views.
 fn preview(text: &str) -> String {
     let (width, _) = terminal::size().unwrap_or((80, 24));
+    preview_at(text, width)
+}
+
+fn preview_at(text: &str, width: u16) -> String {
     let width = if width == 0 { 80 } else { width };
     let limit = (usize::from(width.saturating_sub(1)) / 2).max(1);
     let clean = safe(text);
@@ -5806,6 +5871,74 @@ fn preview(text: &str) -> String {
     let mut result: String = clean.chars().take(limit.saturating_sub(1)).collect();
     result.push('…');
     result
+}
+
+fn named_destination_line(recipient: &str, width: u16) -> String {
+    let prefix = "Destination: all · ";
+    let width = if width == 0 { 80 } else { width };
+    let available = usize::from(width).saturating_sub(UnicodeWidthStr::width(prefix));
+    let clean = safe(recipient);
+    if UnicodeWidthStr::width(clean.as_str()) <= available {
+        return format!("{prefix}{clean}");
+    }
+    let mut shown = String::new();
+    let mut used = 0;
+    for grapheme in clean.graphemes(true) {
+        let cells = UnicodeWidthStr::width(grapheme);
+        if used + cells > available.saturating_sub(1) {
+            break;
+        }
+        shown.push_str(grapheme);
+        used += cells;
+    }
+    if available > 0 {
+        shown.push('…');
+    }
+    format!("{prefix}{shown}")
+}
+
+fn uncertain_discard_text(composer: &Composer, width: u16) -> String {
+    let destination = if let Some(target) = &composer.correction {
+        format!(
+            "decision #{} · {}",
+            target.decision_id,
+            preview_at(&target.recipient, width)
+        )
+    } else if composer.shared_work {
+        "shared work queue all · service policy".to_owned()
+    } else if composer.fields[2].is_empty() {
+        "all · group".to_owned()
+    } else {
+        format!("all · {}", preview_at(&composer.fields[2], width))
+    };
+    let label = if composer.correction.is_some() {
+        "correction"
+    } else if composer.shared_work {
+        "shared work"
+    } else {
+        "instruction"
+    };
+    let mut text = format!("Discard this uncertain {label}?\nDestination: {destination}\nID: {}\ny discards; any other key keeps it.", safe(&composer.fields[0]));
+    if composer.named_destination().is_some() {
+        text.push_str("\nKeep, then Ctrl-R for full recipient.");
+    }
+    text
+}
+
+fn refresh_notice(view: &View, width: u16) -> Option<String> {
+    let error = view.poll_error.as_deref()?;
+    if view.composer.is_some() || view.history_lookup.is_some() {
+        // Keep a failed refresh visible without allowing its diagnostic text
+        // to push an active editor and its destination out of the viewport.
+        Some(preview_at(
+            view.poll_summary.as_deref().unwrap_or(error),
+            width,
+        ))
+    } else if width > 0 && width < 60 {
+        Some(safe(view.poll_summary.as_deref().unwrap_or(error)))
+    } else {
+        Some(safe(error))
+    }
 }
 
 // Called only for correction rows validated by fetch_history.
@@ -6305,7 +6438,7 @@ d defer; U retry unconfirmed deferral; p importance; c context; o answer detail
 r resurfacing; a acknowledge due item; A retry unconfirmed acknowledgment
 Tab focus; d defers to queue bottom
 i inbox; n notices; m instruction; w shared work
-Instruction: Ctrl-T recipient; Ctrl-D selects group in recipient editor
+Instruction: Ctrl-T recipient; Ctrl-D selects group; Ctrl-R shows full recipient
 v overview; p projects; s shared work; i independent work; a agent status
 / search retained records
 Inbox: Tab focus; arrows move; S mark seen; r reply; H history
@@ -6346,14 +6479,8 @@ Ctrl-G opens help anywhere; Ctrl-C quits";
     if view.busy {
         println!("Action in progress; outcome unconfirmed. Ctrl-C quits.\r");
     }
-    if let Some(error) = &view.poll_error {
-        let width = terminal::size().map(|(cols, _)| cols).unwrap_or(80);
-        let text = if width > 0 && width < 60 {
-            view.poll_summary.as_deref().unwrap_or(error)
-        } else {
-            error
-        };
-        println!("{}\r", safe(text));
+    if let Some(text) = refresh_notice(view, screen.size()?.width) {
+        println!("{}\r", text);
     }
     if view.suspended_instruction.is_some() {
         println!("Instruction draft suspended; m resumes from decisions.\r");
@@ -6361,31 +6488,18 @@ Ctrl-G opens help anywhere; Ctrl-C quits";
     if let Some(composer) = &view.composer {
         if composer.reply_to.is_none() {
             if composer.confirm_discard {
-                let destination = if let Some(target) = &composer.correction {
-                    format!(
-                        "decision #{} · {}",
-                        target.decision_id,
-                        safe(&target.recipient)
-                    )
-                } else if composer.shared_work {
-                    "shared work queue all · service policy".to_owned()
-                } else if composer.fields[2].is_empty() {
-                    "all · group".to_owned()
-                } else {
-                    format!("all · {}", safe(&composer.fields[2]))
-                };
-                let label = if composer.correction.is_some() {
-                    "correction"
-                } else if composer.shared_work {
-                    "shared work"
-                } else {
-                    "instruction"
-                };
-                println!("Discard this uncertain {label}?\r\nDestination: {destination}\r\nID: {}\r\ny discards; any other key keeps it.", safe(&composer.fields[0]));
+                let width = screen.size()?.width;
+                println!("{}", uncertain_discard_text(composer, width));
+                return render(screen, view, &output);
+            }
+            if let Some(page) = composer.destination_review {
+                let pages = composer.destination_pages();
+                let page = page.min(pages.len().saturating_sub(1));
+                println!("Full recipient (escaped) · page {}/{}\r\n{}\r\nj/k pages · Esc/q returns (does not send)", page + 1, pages.len(), pages.get(page).map(String::as_str).unwrap_or(""));
                 return render(screen, view, &output);
             }
             if let Some(target) = &composer.target_draft {
-                let (width, _) = terminal::size().unwrap_or((80, 24));
+                let width = screen.size()?.width;
                 let (visible, column, highlighted) = draft_preview(
                     target,
                     composer.target_cursor,
@@ -6403,7 +6517,7 @@ Ctrl-G opens help anywhere; Ctrl-C quits";
                 );
             }
             let body = &composer.fields[3];
-            let (width, _) = terminal::size().unwrap_or((80, 24));
+            let width = screen.size()?.width;
             let (visible, cursor_column, highlighted) =
                 draft_preview(body, composer.cursor, composer.selection_anchor, width);
             let (title, destination, target) = if let Some(correction) = &composer.correction {
@@ -6412,9 +6526,9 @@ Ctrl-G opens help anywhere; Ctrl-C quits";
                     format!(
                         "Decision #{} · to {}",
                         correction.decision_id,
-                        preview(&correction.recipient)
+                        preview_at(&correction.recipient, width)
                     ),
-                    format!("Original: {}", preview(&correction.original)),
+                    format!("Original: {}", preview_at(&correction.original, width)),
                 )
             } else if composer.shared_work {
                 (
@@ -6425,7 +6539,7 @@ Ctrl-G opens help anywhere; Ctrl-C quits";
             } else if let Some((kind, id)) = composer.followup {
                 (
                     "Compose follow-up",
-                    format!("Destination: all · {}", safe(&composer.fields[2])),
+                    named_destination_line(&composer.fields[2], width),
                     format!(
                         "Linked to {} #{id}",
                         if kind == HistoryKind::Decision {
@@ -6441,13 +6555,16 @@ Ctrl-G opens help anywhere; Ctrl-C quits";
                     if composer.fields[2].is_empty() {
                         "Destination: all · group".to_owned()
                     } else {
-                        format!("Destination: all · {}", safe(&composer.fields[2]))
+                        named_destination_line(&composer.fields[2], width)
                     },
                     "Ctrl-T chooses recipient; group is default".to_owned(),
                 )
             };
             let body_row = output.lines().count() + 3;
             println!("{title}\r\n{destination}\r\n{target}\r\n{visible}\r\nEnter sends; Ctrl-N newline; ←/→ moves; Esc discards.");
+            if composer.named_destination().is_some() {
+                println!("Ctrl-R shows full recipient.");
+            }
             if view.busy {
                 println!("Sending — outcome unconfirmed.");
             }
@@ -6476,7 +6593,7 @@ Ctrl-G opens help anywhere; Ctrl-C quits";
                 .fields
                 .get(composer.editing_field())
                 .expect("reply editing stage has a field");
-            let (width, _) = terminal::size().unwrap_or((80, 24));
+            let width = screen.size()?.width;
             let (visible, column, highlighted) =
                 draft_preview(field, composer.cursor, composer.selection_anchor, width);
             let body_row = output.lines().count() + 1;
@@ -6520,7 +6637,7 @@ Ctrl-G opens help anywhere; Ctrl-C quits";
                     HistoryKind::Notice => "notice",
                 };
                 let prefix = format!("History lookup: {label} ID: ");
-                let width = terminal::size().map_or(80, |(w, _)| w);
+                let width = screen.size()?.width;
                 let (visible, column, selected) = draft_preview(
                     &lookup.id,
                     lookup.cursor,
@@ -7977,6 +8094,116 @@ fn render_with_cursor<B: Backend>(
 mod tests {
     use super::*;
     use crate::protocol::DecisionRequest;
+
+    #[test]
+    fn destination_summary_fits_and_preserves_graphemes() {
+        let prefix_width = UnicodeWidthStr::width("Destination: all · ");
+        let available = 40 - prefix_width;
+        let exact = "x".repeat(available);
+        assert_eq!(
+            named_destination_line(&exact, 40),
+            format!("Destination: all · {exact}")
+        );
+        let truncated = named_destination_line(&(exact + "x"), 40);
+        assert!(truncated.ends_with('…'));
+        assert!(UnicodeWidthStr::width(truncated.as_str()) <= 40);
+        let wide = named_destination_line(&"鳥e\u{301}".repeat(20), 40);
+        assert!(wide.ends_with('…'));
+        assert!(UnicodeWidthStr::width(wide.as_str()) <= 40);
+        assert!(!wide.contains("e…"));
+    }
+
+    #[test]
+    fn destination_review_preserves_draft_and_never_sends() {
+        let destination = "recipient".repeat(80);
+        let pages = Composer {
+            fields: [
+                "identity".into(),
+                "all".into(),
+                destination.clone(),
+                "draft".into(),
+            ],
+            ..Composer::default()
+        }
+        .destination_pages();
+        assert!(pages.len() > 1);
+        assert_eq!(pages.concat(), destination);
+        let escaped = Composer {
+            fields: [
+                "id".into(),
+                "all".into(),
+                "a b\\c\n鳥".into(),
+                "draft".into(),
+            ],
+            ..Composer::default()
+        };
+        assert_eq!(
+            escaped.destination_pages().concat(),
+            "a\\x20b\\\\c\\n\\u{9ce5}"
+        );
+        let mut view = View::new();
+        view.composer = Some(Composer {
+            fields: [
+                "identity".into(),
+                "all".into(),
+                destination.clone(),
+                "draft".into(),
+            ],
+            cursor: 3,
+            ..Composer::default()
+        });
+        assert!(matches!(
+            view.key(KeyEvent::new(KeyCode::Char('r'), KeyModifiers::CONTROL)),
+            Action::Redraw
+        ));
+        assert_eq!(
+            view.composer.as_ref().expect("composer").destination_review,
+            Some(0)
+        );
+        assert!(matches!(view.key(key(KeyCode::Char('j'))), Action::Redraw));
+        assert_eq!(
+            view.composer.as_ref().expect("composer").destination_review,
+            Some(1)
+        );
+        assert!(matches!(view.key(key(KeyCode::Enter)), Action::Redraw));
+        assert!(matches!(view.paste("changed"), Action::None));
+        assert!(matches!(view.key(key(KeyCode::Esc)), Action::Redraw));
+        let composer = view.composer.as_ref().expect("composer");
+        assert_eq!(composer.destination_review, None);
+        assert_eq!(
+            (
+                composer.fields[2].as_str(),
+                composer.fields[3].as_str(),
+                composer.cursor
+            ),
+            (destination.as_str(), "draft", 3)
+        );
+        assert!(
+            matches!(view.key(key(KeyCode::Enter)), Action::SendInstruction(message) if message.body == "draft" && matches!(&message.target, Target::Participant { name } if name == &destination))
+        );
+        let composer = view.composer.as_mut().expect("composer");
+        composer.error = Some("outcome unknown".into());
+        composer.confirm_discard = true;
+        assert!(matches!(
+            view.key(KeyEvent::new(KeyCode::Char('r'), KeyModifiers::CONTROL)),
+            Action::Redraw
+        ));
+        assert!(!view.composer.as_ref().expect("composer").confirm_discard);
+        assert!(matches!(
+            view.key(KeyEvent::new(KeyCode::Char('r'), KeyModifiers::CONTROL)),
+            Action::Redraw
+        ));
+        assert!(view
+            .composer
+            .as_ref()
+            .expect("composer")
+            .destination_review
+            .is_some());
+        assert!(matches!(view.key(key(KeyCode::Esc)), Action::Redraw));
+        assert!(
+            matches!(view.key(key(KeyCode::Enter)), Action::SendInstruction(message) if message.identity == "identity" && message.body == "draft" && matches!(&message.target, Target::Participant { name } if name == &destination))
+        );
+    }
 
     #[test]
     fn custom_answer_cursor_uses_visible_detail_width() -> Result<()> {

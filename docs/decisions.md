@@ -559,7 +559,7 @@ The existing managed project is the first work record in the in-flight prototype
 
 ### Named instruction recipient (2026-12-02)
 
-Each instruction starts with group `all` selected. Ctrl-T opens a recipient editor; Enter selects a nonempty participant label, Ctrl-D selects the group, and Escape cancels the edit. The displayed destination is included in the explicit send confirmation. The existing `all` channel membership validation rejects an unknown label; no fallback is performed. Once a send is rejected or unconfirmed, its destination and payload remain locked with the same identity for a deliberate retry. This is routing on a trusted network, not authorization.
+Each instruction starts with group `all` selected. Ctrl-T opens a recipient editor; Enter selects a nonempty participant label, Ctrl-D selects the group, and Escape cancels the edit. Named destinations are abbreviated in the composer so the draft remains visible; Ctrl-R opens the complete escaped recipient in pages and Esc returns without sending. The displayed destination is included in the explicit send confirmation. The existing `all` channel membership validation rejects an unknown label; no fallback is performed. Once a send is rejected or unconfirmed, its destination and payload remain locked with the same identity for a deliberate retry. This is routing on a trusted network, not authorization.
 
 ### Participant message position (initial implementation)
 

@@ -2315,3 +2315,10 @@ remain separate; P-14.1 through P-14.5 remain OPEN.
 The [local custom-answer record](evidence/p16-custom-answer-cursor-2026-12-11.md)
 documents the clean-baseline reproduction and focused candidate checks. It
 does not cover all editors or representative terminals; P-16.9 remains OPEN.
+
+## Long named-recipient composer (2026-12-11)
+
+The [local recipient record](evidence/p10-long-recipient-2026-12-11.md)
+documents the narrow-pane reproduction, paged target inspection and routing
+regressions. Representative, remote and broader terminal acceptance remain
+open; P-10.3 is not closed.
