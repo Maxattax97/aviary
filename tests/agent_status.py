@@ -81,6 +81,7 @@ def main():
     with Service() as service:
         service.call({"op": "create_channel", "channel": {"name": "sources", "members": ["operator", "channel-only", "overlap"]}})
         service.call({"op": "submit", "request": {"identity": "sources-decision", "agent": "request-only", "question": "Sources", "options": []}})
+        notice = service.call({"op": "submit_notice", "notice": {"identity": "sources-notice", "agent": "notice-only", "work": "Review", "result": "Done"}})["id"]
         service.call({"op": "create_project", "id": "sources-project", "description": "Work", "status": "in_progress", "priority": 1})
         service.call({"op": "report_project_work", "identity": "sources-work", "project_id": "sources-project", "owners": ["project-only", "overlap"], "update": "Working"})
         service.call({"op": "report_agent_status", "identity": "sources-report", "agent": "report-only", "status": "ready"})
@@ -91,18 +92,23 @@ def main():
         service.call({"op": "report_shared_work", "identity": "sources-shared-later", "id": work_id, "owners": ["overlap"], "status": "in_progress", "update": "Continuing"})
         service.call({"op": "report_independent_work", "identity": "sources-independent-later", "work_key": "sources", "description": "Work", "update": "Continuing"})
         page = service.call({"op": "agent_status_page"})
-        assert [item["agent"] for item in page["agents"]] == ["channel-only", "independent-only", "overlap", "project-only", "report-only", "request-only", "shared-only"]
+        assert [item["agent"] for item in page["agents"]] == ["channel-only", "independent-only", "notice-only", "overlap", "project-only", "report-only", "request-only", "shared-only"]
         assert all(item["status"] is None and item["reported_at"] is None for item in page["agents"] if item["agent"] != "report-only")
         with Terminal(service) as terminal:
             terminal.expect("Sources")
             terminal.send("v")
             terminal.expect("Pending decisions")
             terminal.send("a")
-            for label in ["channel-only: unknown", "independent-only: unknown", "overlap: unknown", "project-only: unknown", "report-only: ready", "request-only: unknown", "shared-only: unknown"]:
+            for label in ["channel-only: unknown", "independent-only: unknown", "notice-only: unknown", "overlap: unknown", "project-only: unknown", "report-only: ready", "request-only: unknown", "shared-only: unknown"]:
                 terminal.expect(label)
             terminal.send("q")
             terminal.expect("Sources")
             terminal.quit()
+        service.call({"op": "dismiss_notice", "id": notice})
+        stop(service)
+        restart(service)
+        labels = {item["agent"]: item for item in service.call({"op": "agent_status_page"})["agents"]}
+        assert labels["notice-only"]["status"] is None
     print("Independent status reports, unknown state, retry and restart passed")
 
 

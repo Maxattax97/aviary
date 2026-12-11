@@ -856,3 +856,5 @@ change the editing position. Other editor layout and acceptance remain open.
 Render each original draft grapheme independently. A zero-width standalone
 mark receives a visible dotted-circle base in the preview; cursor and selection
 columns follow that display while the underlying submitted text is unchanged.
+
+Agent status discovery also includes authors of retained completion notices, including dismissed notices. A notice author without a status report is shown as unknown; submitting a notice does not imply current presence or health. This extends the existing known-label sources without changing stored records.

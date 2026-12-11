@@ -2407,3 +2407,9 @@ The [project checks](evidence/p08-priority-acceptance-2026-12-11.md) cover
 local lifecycle, overview, inheritance and an unassociated decision, plus
 synthetic older-store preservation. P-08 remains open pending its full scope
 and prerequisite review.
+
+## Notice-only agent discovery (P-13.1, 2026-12-11)
+
+The [notice-author record](evidence/p13-notice-author-2026-12-11.md) records
+the reproduced missing status entry and passing local service, terminal,
+dismissal and restart checks after the fix.
