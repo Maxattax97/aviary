@@ -2413,3 +2413,9 @@ and prerequisite review.
 The [notice-author record](evidence/p13-notice-author-2026-12-11.md) records
 the reproduced missing status entry and passing local service, terminal,
 dismissal and restart checks after the fix.
+
+## Live notice-author status update (P-13.1, 2026-12-11)
+
+The [live notice-author check](evidence/p13-live-notice-author-2026-12-11.md)
+observed an unknown author appear in the open agent-status view without a
+manual refresh.

@@ -101,6 +101,8 @@ def main():
             terminal.send("a")
             for label in ["channel-only: unknown", "independent-only: unknown", "notice-only: unknown", "overlap: unknown", "project-only: unknown", "report-only: ready", "request-only: unknown", "shared-only: unknown"]:
                 terminal.expect(label)
+            service.call({"op": "submit_notice", "notice": {"identity": "live-sources-notice", "agent": "live-notice-only", "work": "Build", "result": "Done"}})
+            terminal.expect("live-notice-only: unknown")
             terminal.send("q")
             terminal.expect("Sources")
             terminal.quit()
