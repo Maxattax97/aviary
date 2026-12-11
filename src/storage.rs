@@ -674,7 +674,7 @@ impl Storage {
     async fn agent_status_page(&self, offset: usize) -> Result<Value> {
         let sql_offset = i64::try_from(offset).map_err(|_| AppError::InvalidRequest)?;
         let rows: Vec<(String, Option<String>, Option<i64>)> = sqlx::query_as(
-            "WITH known(agent) AS (SELECT value FROM channels, json_each(channels.members) WHERE value != 'operator' UNION SELECT json_extract(payload, '$.agent') FROM requests UNION SELECT agent FROM agent_status_reports UNION SELECT value FROM project_work_reports, json_each(project_work_reports.owners)) SELECT known.agent, r.status, r.reported_at FROM known LEFT JOIN agent_status_reports r ON r.id = (SELECT id FROM agent_status_reports WHERE agent=known.agent ORDER BY id DESC LIMIT 1) WHERE known.agent IS NOT NULL AND known.agent != '' ORDER BY known.agent LIMIT 101 OFFSET ?")
+            "WITH known(agent) AS (SELECT value FROM channels, json_each(channels.members) WHERE value != 'operator' UNION SELECT json_extract(payload, '$.agent') FROM requests UNION SELECT agent FROM agent_status_reports UNION SELECT value FROM project_work_reports, json_each(project_work_reports.owners) UNION SELECT value FROM shared_work_reports, json_each(shared_work_reports.owners) UNION SELECT value FROM independent_work_reports, json_each(independent_work_reports.owners)) SELECT known.agent, r.status, r.reported_at FROM known LEFT JOIN agent_status_reports r ON r.id = (SELECT id FROM agent_status_reports WHERE agent=known.agent ORDER BY id DESC LIMIT 1) WHERE known.agent IS NOT NULL AND known.agent != '' ORDER BY known.agent LIMIT 101 OFFSET ?")
             .bind(sql_offset).fetch_all(&self.pool).await?;
         let mut page = PageBuilder::new(offset);
         let mut more = false;
@@ -2558,6 +2558,33 @@ mod tests {
         ] {
             storage.handle(serde_json::from_value(operation)?).await?;
         }
+        let work = serde_json::from_value(json!({"identity":"known-shared","body":"work"}))?;
+        let work_id = storage.submit_work(work).await?["id"]
+            .as_i64()
+            .ok_or("missing work id")?;
+        storage
+            .report_shared_work(
+                "known-shared-report".into(),
+                work_id,
+                vec!["shared-only".into(), "overlap".into()],
+                "in_progress".into(),
+                "working".into(),
+                None,
+            )
+            .await?;
+        storage.handle(serde_json::from_value(json!({"op":"report_independent_work","identity":"known-independent","work_key":"independent","description":"work","owners":["independent-only","overlap"],"status":"in_progress","update":"working"}))?).await?;
+        // Historical owners remain known even after later reports replace or omit them.
+        storage
+            .report_shared_work(
+                "known-shared-later".into(),
+                work_id,
+                vec!["overlap".into()],
+                "in_progress".into(),
+                "continuing".into(),
+                None,
+            )
+            .await?;
+        storage.handle(serde_json::from_value(json!({"op":"report_independent_work","identity":"known-independent-later","work_key":"independent","description":"work","update":"continuing"}))?).await?;
         let expected = storage.agent_status_page(0).await?;
         let agents = expected["agents"].as_array().ok_or("missing agent page")?;
         assert_eq!(
@@ -2567,10 +2594,12 @@ mod tests {
                 .collect::<Vec<_>>(),
             vec![
                 "channel-only",
+                "independent-only",
                 "overlap",
                 "project-only",
                 "report-only",
-                "request-only"
+                "request-only",
+                "shared-only"
             ]
         );
         for item in agents {
@@ -2589,6 +2618,75 @@ mod tests {
         storage.pool.close().await;
         let reopened = Storage::open(database).await?;
         assert_eq!(reopened.agent_status_page(0).await?, expected);
+        reopened.pool.close().await;
+        std::fs::remove_dir_all(directory)?;
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn work_owner_status_pages_preserve_all_labels_and_reports(
+    ) -> std::result::Result<(), Box<dyn std::error::Error>> {
+        let directory =
+            std::env::temp_dir().join(format!("aviary-status-owner-pages-{}", std::process::id()));
+        std::fs::create_dir_all(&directory)?;
+        let path = directory.join("state.sqlite");
+        let database = path.to_str().ok_or("database path is not UTF-8")?;
+        let storage = Storage::open(database).await?;
+        let work = serde_json::from_value(json!({"identity":"page-shared","body":"work"}))?;
+        let id = storage.submit_work(work).await?["id"]
+            .as_i64()
+            .ok_or("missing work id")?;
+        let shared: Vec<String> = (0..60).map(|i| format!("agent-{i:03}")).collect();
+        storage
+            .report_shared_work(
+                "page-report".into(),
+                id,
+                shared,
+                "in_progress".into(),
+                "working".into(),
+                None,
+            )
+            .await?;
+        let independent: Vec<String> = (55..105).map(|i| format!("agent-{i:03}")).collect();
+        storage.handle(serde_json::from_value(json!({"op":"report_independent_work","identity":"page-independent","work_key":"pages","description":"work","owners":independent,"update":"working"}))?).await?;
+        storage.handle(serde_json::from_value(json!({"op":"report_agent_status","identity":"page-status","agent":"agent-104","status":"ready"}))?).await?;
+        let first = storage.agent_status_page(0).await?;
+        let second = storage.agent_status_page(100).await?;
+        assert_eq!(
+            first["agents"]
+                .as_array()
+                .ok_or("missing first page")?
+                .len(),
+            100
+        );
+        assert_eq!(first["next_offset"], 100);
+        assert_eq!(
+            second["agents"]
+                .as_array()
+                .ok_or("missing second page")?
+                .len(),
+            5
+        );
+        assert!(second["next_offset"].is_null());
+        let labels: Vec<_> = first["agents"]
+            .as_array()
+            .ok_or("missing first page")?
+            .iter()
+            .chain(second["agents"].as_array().ok_or("missing second page")?)
+            .map(|item| item["agent"].as_str().expect("agent label").to_owned())
+            .collect();
+        assert_eq!(
+            labels,
+            (0..105)
+                .map(|i| format!("agent-{i:03}"))
+                .collect::<Vec<_>>()
+        );
+        assert_eq!(second["agents"][4]["status"], "ready");
+        assert!(second["agents"][4]["reported_at"].as_i64().is_some());
+        storage.pool.close().await;
+        let reopened = Storage::open(database).await?;
+        assert_eq!(reopened.agent_status_page(0).await?, first);
+        assert_eq!(reopened.agent_status_page(100).await?, second);
         reopened.pool.close().await;
         std::fs::remove_dir_all(directory)?;
         Ok(())

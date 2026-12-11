@@ -2266,3 +2266,10 @@ A test-only retirement gate wrapped the actual queued-writer future in a forced
 in-memory interleaving; retirement waited for its active poll and returned an
 unknown outcome. [The model evidence](evidence/p06-fenced-writer-model-2026-12-09.md)
 records its negative control and remaining lifecycle and liveness gaps.
+
+## Known work-owner status verification (2026-12-11)
+
+The [isolated P-13.1 record](evidence/p13-known-work-owners-2026-12-11.md)
+covers the known-owner candidate and its local service, terminal and Rust
+checks. Representative, remote, platform and OS-crash acceptance remain
+separate; P-13.1 remains OPEN.

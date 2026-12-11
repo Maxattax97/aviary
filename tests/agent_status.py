@@ -76,6 +76,33 @@ def main():
         last_page = service.call({"op": "agent_status_page", "offset": 100})
         assert len(last_page["agents"]) == 5 and last_page["next_offset"] is None
         assert all(item["status"] is None for item in first_page["agents"] + last_page["agents"])
+    # Exercise the documented known-label sources through the service and TUI,
+    # including a label appearing in more than one source.
+    with Service() as service:
+        service.call({"op": "create_channel", "channel": {"name": "sources", "members": ["operator", "channel-only", "overlap"]}})
+        service.call({"op": "submit", "request": {"identity": "sources-decision", "agent": "request-only", "question": "Sources", "options": []}})
+        service.call({"op": "create_project", "id": "sources-project", "description": "Work", "status": "in_progress", "priority": 1})
+        service.call({"op": "report_project_work", "identity": "sources-work", "project_id": "sources-project", "owners": ["project-only", "overlap"], "update": "Working"})
+        service.call({"op": "report_agent_status", "identity": "sources-report", "agent": "report-only", "status": "ready"})
+        work_id = service.call({"op": "submit_work", "work": {"identity": "sources-shared", "body": "Work"}})["id"]
+        service.call({"op": "report_shared_work", "identity": "sources-shared-report", "id": work_id, "owners": ["shared-only", "overlap"], "status": "in_progress", "update": "Working"})
+        service.call({"op": "report_independent_work", "identity": "sources-independent", "work_key": "sources", "description": "Work", "owners": ["independent-only", "overlap"], "status": "in_progress", "update": "Working"})
+        # Earlier reported owners remain known after replacement or an omitted owner list.
+        service.call({"op": "report_shared_work", "identity": "sources-shared-later", "id": work_id, "owners": ["overlap"], "status": "in_progress", "update": "Continuing"})
+        service.call({"op": "report_independent_work", "identity": "sources-independent-later", "work_key": "sources", "description": "Work", "update": "Continuing"})
+        page = service.call({"op": "agent_status_page"})
+        assert [item["agent"] for item in page["agents"]] == ["channel-only", "independent-only", "overlap", "project-only", "report-only", "request-only", "shared-only"]
+        assert all(item["status"] is None and item["reported_at"] is None for item in page["agents"] if item["agent"] != "report-only")
+        with Terminal(service) as terminal:
+            terminal.expect("Sources")
+            terminal.send("v")
+            terminal.expect("Pending decisions")
+            terminal.send("a")
+            for label in ["channel-only: unknown", "independent-only: unknown", "overlap: unknown", "project-only: unknown", "report-only: ready", "request-only: unknown", "shared-only: unknown"]:
+                terminal.expect(label)
+            terminal.send("q")
+            terminal.expect("Sources")
+            terminal.quit()
     print("Independent status reports, unknown state, retry and restart passed")
 
 
