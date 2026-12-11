@@ -3955,10 +3955,10 @@
       "release": "V2",
       "criteria_reviewed": false,
       "criteria": [],
-      "blocker": "Criterion-level evidence audit required",
+      "blocker": "Local linked-decision and selection recovery checks passed; review full overview scope, concurrent snapshots, prerequisites and representative operator acceptance.",
       "backlog_trace": "Open a request from overview and return to position | SYS-050, SYS-056",
-      "backlog_state": "Verify the operator returns to the previous place. SYS-116 / T-125",
-      "scope_sha256": "348b3991431e27446ba61ab495ae3ff38567803b26ba60cfa1163f222c87299c"
+      "backlog_state": "Linked decision navigation and position recovery exercised locally across project, shared and independent work, including page shifts and an uncertain-selection retry; complete scope, concurrent snapshot behavior and operator acceptance remain open. SYS-116 / T-125",
+      "scope_sha256": "2a95bc9fa3fe39d21326cfb02edce71727161e5c665b349b53d34b548b66d0c5"
     },
     {
       "id": "L-09.1",

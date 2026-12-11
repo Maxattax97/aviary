@@ -30,6 +30,16 @@ def main():
             terminal.expect("Owners: alpha, beta")
             terminal.expect("Latest update: Waiting for input")
             terminal.expect(f"Pending decision: #{decision}")
+            terminal.send("H")
+            terminal.expect("History")
+            terminal.expect("Choose")
+            # Insert a higher-ranked project while history is open. The
+            # selected project must follow its identity when the list shifts.
+            service.call({"op": "create_project", "id": "a-before", "description": "Higher-ranked project", "status": "blocked", "priority": 4})
+            terminal.send("q")
+            screen = terminal.expect("a-before — blocked")
+            assert b"> blocked" in screen and b"Owners: alpha, beta" in screen
+            terminal.expect(f"Pending decision: #{decision}")
             screen = terminal.expect("active — in_progress")
             assert b"finished" not in screen
             terminal.send("j")

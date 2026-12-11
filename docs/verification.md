@@ -2348,3 +2348,10 @@ The [local detail record](evidence/p09-detail-styling-local-2026-12-11.md)
 documents real tmux styling and page traversal plus focused renderer checks.
 The original reported input and terminal, full criteria and representative
 acceptance remain open for P-09.2 and P-16.1.
+
+## Work overview linked decision and selection recovery (2026-12-11)
+
+The [local overview record](evidence/work-overview-linked-position-2026-12-11.md)
+documents linked decision navigation, page-shift recovery, uncertain selection
+handling and P-10 regression checks. Offset pages are not a snapshot; full
+SYS-116 scope and representative acceptance remain open.

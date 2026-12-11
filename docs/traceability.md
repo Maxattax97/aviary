@@ -121,7 +121,7 @@
 | SYS-113 | US-026 | V2 | T-122 | L-04 | Two-agent service exchange locally exercised; broader failure, remote and agent acceptance open |
 | SYS-114 | US-032 | V2 | T-123 | L-05.1 | Planned / not run |
 | SYS-115 | US-032 | V2 | T-124 | L-05.2 | Local tmux filtering, paging and clearing plus one old-service case exercised; failure races and broader acceptance open |
-| SYS-116 | US-033 | V2 | T-125 | L-05.3 | Planned / not run |
+| SYS-116 | US-033 | V2 | T-125 | L-05.3 | Linked pending decisions and position recovery exercised in local terminal workflows; full scope and operator acceptance open |
 | SYS-117 | US-050 | V2 | T-126 | L-06 | Planned / not run |
 | SYS-118 | US-052 | V2 | T-127 | L-07 | Planned / not run |
 | SYS-119 | US-057 | V2 | T-128 | L-16 | Planned / not run |

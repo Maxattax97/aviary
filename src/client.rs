@@ -1196,6 +1196,8 @@ fn display_shared_work<B: Backend>(
                 Some(
                     if overview.shared_wrap_scan.is_some() {
                         "Finding last work item; press any key to stop."
+                    } else if overview.shared_selection_scan.is_some() {
+                        "Finding selected work; press any key to stop."
                     } else {
                         "Loading work..."
                     }
@@ -1260,7 +1262,9 @@ fn display_shared_work<B: Backend>(
                 }
             }
             frame.render_widget(
-                Paragraph::new("j/k select · PgUp/Dn detail\nn/b pages · R · i/s/q back"),
+                Paragraph::new(
+                    "j/k select · PgUp/Dn detail\nH decision · n/b pages · R · i/s/q back",
+                ),
                 footer,
             );
         },
@@ -1320,9 +1324,72 @@ struct OverviewView {
     shared_epoch: u64,
     shared_select_last: bool,
     shared_wrap_scan: Option<usize>,
+    shared_selection_scan: Option<WorkSelectionScan>,
+}
+
+struct WorkSelectionScan {
+    key: (i64, Option<String>),
+    original_offset: usize,
+    original_previous: Vec<usize>,
+    previous: Vec<usize>,
+    second_pass: bool,
+    pages_seen: usize,
 }
 
 impl OverviewView {
+    fn invalidate_work_fetch(&mut self) {
+        self.cancel_selection_scan();
+        if self.shared_wrap_scan.take().is_some() {
+            self.shared_previous.clear();
+            self.load_work_page(0, false);
+        } else {
+            self.shared_epoch = self.shared_epoch.wrapping_add(1);
+        }
+        self.dirty = true;
+    }
+    fn cancel_selection_scan(&mut self) -> bool {
+        let Some(scan) = self.shared_selection_scan.take() else {
+            return false;
+        };
+        self.shared_offset = scan.original_offset;
+        self.shared_previous = scan.original_previous;
+        self.shared_epoch = self.shared_epoch.wrapping_add(1);
+        self.dirty = true;
+        true
+    }
+    fn update_projects(&mut self, projects: Vec<ProjectRecord>) {
+        let selected = self.projects.as_ref().and_then(|old| {
+            old.iter()
+                .filter(|project| project.status != "completed")
+                .nth(self.project_selected)
+                .map(|project| project.id.clone())
+        });
+        let active: Vec<_> = projects
+            .iter()
+            .filter(|project| project.status != "completed")
+            .collect();
+        let position = selected
+            .as_ref()
+            .and_then(|id| active.iter().position(|project| &project.id == id));
+        if selected.is_some() && position.is_none() {
+            self.project_detail_scroll = 0;
+        }
+        self.project_selected =
+            position.unwrap_or_else(|| self.project_selected.min(active.len().saturating_sub(1)));
+        let capacity = usize::from(
+            terminal::size()
+                .map(|(_, rows)| rows)
+                .unwrap_or(24)
+                .saturating_sub(10)
+                / 2,
+        )
+        .max(1);
+        self.project_scroll = self.project_scroll.min(self.project_selected).max(
+            self.project_selected
+                .saturating_sub(capacity.saturating_sub(1)),
+        );
+        self.projects = Some(projects);
+    }
     fn open_work_kind(&mut self, independent: bool) -> Action {
         if self.shared_mode && self.independent_mode == independent {
             self.shared_mode = false;
@@ -1343,10 +1410,12 @@ impl OverviewView {
         self.shared_error = None;
         self.shared_select_last = false;
         self.shared_wrap_scan = None;
+        self.shared_selection_scan = None;
         self.dirty = true;
         Action::LoadOverview
     }
     fn load_work_page(&mut self, offset: usize, select_last: bool) {
+        self.shared_selection_scan = None;
         self.shared_epoch = self.shared_epoch.wrapping_add(1);
         self.shared_offset = offset;
         self.shared_select_last = select_last;
@@ -1358,6 +1427,100 @@ impl OverviewView {
         self.dirty = true;
     }
     fn update_shared(&mut self, result: Result<SharedWorkReportPage>) {
+        if let Some(mut scan) = self.shared_selection_scan.take() {
+            match result {
+                Ok(page) => {
+                    scan.pages_seen += 1;
+                    if let Some(position) = page.items.iter().position(|item| {
+                        (item.id, &item.independent_key) == (scan.key.0, &scan.key.1)
+                    }) {
+                        self.shared_selected = position;
+                        self.shared_previous = scan.previous;
+                        self.shared_scroll = position;
+                        self.shared = Some(page);
+                        self.shared_error = None;
+                    } else if let Some(next) = page.next_offset {
+                        if scan.pages_seen >= 1000 {
+                            self.shared_offset = scan.original_offset;
+                            self.shared_previous = scan.original_previous;
+                            self.shared_error = Some(
+                                "Selection search stopped after 1000 pages; press R to retry"
+                                    .into(),
+                            );
+                        } else {
+                            scan.previous.push(self.shared_offset);
+                            self.shared_offset = next;
+                            self.shared_epoch = self.shared_epoch.wrapping_add(1);
+                            self.shared_selection_scan = Some(scan);
+                            self.dirty = true;
+                        }
+                    } else if !scan.second_pass && scan.pages_seen < 1000 {
+                        // Offset pages are independent snapshots. A concurrent
+                        // deletion can move the target into a page already
+                        // scanned, even if a change hint is missed. Retry once
+                        // from the start before reporting an uncertain result.
+                        scan.second_pass = true;
+                        scan.previous.clear();
+                        self.shared_offset = 0;
+                        self.shared_epoch = self.shared_epoch.wrapping_add(1);
+                        self.shared_selection_scan = Some(scan);
+                        self.dirty = true;
+                    } else {
+                        self.shared_offset = scan.original_offset;
+                        self.shared_previous = scan.original_previous;
+                        self.shared_error =
+                            Some("Selected work could not be located; R retries, q returns".into());
+                    }
+                }
+                Err(error) => {
+                    self.shared_offset = scan.original_offset;
+                    self.shared_previous = scan.original_previous;
+                    self.shared_error = Some(error.to_string());
+                }
+            }
+            return;
+        }
+        if let Ok(page) = &result {
+            let selected = self
+                .shared
+                .as_ref()
+                .and_then(|old| old.items.get(self.shared_selected))
+                .map(|item| (item.id, item.independent_key.clone()));
+            if !self.shared_select_last
+                && self.shared_wrap_scan.is_none()
+                && selected.as_ref().is_some_and(|key| {
+                    !page
+                        .items
+                        .iter()
+                        .any(|item| (item.id, &item.independent_key) == (key.0, &key.1))
+                })
+                && (self.shared_offset != 0 || page.next_offset.is_some())
+            {
+                let key = selected.expect("checked selected key");
+                let next = page.next_offset;
+                let original_offset = self.shared_offset;
+                let original_previous = self.shared_previous.clone();
+                let mut scan = WorkSelectionScan {
+                    key,
+                    original_offset,
+                    original_previous,
+                    previous: Vec::new(),
+                    second_pass: false,
+                    pages_seen: 1,
+                };
+                if original_offset == 0 {
+                    scan.previous.push(0);
+                    self.shared_offset = next.expect("checked next page");
+                } else {
+                    self.shared_offset = 0;
+                }
+                self.shared_epoch = self.shared_epoch.wrapping_add(1);
+                self.shared_selection_scan = Some(scan);
+                self.shared_error = None;
+                self.dirty = true;
+                return;
+            }
+        }
         match result {
             Ok(page) if page.items.is_empty() && self.shared_offset > 0 => {
                 self.shared_wrap_scan = None;
@@ -1431,7 +1594,6 @@ impl OverviewView {
                 }
             }
             Err(error) => {
-                self.shared = None;
                 self.shared_wrap_scan = None;
                 self.shared_select_last = false;
                 self.shared_error = Some(error.to_string());
@@ -1450,7 +1612,7 @@ impl OverviewView {
             && self.shared_offset == offset
         {
             self.update_shared(result);
-        } else {
+        } else if self.shared_error.is_none() {
             self.dirty = true;
         }
     }
@@ -1856,8 +2018,6 @@ impl<W: Write> Write for BasicColorWriter<W> {
         self.inner.flush()
     }
 }
-
-type Screen = Terminal<CrosstermBackend<BasicColorWriter<io::Stdout>>>;
 
 // Restore the terminal and stop the input thread on every ordinary exit path.
 struct TerminalGuard {
@@ -2477,6 +2637,19 @@ enum WrapQueue {
 }
 
 impl View {
+    fn open_history(&mut self, kind: HistoryKind, id: i64) {
+        self.history_lookup = None;
+        let mut history = HistoryView::new(kind, id);
+        if self.search.is_some() || self.group.is_some() || self.overview.is_some() {
+            history.section = match kind {
+                HistoryKind::Decision => 0,
+                HistoryKind::Message => 1,
+                HistoryKind::Notice => 2,
+            };
+            history.root_first = true;
+        }
+        self.history = Some(history);
+    }
     fn mouse(&mut self, mouse: MouseEvent, width: u16, height: u16) -> Action {
         match mouse.kind {
             MouseEventKind::ScrollUp | MouseEventKind::ScrollDown => {
@@ -3208,6 +3381,12 @@ impl View {
             }
         }
         if let Some(overview) = &mut self.overview {
+            // Do not consume input intended for a view layered over the scan.
+            if self.history.is_none() && !self.help && overview.cancel_selection_scan() {
+                overview.dirty = false;
+                overview.shared_error = Some("Selection search cancelled; press R to retry".into());
+                return Some(Action::Redraw);
+            }
             if overview.shared_wrap_scan.take().is_some() {
                 overview.shared_previous.clear();
                 overview.load_work_page(0, false);
@@ -3786,6 +3965,33 @@ impl View {
         }
         if let Some(overview) = &mut self.overview {
             return match key.code {
+                KeyCode::Char('H')
+                    if !self.connection_unavailable && !overview.loading && !overview.dirty =>
+                {
+                    let decision = if overview.shared_mode && overview.shared_error.is_none() {
+                        overview
+                            .shared
+                            .as_ref()
+                            .and_then(|page| page.items.get(overview.shared_selected))
+                            .and_then(|item| item.pending_decision)
+                    } else if overview.project_mode && overview.error.is_none() {
+                        overview
+                            .projects
+                            .as_ref()
+                            .and_then(|projects| {
+                                projects
+                                    .iter()
+                                    .filter(|project| project.status != "completed")
+                                    .nth(overview.project_selected)
+                            })
+                            .and_then(|project| project.pending_decision)
+                    } else {
+                        None
+                    };
+                    decision.map_or(Action::None, |id| {
+                        Action::OpenHistory(HistoryKind::Decision, id)
+                    })
+                }
                 KeyCode::Esc | KeyCode::Char('q') | KeyCode::Char('v') => {
                     self.overview = None;
                     Action::CloseOverview
@@ -3811,7 +4017,13 @@ impl View {
                     overview.build_mode = !overview.build_mode;
                     Action::Redraw
                 }
-                KeyCode::Char('n') if overview.shared_mode && !overview.loading => {
+                KeyCode::Char('n')
+                    if overview.shared_mode
+                        && !overview.loading
+                        && !overview.dirty
+                        && overview.shared_error.is_none()
+                        && !self.connection_unavailable =>
+                {
                     if let Some(next) = overview.shared.as_ref().and_then(|page| page.next_offset) {
                         overview.shared_previous.push(overview.shared_offset);
                         overview.load_work_page(next, false);
@@ -3820,7 +4032,13 @@ impl View {
                         Action::None
                     }
                 }
-                KeyCode::Char('b') if overview.shared_mode && !overview.loading => {
+                KeyCode::Char('b')
+                    if overview.shared_mode
+                        && !overview.loading
+                        && !overview.dirty
+                        && overview.shared_error.is_none()
+                        && !self.connection_unavailable =>
+                {
                     if let Some(previous) = overview.shared_previous.pop() {
                         overview.load_work_page(previous, false);
                         Action::LoadOverview
@@ -3832,6 +4050,7 @@ impl View {
                     if overview.shared_mode
                         && !overview.loading
                         && !overview.dirty
+                        && !self.connection_unavailable
                         && overview.shared_error.is_none() =>
                 {
                     let count = overview.shared.as_ref().map_or(0, |page| page.items.len());
@@ -3873,6 +4092,7 @@ impl View {
                     if overview.shared_mode
                         && !overview.loading
                         && !overview.dirty
+                        && !self.connection_unavailable
                         && overview.shared_error.is_none() =>
                 {
                     let previous = overview.shared_selected;
@@ -3912,7 +4132,13 @@ impl View {
                         );
                     Action::Redraw
                 }
-                KeyCode::PageDown if overview.shared_mode => {
+                KeyCode::PageDown
+                    if overview.shared_mode
+                        && !overview.loading
+                        && !overview.dirty
+                        && overview.shared_error.is_none()
+                        && !self.connection_unavailable =>
+                {
                     if let Some(work) = overview
                         .shared
                         .as_ref()
@@ -3927,7 +4153,13 @@ impl View {
                     }
                     Action::Redraw
                 }
-                KeyCode::PageUp if overview.shared_mode => {
+                KeyCode::PageUp
+                    if overview.shared_mode
+                        && !overview.loading
+                        && !overview.dirty
+                        && overview.shared_error.is_none()
+                        && !self.connection_unavailable =>
+                {
                     overview.shared_detail_scroll = overview.shared_detail_scroll.saturating_sub(4);
                     Action::Redraw
                 }
@@ -3982,7 +4214,13 @@ impl View {
                     overview.project_mode = false;
                     Action::Redraw
                 }
-                KeyCode::Down | KeyCode::Char('j') if overview.project_mode => {
+                KeyCode::Down | KeyCode::Char('j')
+                    if overview.project_mode
+                        && !overview.loading
+                        && !overview.dirty
+                        && overview.error.is_none()
+                        && !self.connection_unavailable =>
+                {
                     let count = overview.projects.as_ref().map_or(0, |projects| {
                         projects
                             .iter()
@@ -4005,7 +4243,13 @@ impl View {
                         .saturating_sub(capacity.saturating_sub(1));
                     Action::Redraw
                 }
-                KeyCode::Up | KeyCode::Char('k') if overview.project_mode => {
+                KeyCode::Up | KeyCode::Char('k')
+                    if overview.project_mode
+                        && !overview.loading
+                        && !overview.dirty
+                        && overview.error.is_none()
+                        && !self.connection_unavailable =>
+                {
                     let count = overview.projects.as_ref().map_or(0, |projects| {
                         projects
                             .iter()
@@ -4031,7 +4275,13 @@ impl View {
                         );
                     Action::Redraw
                 }
-                KeyCode::PageDown if overview.project_mode => {
+                KeyCode::PageDown
+                    if overview.project_mode
+                        && !overview.loading
+                        && !overview.dirty
+                        && overview.error.is_none()
+                        && !self.connection_unavailable =>
+                {
                     if let Some(project) = overview.projects.as_ref().and_then(|projects| {
                         projects
                             .iter()
@@ -4045,7 +4295,13 @@ impl View {
                     }
                     Action::Redraw
                 }
-                KeyCode::PageUp if overview.project_mode => {
+                KeyCode::PageUp
+                    if overview.project_mode
+                        && !overview.loading
+                        && !overview.dirty
+                        && overview.error.is_none()
+                        && !self.connection_unavailable =>
+                {
                     overview.project_detail_scroll =
                         overview.project_detail_scroll.saturating_sub(4);
                     Action::Redraw
@@ -5295,13 +5551,7 @@ pub async fn terminal(address: &str, stale_after: u64) -> Result<()> {
                 }
                 if let Some(overview) = &mut view.overview {
                     overview.service_build = None;
-                    if overview.shared_wrap_scan.take().is_some() {
-                        overview.shared_previous.clear();
-                        overview.load_work_page(0, false);
-                    } else {
-                        overview.shared_epoch = overview.shared_epoch.wrapping_add(1);
-                    }
-                    overview.dirty = true;
+                    overview.invalidate_work_fetch();
                     if state.connected { overview_trigger.notify_one(); }
                 }
                 if state.connected { refresh_trigger.notify_one(); }
@@ -5466,17 +5716,14 @@ pub async fn terminal(address: &str, stale_after: u64) -> Result<()> {
                     if overview.shared_epoch == epoch { overview.service_build = identity; }
                     match base {
                         Ok((counts, projects, agents)) => {
-                            let active_count = projects.iter().filter(|project| project.status != "completed").count();
-                            overview.project_selected = overview.project_selected.min(active_count.saturating_sub(1));
-                            overview.project_scroll = overview.project_scroll.min(overview.project_selected);
+                            overview.update_projects(projects);
                             let width = usize::from(terminal::size().map(|(w, _)| w).unwrap_or(80));
                             overview.agent_scroll = overview.agent_scroll.min(agent_status_lines(&agents, width).len().saturating_sub(1));
                             overview.counts = Some(counts);
-                            overview.projects = Some(projects);
                             overview.agents = Some(agents);
                             overview.error = None;
                         }
-                        Err(error) => { overview.counts = None; overview.projects = None; overview.agents = None; overview.error = Some(error.to_string()); }
+                        Err(error) => { overview.counts = None; overview.agents = None; overview.error = Some(error.to_string()); }
                     }
                     overview.accept_shared_fetch(epoch, independent, shared_offset, shared);
                     if overview.dirty && !view.connection_unavailable { overview_trigger.notify_one(); }
@@ -5668,13 +5915,7 @@ pub async fn terminal(address: &str, stale_after: u64) -> Result<()> {
                     Action::OpenHistory(kind, id) => {
                         if let Some(task) = correction_target_task.take() { task.abort(); }
                         generation = generation.wrapping_add(1);
-                        view.history_lookup = None;
-                        let mut history = HistoryView::new(kind, id);
-                        if view.search.is_some() || view.group.is_some() {
-                            history.section = match kind { HistoryKind::Decision => 0, HistoryKind::Message => 1, HistoryKind::Notice => 2 };
-                            history.root_first = true;
-                        }
-                        view.history = Some(history);
+                        view.open_history(kind, id);
                         display(&mut screen, &mut view)?; refresh_trigger.notify_one();
                     },
                     Action::CloseHistory => {
@@ -6435,7 +6676,7 @@ fn build_identity_text(
     )
 }
 
-fn display(screen: &mut Screen, view: &mut View) -> Result<()> {
+fn display<B: Backend>(screen: &mut Terminal<B>, view: &mut View) -> Result<()> {
     use std::fmt::Write as _;
     let mut output = String::new();
     macro_rules! println {
@@ -6979,7 +7220,7 @@ Ctrl-G opens help anywhere; Ctrl-C quits";
             } else {
                 println!("Loading projects...");
             }
-            println!("\r\nj/k select · PgUp/PgDn details · R refresh · p returns · q closes.");
+            println!("\r\nj/k select · PgUp/PgDn details · H decision · R refresh · p returns · q closes.");
             return render(screen, view, &output);
         }
         println!("Overview\r\n");
@@ -7371,7 +7612,7 @@ fn append_property(text: &mut String, labels: &mut Vec<(usize, usize)>, label: &
 
 // Queue contents remain bounded to the current backend page. Page transitions
 // still fetch asynchronously; the list never claims an exact total if more exist.
-fn display_queue(screen: &mut Screen, view: &mut View) -> Result<()> {
+fn display_queue<B: Backend>(screen: &mut Terminal<B>, view: &mut View) -> Result<()> {
     display_queue_at(screen, view, current_unix_time())
 }
 
@@ -8013,7 +8254,7 @@ fn display_queue_at<B: Backend>(
     Ok(())
 }
 
-fn render(screen: &mut Screen, view: &mut View, output: &str) -> Result<()> {
+fn render<B: Backend>(screen: &mut Terminal<B>, view: &mut View, output: &str) -> Result<()> {
     render_with_cursor(screen, view, output, None, None)
 }
 
@@ -9144,6 +9385,9 @@ mod tests {
                 .map(|overview| overview.shared_offset),
             Some(2)
         );
+        let overview = view.overview.as_mut().expect("overview fixture");
+        overview.dirty = false;
+        overview.update_shared(Ok(serde_json::from_value(serde_json::json!({"items":[{"id":3,"body":"next","owners":null,"status":null,"update":null,"reported_at":null,"pending_decision":null}],"next_offset":null}))?));
         assert!(matches!(
             view.key(key(KeyCode::Char('b'))),
             Action::LoadOverview
@@ -9154,6 +9398,279 @@ mod tests {
                 .map(|overview| overview.shared_offset),
             Some(0)
         );
+        Ok(())
+    }
+
+    #[test]
+    fn cross_page_recovery_renders_the_same_selected_detail() -> Result<()> {
+        use ratatui::backend::TestBackend;
+        let selected = serde_json::json!({"id":2,"body":"line0\nline1\nline2\nline3\nREAD-POSITION\nline5\nline6","owners":null,"status":"blocked","update":"waiting","reported_at":100,"pending_decision":7});
+        let other = |id| serde_json::json!({"id":id,"body":"other","owners":null,"status":null,"update":null,"reported_at":null,"pending_decision":null});
+        let page = |items, next, offset| {
+            decode_work_page(
+                serde_json::json!({"items":items,"next_offset":next}),
+                false,
+                offset,
+            )
+        };
+        let mut view = View::new();
+        view.overview = Some(OverviewView {
+            shared_mode: true,
+            shared: Some(page(vec![other(1), selected.clone()], None::<usize>, 0)?),
+            shared_selected: 1,
+            shared_detail_scroll: 4,
+            ..OverviewView::default()
+        });
+        let mut screen = Terminal::new(TestBackend::new(80, 24))?;
+        display_shared_work(&mut screen, &mut view, Some(110))?;
+        let render = |screen: &Terminal<TestBackend>| {
+            screen
+                .backend()
+                .buffer()
+                .content
+                .chunks(80)
+                .map(|row| row.iter().map(|cell| cell.symbol()).collect::<String>())
+                .collect::<Vec<_>>()
+                .join("\n")
+        };
+        assert!(render(&screen).contains("READ-POSITION"));
+        let overview = view.overview.as_mut().expect("overview");
+        overview.update_shared(Ok(page(vec![other(3), other(1)], Some(2), 0)?));
+        overview.dirty = false;
+        overview.update_shared(Ok(page(vec![selected], None, 2)?));
+        display_shared_work(&mut screen, &mut view, Some(110))?;
+        let output = render(&screen);
+        assert!(output.contains("READ-POSITION"), "{output}");
+        assert!(output.contains("Pending decision: #7"), "{output}");
+        assert!(matches!(
+            view.key(key(KeyCode::Char('H'))),
+            Action::OpenHistory(HistoryKind::Decision, 7)
+        ));
+        Ok(())
+    }
+
+    #[test]
+    fn work_selection_scan_stops_at_page_limit() -> Result<()> {
+        let page = |id: i64, next: Option<usize>, offset| {
+            decode_work_page(
+                serde_json::json!({"items":[{"id":id,"body":"work","owners":null,"status":null,"update":null,"reported_at":null,"pending_decision":null}],"next_offset":next}),
+                false,
+                offset,
+            )
+        };
+        let mut overview = OverviewView {
+            shared_mode: true,
+            shared: Some(page(42, None, 0)?),
+            shared_detail_scroll: 4,
+            ..OverviewView::default()
+        };
+        overview.update_shared(Ok(page(1, Some(1), 0)?));
+        for offset in 1..1000 {
+            assert_eq!(overview.shared_offset, offset);
+            overview.dirty = false;
+            overview.update_shared(Ok(page(1, Some(offset + 1), offset)?));
+        }
+        assert!(overview.shared_selection_scan.is_none());
+        assert_eq!(overview.shared_offset, 0);
+        assert_eq!(overview.shared_detail_scroll, 4);
+        assert!(overview
+            .shared_error
+            .as_deref()
+            .is_some_and(|error| error.contains("1000 pages")));
+        assert_eq!(
+            overview.shared.as_ref().expect("retained page").items[0].id,
+            42
+        );
+
+        // The retry shares the original 1000-page budget instead of starting
+        // a new budget, including when the first pass ends early.
+        let mut retry = OverviewView {
+            shared_mode: true,
+            shared: Some(page(42, None, 0)?),
+            ..OverviewView::default()
+        };
+        retry.update_shared(Ok(page(1, Some(1), 0)?));
+        retry.dirty = false;
+        retry.update_shared(Ok(page(1, None, 1)?));
+        assert_eq!(retry.shared_offset, 0);
+        for offset in 0..998 {
+            assert_eq!(retry.shared_offset, offset);
+            retry.dirty = false;
+            retry.update_shared(Ok(page(1, Some(offset + 1), offset)?));
+        }
+        assert!(retry.shared_selection_scan.is_none());
+        assert!(retry
+            .shared_error
+            .as_deref()
+            .is_some_and(|error| error.contains("1000 pages")));
+        assert_eq!(
+            retry.shared.as_ref().expect("retained page").items[0].id,
+            42
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn background_work_selection_scan_does_not_consume_history_input() -> Result<()> {
+        let page = |ids: &[i64], next: Option<usize>, offset| -> Result<SharedWorkReportPage> {
+            let items = ids.iter().map(|id| serde_json::json!({"id":id,"body":"work","owners":null,"status":null,"update":null,"reported_at":null,"pending_decision":7})).collect::<Vec<_>>();
+            decode_work_page(
+                serde_json::json!({"items":items,"next_offset":next}),
+                false,
+                offset,
+            )
+        };
+        let mut view = View::new();
+        view.overview = Some(OverviewView {
+            shared_mode: true,
+            shared: Some(page(&[1, 2], None, 0)?),
+            shared_selected: 1,
+            shared_detail_scroll: 4,
+            ..OverviewView::default()
+        });
+        view.open_history(HistoryKind::Decision, 7);
+        let overview = view.overview.as_mut().expect("overview");
+        overview.update_shared(Ok(page(&[0, 1], Some(2), 0)?));
+        assert!(overview.shared_selection_scan.is_some());
+        assert!(matches!(view.key(key(KeyCode::Esc)), Action::CloseHistory));
+        let overview = view.overview.as_mut().expect("overview");
+        assert!(overview.shared_selection_scan.is_some());
+        overview.dirty = false;
+        overview.update_shared(Ok(page(&[2], None, 2)?));
+        assert_eq!(
+            (
+                overview.shared_offset,
+                overview.shared_selected,
+                overview.shared_detail_scroll
+            ),
+            (2, 0, 4)
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn work_refresh_recovers_selection_across_pages() -> Result<()> {
+        for independent in [false, true] {
+            let page = |ids: &[i64], next: Option<usize>, offset| -> Result<SharedWorkReportPage> {
+                let items = ids.iter().map(|id| if independent {
+                    serde_json::json!({"work_key":format!("work-{id}"),"description":"work","owners":null,"status":null,"update":"waiting","reported_at":100,"pending_decision":7})
+                } else {
+                    serde_json::json!({"id":id,"body":"work","owners":null,"status":null,"update":null,"reported_at":null,"pending_decision":7})
+                }).collect::<Vec<_>>();
+                decode_work_page(
+                    serde_json::json!({"items":items,"next_offset":next}),
+                    independent,
+                    offset,
+                )
+            };
+            let mut overview = OverviewView {
+                independent_mode: independent,
+                shared_mode: true,
+                shared: Some(page(&[1, 2], None, 0)?),
+                shared_selected: 1,
+                shared_detail_scroll: 4,
+                shared_detail_anchor: (1, 2, 3),
+                ..OverviewView::default()
+            };
+            overview.update_shared(Ok(page(&[0, 1], Some(2), 0)?));
+            assert_eq!(overview.shared_offset, 2);
+            assert!(overview.dirty && overview.shared_selection_scan.is_some());
+            overview.dirty = false;
+            overview.update_shared(Ok(page(&[2], None, 2)?));
+            assert_eq!((overview.shared_offset, overview.shared_selected), (2, 0));
+            assert_eq!(overview.shared_previous, vec![0]);
+            assert_eq!(overview.shared_detail_scroll, 4);
+            assert_eq!(overview.shared_detail_anchor, (1, 2, 3));
+
+            // A deletion before the selected item can move it to an earlier page.
+            overview.update_shared(Ok(page(&[], None, 2)?));
+            assert_eq!(overview.shared_offset, 0);
+            overview.dirty = false;
+            overview.update_shared(Ok(page(&[1, 2], None, 0)?));
+            assert_eq!((overview.shared_offset, overview.shared_selected), (0, 1));
+            assert_eq!(overview.shared_detail_scroll, 4);
+
+            // A second pass handles movement back into an already-read page,
+            // even when the change hint is not delivered to this client.
+            overview.update_shared(Ok(page(&[0, 1], Some(2), 0)?));
+            overview.dirty = false;
+            overview.update_shared(Ok(page(&[], None, 2)?));
+            assert_eq!(overview.shared_offset, 0);
+            assert!(overview.shared_selection_scan.is_some() && overview.dirty);
+            overview.dirty = false;
+            overview.update_shared(Ok(page(&[1, 2], None, 0)?));
+            assert_eq!((overview.shared_offset, overview.shared_selected), (0, 1));
+            assert_eq!(overview.shared_detail_scroll, 4);
+
+            // If both passes miss, retain the prior selection and report
+            // uncertainty rather than silently choosing a stale fallback.
+            overview.update_shared(Ok(page(&[0, 1], Some(2), 0)?));
+            overview.dirty = false;
+            overview.update_shared(Ok(page(&[3], None, 2)?));
+            overview.dirty = false;
+            overview.update_shared(Ok(page(&[0, 1], Some(2), 0)?));
+            overview.dirty = false;
+            overview.update_shared(Ok(page(&[3], None, 2)?));
+            assert_eq!((overview.shared_offset, overview.shared_selected), (0, 1));
+            assert_eq!(overview.shared_detail_scroll, 4);
+            assert!(overview
+                .shared_error
+                .as_deref()
+                .is_some_and(|error| error.contains("could not be located")));
+
+            overview.shared_selected = 1;
+            overview.shared_detail_scroll = 5;
+            overview.update_shared(Ok(page(&[0], Some(2), 0)?));
+            let epoch = overview.shared_epoch;
+            overview.dirty = false;
+            overview.update_shared(Err(crate::error::AppError::Task("read failed".into())));
+            assert_eq!(overview.shared_offset, 0);
+            assert_eq!(overview.shared_detail_scroll, 5);
+            assert_eq!(overview.shared_error.as_deref(), Some("read failed"));
+            overview.update_shared(Ok(page(&[0], Some(2), 0)?));
+            assert!(overview.cancel_selection_scan());
+            assert!(overview.shared_epoch > epoch);
+            assert_eq!(overview.shared_offset, 0);
+
+            // A cancelled in-flight response cannot replace or restart the view.
+            overview.shared_error = Some("cancelled".into());
+            overview.dirty = false;
+            overview.accept_shared_fetch(epoch, independent, 2, Ok(page(&[1], None, 2)?));
+            assert!(!overview.dirty);
+            assert_eq!(overview.shared_error.as_deref(), Some("cancelled"));
+
+            // A change hint during a scan invalidates its in-flight page and
+            // restarts from the original selected page, retaining its detail.
+            let mut changing = OverviewView {
+                independent_mode: independent,
+                shared_mode: true,
+                shared: Some(page(&[1, 2], None, 0)?),
+                shared_selected: 1,
+                shared_detail_scroll: 4,
+                ..OverviewView::default()
+            };
+            changing.update_shared(Ok(page(&[0, 1], Some(2), 0)?));
+            let scan_epoch = changing.shared_epoch;
+            changing.invalidate_work_fetch();
+            assert_eq!(changing.shared_offset, 0);
+            assert!(changing.shared_selection_scan.is_none() && changing.dirty);
+            changing.accept_shared_fetch(scan_epoch, independent, 2, Ok(page(&[2], None, 2)?));
+            assert_eq!(changing.shared_selected, 1);
+            assert_eq!(changing.shared_detail_scroll, 4);
+            assert!(changing.dirty);
+            changing.dirty = false;
+            changing.update_shared(Ok(page(&[0, 1], Some(2), 0)?));
+            changing.dirty = false;
+            changing.update_shared(Ok(page(&[2], None, 2)?));
+            assert_eq!(
+                (
+                    changing.shared_offset,
+                    changing.shared_selected,
+                    changing.shared_detail_scroll
+                ),
+                (2, 0, 4)
+            );
+        }
         Ok(())
     }
 
@@ -9176,14 +9693,23 @@ mod tests {
         assert_eq!(overview.shared_detail_scroll, 4);
         overview.update_shared(Ok(page(&[3])?));
         assert_eq!(overview.shared_detail_scroll, 0);
+        overview.shared_detail_scroll = 4;
         overview.update_shared(Err(crate::error::AppError::Task("read failed".into())));
-        assert!(overview.shared.is_none());
+        assert!(overview.shared.is_some());
         assert_eq!(overview.shared_error.as_deref(), Some("read failed"));
+        overview.update_shared(Ok(page(&[2, 3])?));
+        assert_eq!(overview.shared_selected, 1);
+        assert_eq!(overview.shared_detail_scroll, 4);
+        assert!(overview.shared_error.is_none());
         overview.shared_offset = 100;
         overview.shared_previous.push(0);
         overview.update_shared(Ok(page(&[])?));
         assert_eq!(overview.shared_offset, 0);
-        assert!(overview.dirty && overview.shared.is_none() && overview.shared_error.is_none());
+        assert!(overview.dirty && overview.shared_selection_scan.is_some());
+        overview.dirty = false;
+        overview.update_shared(Ok(page(&[2, 3])?));
+        assert_eq!(overview.shared_selected, 1);
+        assert!(overview.shared_selection_scan.is_none() && overview.shared_error.is_none());
         Ok(())
     }
 
@@ -9415,6 +9941,143 @@ mod tests {
     }
 
     #[test]
+    fn overview_opens_linked_decision_and_retains_position() -> Result<()> {
+        let mut view = View::new();
+        let page = decode_work_page(
+            serde_json::json!({"items":[
+            {"id":1,"body":"First","owners":null,"status":null,"update":null,"reported_at":null,"pending_decision":null},
+            {"id":2,"body":"Second","owners":null,"status":"blocked","update":"Waiting","reported_at":100,"pending_decision":7}
+        ],"next_offset":null}),
+            false,
+            0,
+        )?;
+        view.overview = Some(OverviewView {
+            shared_mode: true,
+            shared_selected: 1,
+            shared_scroll: 1,
+            shared_detail_scroll: 3,
+            shared: Some(page),
+            ..OverviewView::default()
+        });
+        let Action::OpenHistory(kind, id) = view.key(key(KeyCode::Char('H'))) else {
+            panic!("linked decision should open history");
+        };
+        assert_eq!(id, 7);
+        view.open_history(kind, id);
+        let history = view.history.as_ref().expect("history opened");
+        assert!(history.root_first && history.section == 0 && history.id == 7);
+        let overview = view.overview.as_ref().expect("overview remains open");
+        assert_eq!(
+            (
+                overview.shared_selected,
+                overview.shared_scroll,
+                overview.shared_detail_scroll
+            ),
+            (1, 1, 3)
+        );
+        let refreshed = decode_work_page(
+            serde_json::json!({"items":[
+                {"id":3,"body":"Inserted","owners":null,"status":null,"update":null,"reported_at":null,"pending_decision":null},
+                {"id":1,"body":"First","owners":null,"status":null,"update":null,"reported_at":null,"pending_decision":null},
+                {"id":2,"body":"Second","owners":null,"status":"blocked","update":"Waiting","reported_at":100,"pending_decision":7}
+            ],"next_offset":null}),
+            false,
+            0,
+        )?;
+        let overview = view.overview.as_mut().expect("overview remains open");
+        overview.update_shared(Ok(refreshed));
+        assert_eq!(overview.shared_selected, 2);
+        assert_eq!(overview.shared_detail_scroll, 3);
+        assert_eq!(
+            overview.shared.as_ref().expect("refreshed page").items[2].id,
+            2
+        );
+        assert!(matches!(view.key(key(KeyCode::Esc)), Action::CloseHistory));
+        view.history = None;
+        assert!(matches!(
+            view.key(key(KeyCode::Char('H'))),
+            Action::OpenHistory(HistoryKind::Decision, 7)
+        ));
+        view.connection_unavailable = true;
+        assert!(matches!(view.key(key(KeyCode::Char('H'))), Action::None));
+        view.connection_unavailable = false;
+
+        let independent = decode_work_page(
+            serde_json::json!({"items":[{"work_key":"research","description":"Research","owners":null,"status":null,"update":"Waiting","reported_at":100,"pending_decision":9}],"next_offset":null}),
+            true,
+            0,
+        )?;
+        let overview = view.overview.as_mut().expect("overview remains open");
+        overview.independent_mode = true;
+        overview.shared_selected = 0;
+        overview.shared = Some(independent);
+        let Action::OpenHistory(kind, id) = view.key(key(KeyCode::Char('H'))) else {
+            panic!("linked independent-work decision should open history");
+        };
+        assert_eq!(id, 9);
+        view.open_history(kind, id);
+        let refreshed = decode_work_page(
+            serde_json::json!({"items":[
+                {"work_key":"earlier","description":"Earlier","owners":null,"status":null,"update":"Inserted","reported_at":100,"pending_decision":null},
+                {"work_key":"research","description":"Research","owners":null,"status":null,"update":"Waiting","reported_at":100,"pending_decision":9}
+            ],"next_offset":null}),
+            true,
+            0,
+        )?;
+        let overview = view.overview.as_mut().expect("overview remains open");
+        overview.shared_detail_scroll = 4;
+        overview.update_shared(Ok(refreshed));
+        assert_eq!(overview.shared_selected, 1);
+        assert_eq!(overview.shared_detail_scroll, 4);
+        assert!(matches!(view.key(key(KeyCode::Esc)), Action::CloseHistory));
+        view.history = None;
+        assert!(matches!(
+            view.key(key(KeyCode::Char('H'))),
+            Action::OpenHistory(HistoryKind::Decision, 9)
+        ));
+
+        let projects = |ids: &[(&str, Option<i64>)]| -> Result<Vec<ProjectRecord>> {
+            Ok(serde_json::from_value(serde_json::json!(ids.iter().map(|(id, decision)| serde_json::json!({"id":id,"description":"work","status":"active","priority":1,"decision_count":0,"owners":null,"latest_update":null,"reported_at":null,"pending_decision":decision})).collect::<Vec<_>>()))?)
+        };
+        let overview = view.overview.as_mut().expect("overview remains open");
+        overview.shared_mode = false;
+        overview.project_mode = true;
+        overview.update_projects(projects(&[("a", None), ("b", Some(8))])?);
+        overview.project_selected = 1;
+        overview.project_scroll = 1;
+        overview.project_detail_scroll = 4;
+        let Action::OpenHistory(kind, id) = view.key(key(KeyCode::Char('H'))) else {
+            panic!("linked project decision should open history");
+        };
+        view.open_history(kind, id);
+        let overview = view.overview.as_mut().expect("overview remains open");
+        overview.update_projects(projects(&[("new", None), ("a", None), ("b", Some(8))])?);
+        assert_eq!(
+            (
+                overview.project_selected,
+                overview.project_scroll,
+                overview.project_detail_scroll
+            ),
+            (2, 1, 4)
+        );
+        assert!(matches!(view.key(key(KeyCode::Esc)), Action::CloseHistory));
+        view.history = None;
+        assert!(matches!(
+            view.key(key(KeyCode::Char('H'))),
+            Action::OpenHistory(HistoryKind::Decision, 8)
+        ));
+        view.overview.as_mut().expect("overview remains open").error = Some("read failed".into());
+        assert!(matches!(view.key(key(KeyCode::Char('j'))), Action::None));
+        assert!(matches!(view.key(key(KeyCode::Char('H'))), Action::None));
+        let overview = view.overview.as_mut().expect("overview remains open");
+        overview.error = None;
+        overview.update_projects(projects(&[("a", None)])?);
+        assert_eq!(overview.project_detail_scroll, 0);
+        assert!(matches!(view.key(key(KeyCode::Char('H'))), Action::None));
+        Ok(())
+    }
+
+    #[test]
     fn shared_work_overview_fits_minimum_terminal() -> Result<()> {
         use ratatui::backend::TestBackend;
         let page: SharedWorkReportPage = serde_json::from_value(serde_json::json!({"items":[
@@ -9442,6 +10105,7 @@ mod tests {
             "Owners: a, b",
             "Latest update: Waiting",
             "Pending decision: #7",
+            "H decision",
             "n/b pages",
             "s/q back",
         ] {
@@ -9472,6 +10136,23 @@ mod tests {
         assert!(output.contains("Unavailable:"));
         assert!(!output.contains("blocked · stale"));
         assert!(!output.contains("more pages"));
+        view.connection_unavailable = false;
+        view.overview
+            .as_mut()
+            .expect("overview fixture")
+            .shared_error = Some("read failed".into());
+        display_shared_work(&mut screen, &mut view, Some(110))?;
+        let output = screen
+            .backend()
+            .buffer()
+            .content
+            .chunks(40)
+            .map(|row| row.iter().map(|cell| cell.symbol()).collect::<String>())
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert!(output.contains("Unavailable:"));
+        assert!(!output.contains("blocked · stale"));
+        assert!(matches!(view.key(key(KeyCode::Char('H'))), Action::None));
         Ok(())
     }
 

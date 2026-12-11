@@ -3140,6 +3140,38 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn independent_work_insertion_moves_item_across_page_boundary(
+    ) -> std::result::Result<(), Box<dyn std::error::Error>> {
+        let directory = std::env::temp_dir().join(format!(
+            "aviary-independent-boundary-{}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&directory)?;
+        let path = directory.join("state.sqlite");
+        let storage = Storage::open(path.to_str().ok_or("database path is not UTF-8")?).await?;
+        let mut tx = storage.pool.begin().await?;
+        for number in 0..100 {
+            let key = format!("m-{number:03}");
+            sqlx::query("INSERT INTO independent_work_reports(identity,work_key,description,status,update_text) VALUES (?,?,?,'in_progress','started')")
+                .bind(format!("report-{number:03}")).bind(key).bind("work").execute(&mut *tx).await?;
+        }
+        tx.commit().await?;
+        let before = storage.independent_work_page(0).await?;
+        assert_eq!(before["items"][99]["work_key"], "m-099");
+        assert!(before["next_offset"].is_null());
+        sqlx::query("INSERT INTO independent_work_reports(identity,work_key,description,status,update_text) VALUES ('inserted','a-new','work','in_progress','started')")
+            .execute(&storage.pool).await?;
+        let first = storage.independent_work_page(0).await?;
+        assert_eq!(first["next_offset"], 100);
+        assert_eq!(first["items"][99]["work_key"], "m-098");
+        let second = storage.independent_work_page(100).await?;
+        assert_eq!(second["items"][0]["work_key"], "m-099");
+        storage.pool.close().await;
+        std::fs::remove_dir_all(directory)?;
+        Ok(())
+    }
+
+    #[tokio::test]
     async fn shared_work_reports_are_durable_and_not_inferred_from_claims(
     ) -> std::result::Result<(), Box<dyn std::error::Error>> {
         let directory =

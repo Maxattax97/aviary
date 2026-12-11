@@ -826,6 +826,24 @@ request parsing, durable storage and a busy hint retry. It is not adopted or a
 substitute for normal listener and live acceptance; see
 [the evidence](evidence/p06-service-loop-experiment-2026-12-07.md).
 
+### Linked decisions from work overview (2026-12-10)
+
+In project, shared-work and independent-work overviews, `H` opens the selected
+item's linked pending decision in the existing history view. It does
+nothing when the link or current data is unavailable. Closing history returns
+to the retained overview; refresh preserves the selected project by ID when it
+is still present, and the existing work-page refresh preserves its selected
+item within the refreshed page. Offset pages can move an item between pages,
+so a refresh searches by stable identity and retains its detail position if
+found. A scan that reaches the end retries once from the start because a
+concurrent deletion may move the item into a page already read. Both passes
+share a 1000-page bound and can be cancelled. If the scan cannot locate the
+item, or a read fails or is cancelled, the old selection is retained and an
+error offers retry or return; it is not silently replaced with a stale fallback.
+Offset pages are not a snapshot, so repeated mutation can still leave the
+selection unconfirmed. This is an initial SYS-116 path; the complete scope and
+representative operator acceptance remain open.
+
 ### Custom-answer preview width (2026-12-11)
 
 Size the custom-answer preview from the actual queue detail pane and retain
