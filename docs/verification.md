@@ -2295,3 +2295,10 @@ The [P-12 local record](evidence/p12-claim-workflows-2026-12-11.md)
 documents policy races, claim inspection and recovery, retries after lost
 receipts, finality and process restart. Representative, remote and OS-crash
 acceptance remain separate; P-12.1 through P-12.4 remain OPEN.
+
+## Local transition, startup and installed skill (2026-12-11)
+
+The [P-15 local record](evidence/p15-local-transition-install-2026-12-11.md)
+documents the copied-store live upgrade, backup conflicts, cross-directory
+startup, shared log path and installed skill examples. Full upgrade and
+broader platform and crash acceptance remain open; P-15.1 and P-15.2 remain OPEN.

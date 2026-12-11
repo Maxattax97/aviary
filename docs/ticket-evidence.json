@@ -3276,7 +3276,34 @@
           "tests": [
             "T-113"
           ],
-          "evidence": []
+          "evidence": [
+            {
+              "result": "PASS",
+              "revision": "485a20f5c493b86b4626afc5ebaa8dba4047a492",
+              "procedure": "python3 tests/auto_startup.py and python3 tests/startup_smoke.py (isolated archive plus committed tests)",
+              "environment": "Linux 7.3.4 Nobara x86_64; Python 3.14.8; isolated XDG paths, local loopback, PTY and procfs",
+              "affected_paths": [
+                "src/main.rs",
+                "src/client.rs",
+                "src/network.rs",
+                "src/protocol.rs",
+                "src/storage.rs",
+                "src/storage",
+                "src/error.rs",
+                "src/startup.rs",
+                "src/build_info.rs",
+                "vendor/zeromq",
+                "Cargo.toml",
+                "Cargo.lock",
+                "tests/support.py",
+                "docs/requirements.md",
+                "docs/tickets.md",
+                "tests/auto_startup.py",
+                "tests/startup_smoke.py"
+              ],
+              "record": "docs/evidence/p15-local-transition-install-2026-12-11.md"
+            }
+          ]
         },
         {
           "description": "The documented transition preserves existing Aviary identities and payloads and the resulting store can be opened and upgraded.",
@@ -3286,7 +3313,34 @@
           "tests": [
             "T-114"
           ],
-          "evidence": []
+          "evidence": [
+            {
+              "result": "PASS",
+              "revision": "ec18f140c0267189d125a32ab1b7bd54b3225d8f",
+              "procedure": "python3 tests/data_transition_live_upgrade.py (clean archive plus committed test)",
+              "environment": "Linux 7.3.4 Nobara x86_64; Python 3.14.8; local loopback, PTY and isolated XDG paths",
+              "affected_paths": [
+                "src/main.rs",
+                "src/client.rs",
+                "src/network.rs",
+                "src/protocol.rs",
+                "src/storage.rs",
+                "src/storage",
+                "src/error.rs",
+                "src/startup.rs",
+                "src/build_info.rs",
+                "vendor/zeromq",
+                "Cargo.toml",
+                "Cargo.lock",
+                "tests/support.py",
+                "docs/requirements.md",
+                "docs/tickets.md",
+                "tests/data_transition_live_upgrade.py",
+                "docs/data-transition.md"
+              ],
+              "record": "docs/evidence/p15-local-transition-install-2026-12-11.md"
+            }
+          ]
         },
         {
           "description": "Distinct legacy and destination stores are not silently overwritten or combined during default startup or transition.",
@@ -3297,9 +3351,118 @@
             "T-114"
           ],
           "evidence": []
+        },
+        {
+          "description": "Automatic startup from two working directories reuses the same per-user service and database.",
+          "requirements": [
+            "SYS-104"
+          ],
+          "tests": [
+            "T-113"
+          ],
+          "evidence": [
+            {
+              "result": "PASS",
+              "revision": "ec18f140c0267189d125a32ab1b7bd54b3225d8f",
+              "procedure": "python3 tests/auto_startup.py (clean archive plus committed test)",
+              "environment": "Linux 7.3.4 Nobara x86_64; Python 3.14.8; local loopback, PTY and isolated XDG paths",
+              "affected_paths": [
+                "src/main.rs",
+                "src/client.rs",
+                "src/network.rs",
+                "src/protocol.rs",
+                "src/storage.rs",
+                "src/storage",
+                "src/error.rs",
+                "src/startup.rs",
+                "src/build_info.rs",
+                "vendor/zeromq",
+                "Cargo.toml",
+                "Cargo.lock",
+                "tests/support.py",
+                "docs/requirements.md",
+                "docs/tickets.md",
+                "tests/auto_startup.py"
+              ],
+              "record": "docs/evidence/p15-local-transition-install-2026-12-11.md"
+            }
+          ]
+        },
+        {
+          "description": "An explicit relative database path works from an isolated working directory.",
+          "requirements": [
+            "SYS-104"
+          ],
+          "tests": [
+            "T-113"
+          ],
+          "evidence": [
+            {
+              "result": "PASS",
+              "revision": "ec18f140c0267189d125a32ab1b7bd54b3225d8f",
+              "procedure": "python3 tests/startup_smoke.py (clean archive plus committed test)",
+              "environment": "Linux 7.3.4 Nobara x86_64; Python 3.14.8; local loopback, PTY and isolated XDG paths",
+              "affected_paths": [
+                "src/main.rs",
+                "src/client.rs",
+                "src/network.rs",
+                "src/protocol.rs",
+                "src/storage.rs",
+                "src/storage",
+                "src/error.rs",
+                "src/startup.rs",
+                "src/build_info.rs",
+                "vendor/zeromq",
+                "Cargo.toml",
+                "Cargo.lock",
+                "tests/support.py",
+                "docs/requirements.md",
+                "docs/tickets.md",
+                "tests/startup_smoke.py"
+              ],
+              "record": "docs/evidence/p15-local-transition-install-2026-12-11.md"
+            }
+          ]
+        },
+        {
+          "description": "The documented backup refuses a distinct existing destination and retains both stores.",
+          "requirements": [
+            "SYS-105"
+          ],
+          "tests": [
+            "T-114"
+          ],
+          "evidence": [
+            {
+              "result": "PASS",
+              "revision": "ec18f140c0267189d125a32ab1b7bd54b3225d8f",
+              "procedure": "python3 tests/data_transition.py (clean archive plus committed test)",
+              "environment": "Linux 7.3.4 Nobara x86_64; Python 3.14.8; local loopback, PTY and isolated XDG paths",
+              "affected_paths": [
+                "src/main.rs",
+                "src/client.rs",
+                "src/network.rs",
+                "src/protocol.rs",
+                "src/storage.rs",
+                "src/storage",
+                "src/error.rs",
+                "src/startup.rs",
+                "src/build_info.rs",
+                "vendor/zeromq",
+                "Cargo.toml",
+                "Cargo.lock",
+                "tests/support.py",
+                "docs/requirements.md",
+                "docs/tickets.md",
+                "tests/data_transition.py",
+                "docs/data-transition.md"
+              ],
+              "record": "docs/evidence/p15-local-transition-install-2026-12-11.md"
+            }
+          ]
         }
       ],
-      "blocker": "Review criterion inventory and revision-bound evidence; live cross-directory startup and the copied Aviary store upgrade require authorized loopback, with broader platform and crash acceptance still open",
+      "blocker": "Clean local cross-directory startup, log paths and documented backup/live upgrade passed; review full conflict/upgrade scope, dirty paths, platform, crash and operator acceptance.",
       "backlog_trace": "Adopt per-user service paths and preserve existing stores | storage-path decision, SYS-047",
       "backlog_state": "Per-user resolution, legacy guard, automatic startup and offline backup including WAL and destination conflict exercised locally; broader upgrade verification remains open. SYS-104, SYS-105 / T-113, T-114",
       "scope_sha256": "104de326dec182ef2d7cbdc12dd1f8574ea430272b9c853cbb38ed7a79fab170"
@@ -3308,8 +3471,46 @@
       "id": "P-15.2",
       "release": "V1",
       "criteria_reviewed": false,
-      "criteria": [],
-      "blocker": "Criterion-level evidence audit required",
+      "criteria": [
+        {
+          "description": "A copied CLI supplies the bundled portable skill and runs its examples against a matching local service.",
+          "requirements": [
+            "SYS-106"
+          ],
+          "tests": [
+            "T-115"
+          ],
+          "evidence": [
+            {
+              "result": "PASS",
+              "revision": "ec18f140c0267189d125a32ab1b7bd54b3225d8f",
+              "procedure": "python3 tests/skill_smoke.py (clean archive plus committed test)",
+              "environment": "Linux 7.3.4 Nobara x86_64; Python 3.14.8; local loopback, PTY and isolated XDG paths",
+              "affected_paths": [
+                "src/main.rs",
+                "src/client.rs",
+                "src/network.rs",
+                "src/protocol.rs",
+                "src/storage.rs",
+                "src/storage",
+                "src/error.rs",
+                "src/startup.rs",
+                "src/build_info.rs",
+                "vendor/zeromq",
+                "Cargo.toml",
+                "Cargo.lock",
+                "tests/support.py",
+                "docs/requirements.md",
+                "docs/tickets.md",
+                "tests/skill_smoke.py",
+                "skills/aviary/SKILL.md"
+              ],
+              "record": "docs/evidence/p15-local-transition-install-2026-12-11.md"
+            }
+          ]
+        }
+      ],
+      "blocker": "Local copied-CLI skill demonstration passed; audit complete packaging criteria, prerequisites, dirty paths and supported-platform acceptance.",
       "backlog_trace": "Package the portable skill with the installed CLI | SYS-024",
       "backlog_state": "Bundled skill/reference and installed-example workflow exercised from an isolated binary; broader platform packaging remains open. SYS-106 / T-115",
       "scope_sha256": "94e63de3bc28cc92bfc55c4873217f0d030961208ed7b1b989a59a34faf471ee"
