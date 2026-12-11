@@ -828,6 +828,33 @@
                 "docs/tickets.md"
               ],
               "record": "docs/evidence/p10-p13-recheck-d7f9e4a.md"
+            },
+            {
+              "result": "PASS",
+              "revision": "01a588974867448806437818545a9ae7015e6d73",
+              "procedure": "python3 tests/wait_inbox.py (clean archive plus committed test)",
+              "environment": "Linux 7.3.4 Nobara x86_64; Python 3.14.8; local loopback and PTY where applicable",
+              "affected_paths": [
+                "src/main.rs",
+                "src/client.rs",
+                "src/network.rs",
+                "src/protocol.rs",
+                "src/storage.rs",
+                "src/storage",
+                "src/error.rs",
+                "src/startup.rs",
+                "src/build_info.rs",
+                "vendor/zeromq",
+                "Cargo.toml",
+                "Cargo.lock",
+                "tests/support.py",
+                "docs/requirements.md",
+                "docs/tickets.md",
+                "tests/wait_inbox.py",
+                "tests/terminal_reconnect.py",
+                "tests/zeromq_interop.py"
+              ],
+              "record": "docs/evidence/p10-clean-local-2026-12-11.md"
             }
           ]
         },
@@ -859,11 +886,37 @@
                 "docs/tickets.md"
               ],
               "record": "docs/evidence/p10-p13-recheck-d7f9e4a.md"
+            },
+            {
+              "result": "PASS",
+              "revision": "01a588974867448806437818545a9ae7015e6d73",
+              "procedure": "python3 tests/wait_inbox_boundary.py (clean archive plus committed test)",
+              "environment": "Linux 7.3.4 Nobara x86_64; Python 3.14.8; local loopback and PTY where applicable",
+              "affected_paths": [
+                "src/main.rs",
+                "src/client.rs",
+                "src/network.rs",
+                "src/protocol.rs",
+                "src/storage.rs",
+                "src/storage",
+                "src/error.rs",
+                "src/startup.rs",
+                "src/build_info.rs",
+                "vendor/zeromq",
+                "Cargo.toml",
+                "Cargo.lock",
+                "tests/support.py",
+                "docs/requirements.md",
+                "docs/tickets.md",
+                "tests/wait_inbox_boundary.py",
+                "tests/zeromq_interop.py"
+              ],
+              "record": "docs/evidence/p10-clean-local-2026-12-11.md"
             }
           ]
         }
       ],
-      "blocker": "Recorded T-096 results are stale against current source and acceptance documents; rerun direct/group/unrelated traffic and idle-read checks with loopback, then audit remote and broader acceptance",
+      "blocker": "Local direct/group, unrelated-traffic and idle-read checks passed on a clean candidate; affected worktree paths are dirty. Audit dependencies, remote and broader acceptance.",
       "backlog_trace": "Implement the participant message wait | SYS-014, SYS-070",
       "backlog_state": "Direct and group arrivals, unrelated traffic, and idle read counts exercised locally; remote and broader acceptance remain open. SYS-087 / T-096",
       "scope_sha256": "cae5def25d32b620572adb2feb3ea50c5a0351fb598f04f0c2bf8569fe4f34b5"
@@ -901,6 +954,33 @@
                 "docs/tickets.md"
               ],
               "record": "docs/evidence/p10-p13-recheck-d7f9e4a.md"
+            },
+            {
+              "result": "PASS",
+              "revision": "01a588974867448806437818545a9ae7015e6d73",
+              "procedure": "python3 tests/wait_inbox.py (clean archive plus committed test)",
+              "environment": "Linux 7.3.4 Nobara x86_64; Python 3.14.8; local loopback and PTY where applicable",
+              "affected_paths": [
+                "src/main.rs",
+                "src/client.rs",
+                "src/network.rs",
+                "src/protocol.rs",
+                "src/storage.rs",
+                "src/storage",
+                "src/error.rs",
+                "src/startup.rs",
+                "src/build_info.rs",
+                "vendor/zeromq",
+                "Cargo.toml",
+                "Cargo.lock",
+                "tests/support.py",
+                "docs/requirements.md",
+                "docs/tickets.md",
+                "tests/wait_inbox.py",
+                "tests/terminal_reconnect.py",
+                "tests/zeromq_interop.py"
+              ],
+              "record": "docs/evidence/p10-clean-local-2026-12-11.md"
             }
           ]
         },
@@ -932,6 +1012,33 @@
                 "docs/tickets.md"
               ],
               "record": "docs/evidence/p10-p13-recheck-d7f9e4a.md"
+            },
+            {
+              "result": "PASS",
+              "revision": "01a588974867448806437818545a9ae7015e6d73",
+              "procedure": "python3 tests/wait_inbox.py (clean archive plus committed test)",
+              "environment": "Linux 7.3.4 Nobara x86_64; Python 3.14.8; local loopback and PTY where applicable",
+              "affected_paths": [
+                "src/main.rs",
+                "src/client.rs",
+                "src/network.rs",
+                "src/protocol.rs",
+                "src/storage.rs",
+                "src/storage",
+                "src/error.rs",
+                "src/startup.rs",
+                "src/build_info.rs",
+                "vendor/zeromq",
+                "Cargo.toml",
+                "Cargo.lock",
+                "tests/support.py",
+                "docs/requirements.md",
+                "docs/tickets.md",
+                "tests/wait_inbox.py",
+                "tests/terminal_reconnect.py",
+                "tests/zeromq_interop.py"
+              ],
+              "record": "docs/evidence/p10-clean-local-2026-12-11.md"
             }
           ]
         },
@@ -963,6 +1070,32 @@
                 "docs/tickets.md"
               ],
               "record": "docs/evidence/p10-p13-recheck-d7f9e4a.md"
+            },
+            {
+              "result": "PASS",
+              "revision": "01a588974867448806437818545a9ae7015e6d73",
+              "procedure": "python3 tests/wait_inbox_boundary.py (clean archive plus committed test)",
+              "environment": "Linux 7.3.4 Nobara x86_64; Python 3.14.8; local loopback and PTY where applicable",
+              "affected_paths": [
+                "src/main.rs",
+                "src/client.rs",
+                "src/network.rs",
+                "src/protocol.rs",
+                "src/storage.rs",
+                "src/storage",
+                "src/error.rs",
+                "src/startup.rs",
+                "src/build_info.rs",
+                "vendor/zeromq",
+                "Cargo.toml",
+                "Cargo.lock",
+                "tests/support.py",
+                "docs/requirements.md",
+                "docs/tickets.md",
+                "tests/wait_inbox_boundary.py",
+                "tests/zeromq_interop.py"
+              ],
+              "record": "docs/evidence/p10-clean-local-2026-12-11.md"
             }
           ]
         },
@@ -992,6 +1125,32 @@
                 "docs/tickets.md"
               ],
               "record": "docs/evidence/p10-p13-recheck-d7f9e4a.md"
+            },
+            {
+              "result": "PASS",
+              "revision": "01a588974867448806437818545a9ae7015e6d73",
+              "procedure": "python3 tests/agent_inbox_restart.py (clean archive plus committed test)",
+              "environment": "Linux 7.3.4 Nobara x86_64; Python 3.14.8; local loopback and PTY where applicable",
+              "affected_paths": [
+                "src/main.rs",
+                "src/client.rs",
+                "src/network.rs",
+                "src/protocol.rs",
+                "src/storage.rs",
+                "src/storage",
+                "src/error.rs",
+                "src/startup.rs",
+                "src/build_info.rs",
+                "vendor/zeromq",
+                "Cargo.toml",
+                "Cargo.lock",
+                "tests/support.py",
+                "docs/requirements.md",
+                "docs/tickets.md",
+                "tests/agent_inbox_restart.py",
+                "tests/terminal_reconnect.py"
+              ],
+              "record": "docs/evidence/p10-clean-local-2026-12-11.md"
             }
           ]
         },
@@ -1025,7 +1184,7 @@
           ]
         }
       ],
-      "blocker": "Recorded T-097 results are stale against current source and acceptance documents; rerun cursor ordering, boundary and restart checks with loopback, then audit representative agent, remote and broader failures",
+      "blocker": "Local cursor, boundary and restart checks passed on a clean candidate; affected worktree paths are dirty. Audit representative agent, remote and broader failure acceptance.",
       "backlog_trace": "Implement durable message resume | initial message cursor contract",
       "backlog_state": "Ordered replay, forced initial-read/subscription boundary, disconnected waiter, service restart, and version-1 inbox compatibility locally exercised; broader failure and remote acceptance remain open. SYS-088 / T-097",
       "scope_sha256": "e1a33d0d39d40f2c243d99e943190e26f140e3cd8e34058a59dbfe1f4ea1c0a5"
@@ -1063,6 +1222,31 @@
                 "docs/tickets.md"
               ],
               "record": "docs/evidence/p10-p13-recheck-d7f9e4a.md"
+            },
+            {
+              "result": "PASS",
+              "revision": "01a588974867448806437818545a9ae7015e6d73",
+              "procedure": "python3 tests/named_recipient_terminal.py (clean archive plus committed test)",
+              "environment": "Linux 7.3.4 Nobara x86_64; Python 3.14.8; local loopback and PTY where applicable",
+              "affected_paths": [
+                "src/main.rs",
+                "src/client.rs",
+                "src/network.rs",
+                "src/protocol.rs",
+                "src/storage.rs",
+                "src/storage",
+                "src/error.rs",
+                "src/startup.rs",
+                "src/build_info.rs",
+                "vendor/zeromq",
+                "Cargo.toml",
+                "Cargo.lock",
+                "tests/support.py",
+                "docs/requirements.md",
+                "docs/tickets.md",
+                "tests/named_recipient_terminal.py"
+              ],
+              "record": "docs/evidence/p10-clean-local-2026-12-11.md"
             }
           ]
         },
@@ -1074,7 +1258,35 @@
           "tests": [
             "T-045"
           ],
-          "evidence": []
+          "evidence": [
+            {
+              "result": "PASS",
+              "revision": "01a588974867448806437818545a9ae7015e6d73",
+              "procedure": "python3 tests/default_instruction_terminal.py and python3 tests/terminal_lost_ack.py (clean archive plus committed test)",
+              "environment": "Linux 7.3.4 Nobara x86_64; Python 3.14.8; local loopback and PTY where applicable",
+              "affected_paths": [
+                "src/main.rs",
+                "src/client.rs",
+                "src/network.rs",
+                "src/protocol.rs",
+                "src/storage.rs",
+                "src/storage",
+                "src/error.rs",
+                "src/startup.rs",
+                "src/build_info.rs",
+                "vendor/zeromq",
+                "Cargo.toml",
+                "Cargo.lock",
+                "tests/support.py",
+                "docs/requirements.md",
+                "docs/tickets.md",
+                "tests/default_instruction_terminal.py",
+                "tests/terminal_lost_ack.py",
+                "tests/zeromq_interop.py"
+              ],
+              "record": "docs/evidence/p10-clean-local-2026-12-11.md"
+            }
+          ]
         },
         {
           "description": "The named-recipient composer makes the target and intended send effect identifiable before confirmation; navigation alone does not submit.",
@@ -1084,10 +1296,36 @@
           "tests": [
             "T-057"
           ],
-          "evidence": []
+          "evidence": [
+            {
+              "result": "PASS",
+              "revision": "01a588974867448806437818545a9ae7015e6d73",
+              "procedure": "python3 tests/named_recipient_terminal.py (clean archive plus committed test)",
+              "environment": "Linux 7.3.4 Nobara x86_64; Python 3.14.8; local loopback and PTY where applicable",
+              "affected_paths": [
+                "src/main.rs",
+                "src/client.rs",
+                "src/network.rs",
+                "src/protocol.rs",
+                "src/storage.rs",
+                "src/storage",
+                "src/error.rs",
+                "src/startup.rs",
+                "src/build_info.rs",
+                "vendor/zeromq",
+                "Cargo.toml",
+                "Cargo.lock",
+                "tests/support.py",
+                "docs/requirements.md",
+                "docs/tickets.md",
+                "tests/named_recipient_terminal.py"
+              ],
+              "record": "docs/evidence/p10-clean-local-2026-12-11.md"
+            }
+          ]
         }
       ],
-      "blocker": "T-095 historical evidence is stale; audit T-045 generated identity and unknown-outcome retry plus T-057 target and effect, and rerun local terminal workflow before representative acceptance",
+      "blocker": "Local routing, generated identities and unknown-outcome retry passed on a clean candidate; affected worktree paths are dirty. Audit full T-045 and T-057 scope and representative acceptance.",
       "backlog_trace": "Add opt-in named-recipient composition | SYS-045, SYS-057",
       "backlog_state": "Group default, displayed named destination, exact audience and invalid-recipient rejection exercised in local PTY. Broader operator and terminal validation remains open. SYS-086 / T-095",
       "scope_sha256": "45bbdd65c393c4271d14edd4d4022c29b0376c0515022b4337a97e56fab53c05"
@@ -1125,6 +1363,32 @@
                 "docs/tickets.md"
               ],
               "record": "docs/evidence/p10-p13-recheck-d7f9e4a.md"
+            },
+            {
+              "result": "PASS",
+              "revision": "01a588974867448806437818545a9ae7015e6d73",
+              "procedure": "python3 tests/skill_restart.py (clean archive plus committed test)",
+              "environment": "Linux 7.3.4 Nobara x86_64; Python 3.14.8; local loopback and PTY where applicable",
+              "affected_paths": [
+                "src/main.rs",
+                "src/client.rs",
+                "src/network.rs",
+                "src/protocol.rs",
+                "src/storage.rs",
+                "src/storage",
+                "src/error.rs",
+                "src/startup.rs",
+                "src/build_info.rs",
+                "vendor/zeromq",
+                "Cargo.toml",
+                "Cargo.lock",
+                "tests/support.py",
+                "docs/requirements.md",
+                "docs/tickets.md",
+                "tests/skill_restart.py",
+                "skills/aviary/SKILL.md"
+              ],
+              "record": "docs/evidence/p10-clean-local-2026-12-11.md"
             }
           ]
         },
@@ -1140,10 +1404,36 @@
             "T-096",
             "T-097"
           ],
-          "evidence": []
+          "evidence": [
+            {
+              "result": "PASS",
+              "revision": "01a588974867448806437818545a9ae7015e6d73",
+              "procedure": "python3 tests/named_recipient_terminal.py (clean archive plus committed test)",
+              "environment": "Linux 7.3.4 Nobara x86_64; Python 3.14.8; local loopback and PTY where applicable",
+              "affected_paths": [
+                "src/main.rs",
+                "src/client.rs",
+                "src/network.rs",
+                "src/protocol.rs",
+                "src/storage.rs",
+                "src/storage",
+                "src/error.rs",
+                "src/startup.rs",
+                "src/build_info.rs",
+                "vendor/zeromq",
+                "Cargo.toml",
+                "Cargo.lock",
+                "tests/support.py",
+                "docs/requirements.md",
+                "docs/tickets.md",
+                "tests/named_recipient_terminal.py"
+              ],
+              "record": "docs/evidence/p10-clean-local-2026-12-11.md"
+            }
+          ]
         }
       ],
-      "blocker": "Historical T-098 and terminal-to-resumed-waiter evidence is stale; rerun the full local slice with loopback and assess representative and cross-machine acceptance",
+      "blocker": "Local portable recovery and directed terminal-to-resumed-waiter checks passed on a clean candidate; affected worktree paths are dirty. Audit representative and cross-machine acceptance.",
       "backlog_trace": "Document restart and verify the complete message slice | \u2014",
       "backlog_state": "Portable fresh-session recovery example and directed terminal send to a resumed waiter exercised locally; broader agent, operator and cross-machine acceptance remain open. SYS-089 / T-098",
       "scope_sha256": "10723420815c7e98989b90ab112917c14e6c70be06cd6472507233def9e18964"
