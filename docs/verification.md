@@ -2400,3 +2400,10 @@ The [P-10 audit](evidence/p10-current-workflow-2026-12-11.md) records the
 current local CLI and terminal checks, the full ticket criteria reviewed,
 and the remaining prerequisite and acceptance gaps. The portable recovery
 check now repeats the documented example until the retained inbox is drained.
+
+## Project inheritance and lifecycle (P-08, 2026-12-11)
+
+The [project checks](evidence/p08-priority-acceptance-2026-12-11.md) cover
+local lifecycle, overview, inheritance and an unassociated decision, plus
+synthetic older-store preservation. P-08 remains open pending its full scope
+and prerequisite review.

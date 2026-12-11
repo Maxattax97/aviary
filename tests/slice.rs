@@ -1391,6 +1391,7 @@ fn project_priority_inheritance_and_decision_override() -> TestResult<()> {
     )?;
     let inherited = call(&address, json!({"op":"submit","request":{"identity":"project-inherited","agent":"worker","question":"Choose","options":[]}}))?["id"].as_i64().ok_or("missing id")?;
     let overridden = call(&address, json!({"op":"submit","request":{"identity":"project-overridden","agent":"worker","question":"Choose","options":[]}}))?["id"].as_i64().ok_or("missing id")?;
+    let independent = call(&address, json!({"op":"submit","request":{"identity":"project-independent","agent":"worker","question":"Independent","options":[],"importance":2}}))?["id"].as_i64().ok_or("missing id")?;
     call(
         &address,
         json!({"op":"associate_decision","id":inherited,"project_id":"launch"}),
@@ -1420,9 +1421,15 @@ fn project_priority_inheritance_and_decision_override() -> TestResult<()> {
         .iter()
         .find(|item| item["id"] == overridden)
         .ok_or("missing overridden decision")?;
+    let independent_item = items
+        .iter()
+        .find(|item| item["id"] == independent)
+        .ok_or("missing independent decision")?;
     assert_eq!(inherited_item["importance"], 5);
     assert_eq!(inherited_item["project_id"], "launch");
     assert_eq!(override_item["importance"], 1);
+    assert_eq!(independent_item["importance"], 2);
+    assert!(independent_item["project_id"].is_null());
     let cleared = call(&address, json!({"op":"clear_importance","id":overridden}))?;
     assert_eq!(cleared["importance"], 5);
     let inherited_again = call(&address, json!({"op":"list"}))?;
