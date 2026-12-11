@@ -3725,7 +3725,7 @@
     {
       "backlog_state": "Project, shared and independent work freshness exercised locally in terminal workflows; clock assumptions and operator review remain open. SYS-099 / T-108",
       "backlog_trace": "Identify stale and unknown work | provisional configurable threshold",
-      "blocker": "Local freshness boundary and elapsed-time overview checks passed; dirty affected paths, full clock/criterion audit, dependencies and representative, platform and remote acceptance remain.",
+      "blocker": "Controlled-clock and local project, shared and independent freshness checks passed. P-13.2 remains an open prerequisite; representative and remote release acceptance remain separate.",
       "criteria": [
         {
           "description": "Freshness classifies the exact threshold and unknown or future times.",
@@ -3734,66 +3734,20 @@
               "affected_paths": [
                 "src",
                 "vendor/zeromq",
-                "skills/aviary/SKILL.md",
-                "docs/cli.md",
-                "tests/agent_status.py",
-                "tests/project_work.py",
-                "tests/project_freshness.py",
-                "tests/shared_work_overview.py",
-                "tests/independent_work_overview.py",
-                "tests/support.py",
-                "tests/terminal_reconnect.py",
-                "Cargo.toml",
-                "Cargo.lock",
-                "docs/requirements.md",
-                "docs/tickets.md"
-              ],
-              "environment": "Linux 7.3.4 Nobara x86_64; Python 3.14.8; local loopback and PTY where applicable",
-              "procedure": "cargo test --locked freshness_boundary_and_unknown_clock_are_explicit",
-              "record": "docs/evidence/p10-p13-recheck-d7f9e4a.md",
-              "result": "PASS",
-              "revision": "d7f9e4a9b5819f5a1eb533825cd7167c2d49763f"
-            },
-            {
-              "affected_paths": [
-                "src",
-                "vendor/zeromq",
-                "skills/aviary/SKILL.md",
-                "docs/cli.md",
-                "Cargo.toml",
-                "Cargo.lock",
-                "docs/requirements.md",
-                "docs/tickets.md"
-              ],
-              "environment": "Linux 7.3.4 Nobara x86_64; rustc 1.90.0; controlled timestamp unit test",
-              "procedure": "cargo test --locked (includes freshness_boundary_and_unknown_clock_are_explicit)",
-              "record": "docs/evidence/freshness-boundary-2026-12-06.md",
-              "result": "PASS",
-              "revision": "6150b5ca51acf9361eb732141e4c8907754fe41f"
-            },
-            {
-              "affected_paths": [
-                "src/main.rs",
-                "src/client.rs",
-                "src/network.rs",
-                "src/protocol.rs",
-                "src/storage.rs",
-                "src/storage",
-                "src/error.rs",
-                "src/startup.rs",
-                "src/build_info.rs",
-                "vendor/zeromq",
                 "Cargo.toml",
                 "Cargo.lock",
                 "tests/support.py",
                 "docs/requirements.md",
-                "docs/tickets.md"
+                "docs/decisions.md",
+                "docs/tickets.md",
+                "tests/project_freshness_clock.py",
+                "tests/controlled_realtime.c"
               ],
-              "environment": "Linux 7.3.4 Nobara x86_64; rustc 1.90.0; Python 3.14.8; local loopback and PTY where applicable",
-              "procedure": "CCACHE_DISABLE=1 cargo test --locked --offline -- --test-threads=1 (isolated candidate matching committed source and tests)",
-              "record": "docs/evidence/p13-overview-project-local-2026-12-11.md",
+              "environment": "Linux 7.3.4 Nobara x86_64; Python 3.14.8; local loopback and PTY; controlled terminal realtime where specified",
+              "procedure": "python3 tests/project_freshness_clock.py",
+              "record": "docs/evidence/p13-controlled-clock-2026-12-11.md",
               "result": "PASS",
-              "revision": "2d56614a7e41e4192cdadfbd711a2dab2726dcd3"
+              "revision": "dc124c7abf5d4d029c2890d6794b724c623a3977"
             }
           ],
           "requirements": [
@@ -3810,50 +3764,21 @@
               "affected_paths": [
                 "src",
                 "vendor/zeromq",
-                "skills/aviary/SKILL.md",
-                "docs/cli.md",
-                "tests/agent_status.py",
-                "tests/project_work.py",
-                "tests/project_freshness.py",
-                "tests/shared_work_overview.py",
-                "tests/independent_work_overview.py",
-                "tests/support.py",
-                "tests/terminal_reconnect.py",
-                "Cargo.toml",
-                "Cargo.lock",
-                "docs/requirements.md",
-                "docs/tickets.md"
-              ],
-              "environment": "Linux 7.3.4 Nobara x86_64; Python 3.14.8; local loopback and PTY where applicable",
-              "procedure": "python3 tests/project_freshness.py",
-              "record": "docs/evidence/p10-p13-recheck-d7f9e4a.md",
-              "result": "PASS",
-              "revision": "d7f9e4a9b5819f5a1eb533825cd7167c2d49763f"
-            },
-            {
-              "affected_paths": [
-                "src/main.rs",
-                "src/client.rs",
-                "src/network.rs",
-                "src/protocol.rs",
-                "src/storage.rs",
-                "src/storage",
-                "src/error.rs",
-                "src/startup.rs",
-                "src/build_info.rs",
-                "vendor/zeromq",
                 "Cargo.toml",
                 "Cargo.lock",
                 "tests/support.py",
                 "docs/requirements.md",
+                "docs/decisions.md",
                 "docs/tickets.md",
+                "tests/project_freshness_clock.py",
+                "tests/controlled_realtime.c",
                 "tests/project_freshness.py"
               ],
-              "environment": "Linux 7.3.4 Nobara x86_64; rustc 1.90.0; Python 3.14.8; local loopback and PTY where applicable",
-              "procedure": "python3 tests/project_freshness.py (isolated candidate matching committed source and tests)",
-              "record": "docs/evidence/p13-overview-project-local-2026-12-11.md",
+              "environment": "Linux 7.3.4 Nobara x86_64; Python 3.14.8; local loopback and PTY; controlled terminal realtime where specified",
+              "procedure": "python3 tests/project_freshness_clock.py and python3 tests/project_freshness.py",
+              "record": "docs/evidence/p13-controlled-clock-2026-12-11.md",
               "result": "PASS",
-              "revision": "2d56614a7e41e4192cdadfbd711a2dab2726dcd3"
+              "revision": "dc124c7abf5d4d029c2890d6794b724c623a3977"
             }
           ],
           "requirements": [
@@ -3870,51 +3795,19 @@
               "affected_paths": [
                 "src",
                 "vendor/zeromq",
-                "skills/aviary/SKILL.md",
-                "docs/cli.md",
-                "tests/agent_status.py",
-                "tests/project_work.py",
-                "tests/project_freshness.py",
-                "tests/shared_work_overview.py",
-                "tests/independent_work_overview.py",
-                "tests/support.py",
-                "tests/terminal_reconnect.py",
-                "Cargo.toml",
-                "Cargo.lock",
-                "docs/requirements.md",
-                "docs/tickets.md"
-              ],
-              "environment": "Linux 7.3.4 Nobara x86_64; Python 3.14.8; local loopback and PTY where applicable",
-              "procedure": "python3 tests/shared_work_overview.py",
-              "record": "docs/evidence/p10-p13-recheck-d7f9e4a.md",
-              "result": "PASS",
-              "revision": "d7f9e4a9b5819f5a1eb533825cd7167c2d49763f"
-            },
-            {
-              "affected_paths": [
-                "src/main.rs",
-                "src/client.rs",
-                "src/network.rs",
-                "src/protocol.rs",
-                "src/storage.rs",
-                "src/storage",
-                "src/error.rs",
-                "src/startup.rs",
-                "src/build_info.rs",
-                "vendor/zeromq",
                 "Cargo.toml",
                 "Cargo.lock",
                 "tests/support.py",
                 "docs/requirements.md",
+                "docs/decisions.md",
                 "docs/tickets.md",
-                "tests/shared_work_overview.py",
-                "tests/terminal_reconnect.py"
+                "tests/shared_work_overview.py"
               ],
-              "environment": "Linux 7.3.4 Nobara x86_64; rustc 1.90.0; Python 3.14.8; local loopback and PTY where applicable",
-              "procedure": "python3 tests/shared_work_overview.py (isolated candidate matching committed source and tests)",
-              "record": "docs/evidence/p13-overview-project-local-2026-12-11.md",
+              "environment": "Linux 7.3.4 Nobara x86_64; Python 3.14.8; local loopback and PTY; controlled terminal realtime where specified",
+              "procedure": "python3 tests/shared_work_overview.py",
+              "record": "docs/evidence/p13-controlled-clock-2026-12-11.md",
               "result": "PASS",
-              "revision": "2d56614a7e41e4192cdadfbd711a2dab2726dcd3"
+              "revision": "dc124c7abf5d4d029c2890d6794b724c623a3977"
             }
           ],
           "requirements": [
@@ -3931,50 +3824,19 @@
               "affected_paths": [
                 "src",
                 "vendor/zeromq",
-                "skills/aviary/SKILL.md",
-                "docs/cli.md",
-                "tests/agent_status.py",
-                "tests/project_work.py",
-                "tests/project_freshness.py",
-                "tests/shared_work_overview.py",
-                "tests/independent_work_overview.py",
-                "tests/support.py",
-                "tests/terminal_reconnect.py",
-                "Cargo.toml",
-                "Cargo.lock",
-                "docs/requirements.md",
-                "docs/tickets.md"
-              ],
-              "environment": "Linux 7.3.4 Nobara x86_64; Python 3.14.8; local loopback and PTY where applicable",
-              "procedure": "python3 tests/independent_work_overview.py",
-              "record": "docs/evidence/p10-p13-recheck-d7f9e4a.md",
-              "result": "PASS",
-              "revision": "d7f9e4a9b5819f5a1eb533825cd7167c2d49763f"
-            },
-            {
-              "affected_paths": [
-                "src/main.rs",
-                "src/client.rs",
-                "src/network.rs",
-                "src/protocol.rs",
-                "src/storage.rs",
-                "src/storage",
-                "src/error.rs",
-                "src/startup.rs",
-                "src/build_info.rs",
-                "vendor/zeromq",
                 "Cargo.toml",
                 "Cargo.lock",
                 "tests/support.py",
                 "docs/requirements.md",
+                "docs/decisions.md",
                 "docs/tickets.md",
                 "tests/independent_work_overview.py"
               ],
-              "environment": "Linux 7.3.4 Nobara x86_64; rustc 1.90.0; Python 3.14.8; local loopback and PTY where applicable",
-              "procedure": "python3 tests/independent_work_overview.py (isolated candidate matching committed source and tests)",
-              "record": "docs/evidence/p13-overview-project-local-2026-12-11.md",
+              "environment": "Linux 7.3.4 Nobara x86_64; Python 3.14.8; local loopback and PTY; controlled terminal realtime where specified",
+              "procedure": "python3 tests/independent_work_overview.py",
+              "record": "docs/evidence/p13-controlled-clock-2026-12-11.md",
               "result": "PASS",
-              "revision": "2d56614a7e41e4192cdadfbd711a2dab2726dcd3"
+              "revision": "dc124c7abf5d4d029c2890d6794b724c623a3977"
             }
           ],
           "requirements": [
@@ -3983,9 +3845,19 @@
           "tests": [
             "T-108"
           ]
+        },
+        {
+          "description": "P-13.2 in-flight work prerequisite is verified complete.",
+          "evidence": [],
+          "requirements": [
+            "SYS-098"
+          ],
+          "tests": [
+            "T-107"
+          ]
         }
       ],
-      "criteria_reviewed": false,
+      "criteria_reviewed": true,
       "id": "P-13.3",
       "release": "V1",
       "scope_sha256": "253da7f333663990f740f7d4ce1ab870821e7b8353d013144f4c41af2eeebe97"
