@@ -2368,3 +2368,9 @@ The [local decision record](evidence/v1-05-decision-suggestions-2026-12-11.md)
 documents the zero-, two- and eleven-option workflows, invalid recommendations
 and standalone rationale. V1-05 remains OPEN while its SL-02 prerequisite and
 complete acceptance audit remain unresolved.
+
+## Trusted-network procedure rehearsal (2026-12-11)
+
+The [local rehearsal](evidence/two-machine-rehearsal-2026-12-11.md)
+passed after fixing a wrapped-question expectation. It does not substitute for
+the required two-machine listener checks; SL-02 remains OPEN.

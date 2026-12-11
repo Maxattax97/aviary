@@ -69,8 +69,15 @@ def run_exchange(service: Service, *, expect_restart: bool, operator_answer: boo
                 assert waiting["stage"] == "awaiting_operator"
                 assert waiting["decision_id"] == ready["decision_id"]
                 assert service.call({"op": "get", "id": ready["decision_id"]})["answer"] is None
+                selected = service.call({"op": "operator_record_snapshot", "kind": "decision",
+                                         "id": ready["decision_id"]})["record"]
+                assert selected["request"]["question"] == waiting["question"]
                 with Terminal(service) as terminal:
-                    terminal.expect(waiting["question"][:-1])
+                    # The generated question can wrap across bordered rows;
+                    # the stable ID identifies the selected decision without
+                    # requiring its full text to fit on one terminal line.
+                    terminal.expect(f"[Decision #{ready['decision_id']}]")
+                    terminal.expect("> 1. [recommended] Yes")
                     terminal.send("\r")
                     terminal.expect("No decisions")
                     terminal.quit()
