@@ -1508,6 +1508,31 @@
                 "tests/named_recipient_terminal.py"
               ],
               "record": "docs/evidence/p13-p10-regression-2026-12-11.md"
+            },
+            {
+              "result": "PASS",
+              "revision": "1cac83238e4bfafc450b1738760176c7c2caae8f",
+              "procedure": "python3 tests/named_recipient_terminal.py (isolated candidate matching committed source and tests)",
+              "environment": "Linux 7.3.4 Nobara x86_64; Python 3.14.8; rustc 1.90.0; tmux 3.8; local loopback and PTY",
+              "affected_paths": [
+                "src/main.rs",
+                "src/client.rs",
+                "src/network.rs",
+                "src/protocol.rs",
+                "src/storage.rs",
+                "src/storage",
+                "src/error.rs",
+                "src/startup.rs",
+                "src/build_info.rs",
+                "vendor/zeromq",
+                "Cargo.toml",
+                "Cargo.lock",
+                "tests/support.py",
+                "docs/requirements.md",
+                "docs/tickets.md",
+                "tests/named_recipient_terminal.py"
+              ],
+              "record": "docs/evidence/p10-long-recipient-2026-12-11.md"
             }
           ]
         },
@@ -1573,6 +1598,33 @@
                 "tests/zeromq_interop.py"
               ],
               "record": "docs/evidence/p13-p10-regression-2026-12-11.md"
+            },
+            {
+              "result": "PASS",
+              "revision": "1cac83238e4bfafc450b1738760176c7c2caae8f",
+              "procedure": "python3 tests/default_instruction_terminal.py and python3 tests/terminal_lost_ack.py (isolated candidate matching committed source and tests)",
+              "environment": "Linux 7.3.4 Nobara x86_64; Python 3.14.8; rustc 1.90.0; tmux 3.8; local loopback and PTY",
+              "affected_paths": [
+                "src/main.rs",
+                "src/client.rs",
+                "src/network.rs",
+                "src/protocol.rs",
+                "src/storage.rs",
+                "src/storage",
+                "src/error.rs",
+                "src/startup.rs",
+                "src/build_info.rs",
+                "vendor/zeromq",
+                "Cargo.toml",
+                "Cargo.lock",
+                "tests/support.py",
+                "docs/requirements.md",
+                "docs/tickets.md",
+                "tests/default_instruction_terminal.py",
+                "tests/terminal_lost_ack.py",
+                "tests/zeromq_interop.py"
+              ],
+              "record": "docs/evidence/p10-long-recipient-2026-12-11.md"
             }
           ]
         },
@@ -1634,11 +1686,75 @@
                 "tests/named_recipient_terminal.py"
               ],
               "record": "docs/evidence/p13-p10-regression-2026-12-11.md"
+            },
+            {
+              "result": "PASS",
+              "revision": "1cac83238e4bfafc450b1738760176c7c2caae8f",
+              "procedure": "python3 tests/named_recipient_terminal.py and python3 tests/long_recipient_terminal.py (isolated candidate matching committed source and tests)",
+              "environment": "Linux 7.3.4 Nobara x86_64; Python 3.14.8; rustc 1.90.0; tmux 3.8; local loopback and PTY",
+              "affected_paths": [
+                "src/main.rs",
+                "src/client.rs",
+                "src/network.rs",
+                "src/protocol.rs",
+                "src/storage.rs",
+                "src/storage",
+                "src/error.rs",
+                "src/startup.rs",
+                "src/build_info.rs",
+                "vendor/zeromq",
+                "Cargo.toml",
+                "Cargo.lock",
+                "tests/support.py",
+                "docs/requirements.md",
+                "docs/tickets.md",
+                "tests/named_recipient_terminal.py",
+                "tests/long_recipient_terminal.py"
+              ],
+              "record": "docs/evidence/p10-long-recipient-2026-12-11.md"
+            }
+          ]
+        },
+        {
+          "description": "A long named destination remains fully inspectable on a narrow terminal without hiding the draft or submitting during review.",
+          "requirements": [
+            "SYS-086",
+            "SYS-057"
+          ],
+          "tests": [
+            "T-095",
+            "T-057"
+          ],
+          "evidence": [
+            {
+              "result": "PASS",
+              "revision": "1cac83238e4bfafc450b1738760176c7c2caae8f",
+              "procedure": "python3 tests/long_recipient_terminal.py (isolated candidate matching committed source and tests)",
+              "environment": "Linux 7.3.4 Nobara x86_64; Python 3.14.8; rustc 1.90.0; tmux 3.8; local loopback and PTY",
+              "affected_paths": [
+                "src/main.rs",
+                "src/client.rs",
+                "src/network.rs",
+                "src/protocol.rs",
+                "src/storage.rs",
+                "src/storage",
+                "src/error.rs",
+                "src/startup.rs",
+                "src/build_info.rs",
+                "vendor/zeromq",
+                "Cargo.toml",
+                "Cargo.lock",
+                "tests/support.py",
+                "docs/requirements.md",
+                "docs/tickets.md",
+                "tests/long_recipient_terminal.py"
+              ],
+              "record": "docs/evidence/p10-long-recipient-2026-12-11.md"
             }
           ]
         }
       ],
-      "blocker": "Local routing, generated identities and unknown-outcome retry passed on a clean candidate; affected worktree paths are dirty. Audit full T-045 and T-057 scope and representative acceptance.",
+      "blocker": "Local named and default routing, long-recipient review and retry passed on an isolated candidate; dirty affected paths, full criteria and representative, platform and remote acceptance remain.",
       "backlog_trace": "Add opt-in named-recipient composition | SYS-045, SYS-057",
       "backlog_state": "Group default, displayed named destination, exact audience and invalid-recipient rejection exercised in local PTY. Broader operator and terminal validation remains open. SYS-086 / T-095",
       "scope_sha256": "45bbdd65c393c4271d14edd4d4022c29b0376c0515022b4337a97e56fab53c05"

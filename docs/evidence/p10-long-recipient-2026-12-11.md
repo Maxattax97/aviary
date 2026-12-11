@@ -21,6 +21,8 @@ ignored by default. `cargo fmt -p aviary -- --check` passed. The local
 `followup_terminal.py`, `recipient_edit_terminal.py`,
 `instruction_unicode_terminal.py`, and `terminal_signals.py` checks passed,
 as did `AVIARY_TEST_DIRECT=1 python3 tests/terminal_lost_ack.py`.
+The default-group `python3 tests/terminal_lost_ack.py` also passed on the same
+candidate, including explicit identical retry after an unreceived receipt.
 
 These are local terminal and process checks. They do not establish
 representative operator or agent acceptance, all supported terminals,
