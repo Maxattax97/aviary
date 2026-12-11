@@ -2302,3 +2302,10 @@ The [P-15 local record](evidence/p15-local-transition-install-2026-12-11.md)
 documents the copied-store live upgrade, backup conflicts, cross-directory
 startup, shared log path and installed skill examples. Full upgrade and
 broader platform and crash acceptance remain open; P-15.1 and P-15.2 remain OPEN.
+
+## Primary terminal workflow checks (2026-12-11)
+
+The [P-14 local record](evidence/p14-terminal-workflows-2026-12-11.md)
+documents elapsed receipt ages, decision counts, direct navigation, notice
+priority and action detail checks. Clock, prerequisite and broader acceptance
+remain separate; P-14.1 through P-14.5 remain OPEN.

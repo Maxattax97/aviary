@@ -3217,8 +3217,45 @@
       "id": "P-14.1",
       "release": "V1",
       "criteria_reviewed": false,
-      "criteria": [],
-      "blocker": "Criterion-level evidence audit required",
+      "criteria": [
+        {
+          "description": "Known receipt timestamps and live elapsed ages appear in decision and notice views without changing records or queue order.",
+          "requirements": [
+            "SYS-100"
+          ],
+          "tests": [
+            "T-109"
+          ],
+          "evidence": [
+            {
+              "result": "PASS",
+              "revision": "91fe10a3e1d2a564468206b85dbbe14ff4b3a74c",
+              "procedure": "python3 tests/receipt_age_terminal.py (isolated archive plus committed test)",
+              "environment": "Linux 7.3.4 Nobara x86_64; Python 3.14.8; local loopback and PTY",
+              "affected_paths": [
+                "src/main.rs",
+                "src/client.rs",
+                "src/network.rs",
+                "src/protocol.rs",
+                "src/storage.rs",
+                "src/storage",
+                "src/error.rs",
+                "src/startup.rs",
+                "src/build_info.rs",
+                "vendor/zeromq",
+                "Cargo.toml",
+                "Cargo.lock",
+                "tests/support.py",
+                "docs/requirements.md",
+                "docs/tickets.md",
+                "tests/receipt_age_terminal.py"
+              ],
+              "record": "docs/evidence/p14-terminal-workflows-2026-12-11.md"
+            }
+          ]
+        }
+      ],
+      "blocker": "Scoped local terminal check passed; complete criteria and prerequisites, dirty paths, representative, platform and broader acceptance remain.",
       "backlog_trace": "Display received timestamps and advancing ages | SYS-064",
       "backlog_state": "Receipt time, retry, legacy migration, live advancing terminal ages and unchanged decision ordering exercised locally; broader acceptance remains. SYS-100 / T-109",
       "scope_sha256": "f9fa6e96fb6ff399ea29aaab952491837cff2d780d535bc8626d8bbd89174a2f"
@@ -3227,8 +3264,46 @@
       "id": "P-14.2",
       "release": "V1",
       "criteria_reviewed": false,
-      "criteria": [],
-      "blocker": "Criterion-level evidence audit required",
+      "criteria": [
+        {
+          "description": "Decision counts update in inbox and notices and indicate unavailable on disconnection or read failure.",
+          "requirements": [
+            "SYS-101"
+          ],
+          "tests": [
+            "T-110"
+          ],
+          "evidence": [
+            {
+              "result": "PASS",
+              "revision": "91fe10a3e1d2a564468206b85dbbe14ff4b3a74c",
+              "procedure": "python3 tests/decision_count_terminal.py (isolated archive plus committed test)",
+              "environment": "Linux 7.3.4 Nobara x86_64; Python 3.14.8; local loopback and PTY",
+              "affected_paths": [
+                "src/main.rs",
+                "src/client.rs",
+                "src/network.rs",
+                "src/protocol.rs",
+                "src/storage.rs",
+                "src/storage",
+                "src/error.rs",
+                "src/startup.rs",
+                "src/build_info.rs",
+                "vendor/zeromq",
+                "Cargo.toml",
+                "Cargo.lock",
+                "tests/support.py",
+                "docs/requirements.md",
+                "docs/tickets.md",
+                "tests/decision_count_terminal.py",
+                "tests/terminal_reconnect.py"
+              ],
+              "record": "docs/evidence/p14-terminal-workflows-2026-12-11.md"
+            }
+          ]
+        }
+      ],
+      "blocker": "Scoped local terminal check passed; complete criteria and prerequisites, dirty paths, representative, platform and broader acceptance remain.",
       "backlog_trace": "Expose pending decision counts in the primary views | SYS-050, SYS-070",
       "backlog_state": "Service count, restart, live Inbox and Notices updates, disconnection and read failure exercised locally; broader acceptance remains. SYS-101 / T-110",
       "scope_sha256": "c8f3c65c20941c5a53ce703c00fcaeb3fddea7349c0ccd6c796a4a9e52d792ce"
@@ -3237,8 +3312,45 @@
       "id": "P-14.3",
       "release": "V1",
       "criteria_reviewed": false,
-      "criteria": [],
-      "blocker": "Criterion-level evidence audit required",
+      "criteria": [
+        {
+          "description": "Primary view navigation and composer entry work, while shortcut characters remain in active drafts.",
+          "requirements": [
+            "SYS-102"
+          ],
+          "tests": [
+            "T-111"
+          ],
+          "evidence": [
+            {
+              "result": "PASS",
+              "revision": "91fe10a3e1d2a564468206b85dbbe14ff4b3a74c",
+              "procedure": "python3 tests/primary_navigation.py (isolated archive plus committed test)",
+              "environment": "Linux 7.3.4 Nobara x86_64; Python 3.14.8; local loopback and PTY",
+              "affected_paths": [
+                "src/main.rs",
+                "src/client.rs",
+                "src/network.rs",
+                "src/protocol.rs",
+                "src/storage.rs",
+                "src/storage",
+                "src/error.rs",
+                "src/startup.rs",
+                "src/build_info.rs",
+                "vendor/zeromq",
+                "Cargo.toml",
+                "Cargo.lock",
+                "tests/support.py",
+                "docs/requirements.md",
+                "docs/tickets.md",
+                "tests/primary_navigation.py"
+              ],
+              "record": "docs/evidence/p14-terminal-workflows-2026-12-11.md"
+            }
+          ]
+        }
+      ],
+      "blocker": "Scoped local terminal check passed; complete criteria and prerequisites, dirty paths, representative, platform and broader acceptance remain.",
       "backlog_trace": "Enable direct view switching and composer entry | SYS-056, SYS-067",
       "backlog_state": "Common shortcuts and draft focus exercised in local PTY workflow. SYS-102 / T-111",
       "scope_sha256": "35ce8b2ed6bbc41072b705318ab5e9360449d4480cc3a6070affa740d405d0e6"
@@ -3247,8 +3359,45 @@
       "id": "P-14.4",
       "release": "V1",
       "criteria_reviewed": false,
-      "criteria": [],
-      "blocker": "Criterion-level evidence audit required",
+      "criteria": [
+        {
+          "description": "Notice views distinguish explicit and missing priorities and dismissal affects only the selected notice.",
+          "requirements": [
+            "SYS-103"
+          ],
+          "tests": [
+            "T-112"
+          ],
+          "evidence": [
+            {
+              "result": "PASS",
+              "revision": "91fe10a3e1d2a564468206b85dbbe14ff4b3a74c",
+              "procedure": "python3 tests/notice_priority_terminal.py (isolated archive plus committed test)",
+              "environment": "Linux 7.3.4 Nobara x86_64; Python 3.14.8; local loopback and PTY",
+              "affected_paths": [
+                "src/main.rs",
+                "src/client.rs",
+                "src/network.rs",
+                "src/protocol.rs",
+                "src/storage.rs",
+                "src/storage",
+                "src/error.rs",
+                "src/startup.rs",
+                "src/build_info.rs",
+                "vendor/zeromq",
+                "Cargo.toml",
+                "Cargo.lock",
+                "tests/support.py",
+                "docs/requirements.md",
+                "docs/tickets.md",
+                "tests/notice_priority_terminal.py"
+              ],
+              "record": "docs/evidence/p14-terminal-workflows-2026-12-11.md"
+            }
+          ]
+        }
+      ],
+      "blocker": "Scoped local terminal check passed; complete criteria and prerequisites, dirty paths, representative, platform and broader acceptance remain.",
       "backlog_trace": "Display notice priority | SYS-017",
       "backlog_state": "Optional priority, missing value, retry, restart and independent dismissal exercised locally including PTY. SYS-103 / T-112",
       "scope_sha256": "281d85f1b594b5b61a8dc1fb5a59642c3a05583957e0ce8359440849393e2745"
@@ -3257,8 +3406,45 @@
       "id": "P-14.5",
       "release": "V1",
       "criteria_reviewed": false,
-      "criteria": [],
-      "blocker": "Criterion-level evidence audit required",
+      "criteria": [
+        {
+          "description": "Supplied action details can be inspected and approved without execution; a separate decision without details remains answerable.",
+          "requirements": [
+            "SYS-107"
+          ],
+          "tests": [
+            "T-116"
+          ],
+          "evidence": [
+            {
+              "result": "PASS",
+              "revision": "91fe10a3e1d2a564468206b85dbbe14ff4b3a74c",
+              "procedure": "python3 tests/action_detail_terminal.py (isolated archive plus committed test)",
+              "environment": "Linux 7.3.4 Nobara x86_64; Python 3.14.8; local loopback and PTY",
+              "affected_paths": [
+                "src/main.rs",
+                "src/client.rs",
+                "src/network.rs",
+                "src/protocol.rs",
+                "src/storage.rs",
+                "src/storage",
+                "src/error.rs",
+                "src/startup.rs",
+                "src/build_info.rs",
+                "vendor/zeromq",
+                "Cargo.toml",
+                "Cargo.lock",
+                "tests/support.py",
+                "docs/requirements.md",
+                "docs/tickets.md",
+                "tests/action_detail_terminal.py"
+              ],
+              "record": "docs/evidence/p14-terminal-workflows-2026-12-11.md"
+            }
+          ]
+        }
+      ],
+      "blocker": "Scoped local terminal check passed; complete criteria and prerequisites, dirty paths, representative, platform and broader acceptance remain.",
       "backlog_trace": "Show optional exact action details | SYS-004, SYS-057",
       "backlog_state": "Local protocol, retry, non-execution and terminal inspection checks passed. SYS-107 / T-116",
       "scope_sha256": "0260b05e50d2aa8927b8bf9f7b6dd54b54d3946f17c376f08fe5a83a28229349"
