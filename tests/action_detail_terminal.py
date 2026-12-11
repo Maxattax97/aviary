@@ -21,8 +21,16 @@ def main():
             terminal.expect("Approve action?")
             terminal.send("\r")
             service.wait_for(lambda: service.call({"op": "get", "id": first})["answer"] is not None, "decision answer")
-            terminal.expect("Plain question?")
+            screen = terminal.expect("Plain question?")
+            assert b"Action details (escaped)" not in screen and detail.encode() not in screen
             assert service.call({"op": "get", "id": second})["answer"] is None
+            terminal.send("\r")
+            terminal.expect("Custom answer:")
+            terminal.send("Plain response\r")
+            service.wait_for(lambda: service.call({"op": "get", "id": second})["answer"] is not None,
+                             "plain decision answer")
+            assert service.call({"op": "get", "id": second})["answer"] == {"type": "custom", "value": "Plain response"}
+            assert service.call({"op": "get", "id": first})["answer"] is not None
             assert not marker.exists()
             terminal.quit()
     print("Optional action detail inspection and correlated answer passed")
