@@ -2334,3 +2334,10 @@ not claim a live wrapped-input reproduction or complete T-153 acceptance.
 The [local Unicode record](evidence/p16-standalone-combining-2026-12-11.md)
 documents the live reproduction, corrected editing and unchanged delivered
 text. The remaining T-153 editor and representative acceptance scope is open.
+
+## Editor cursor matrix and exit restoration (2026-12-11)
+
+The [local matrix](evidence/p16-editor-cursor-matrix-2026-12-11.md) covers
+seven focused editor contexts at two pane sizes and normal and signal exit
+restoration. Physical-terminal, wrapped-input and representative acceptance
+remain separate; P-16.9 remains OPEN.

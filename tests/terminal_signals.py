@@ -46,8 +46,24 @@ def main() -> None:
                 assert b"\x1b[?2004l" in output, "bracketed paste was not disabled"
                 assert b"\x1b[0 q" in output, "cursor shape was not restored"
             assert service.call({"op": "get", "id": request_id})["answer"] is None
+        with Terminal(service) as terminal:
+            terminal.expect("Signal draft")
+            terminal.send("j\rdraft")
+            terminal.expect("Custom answer: draft")
+            terminal.send("\x1b")
+            terminal.expect("Signal draft")
+            terminal.quit()
+            output = b""
+            while select.select([terminal.master], [], [], 0)[0]:
+                try:
+                    output += os.read(terminal.master, 65536)
+                except OSError:
+                    break
+            assert b"\x1b[?2004l" in output, "normal exit did not disable bracketed paste"
+            assert b"\x1b[0 q" in output, "normal exit did not restore cursor shape"
+        assert service.call({"op": "get", "id": request_id})["answer"] is None
     print(
-        "Terminal restored after SIGINT and SIGTERM; unsent drafts were not submitted"
+        "Terminal restored after normal exit, SIGINT and SIGTERM; unsent drafts were not submitted"
     )
 
 
