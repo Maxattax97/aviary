@@ -2374,3 +2374,10 @@ complete acceptance audit remain unresolved.
 The [local rehearsal](evidence/two-machine-rehearsal-2026-12-11.md)
 passed after fixing a wrapped-question expectation. It does not substitute for
 the required two-machine listener checks; SL-02 remains OPEN.
+
+## Local structured service and CLI (2026-12-11)
+
+The [SL-02 local record](evidence/sl02-local-service-2026-12-11.md)
+documents structured answers, requester and service restarts, competing answers,
+CLI reference and a local default-listener observation. The two explicit
+remote listener checks and SL-01 prerequisite remain open.
