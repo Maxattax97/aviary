@@ -2426,3 +2426,9 @@ The [controlled-clock record](evidence/p13-controlled-clock-2026-12-11.md)
 exercises the live project overview at the stale boundary, with a backward
 clock and a new report. P-13.3 remains open pending its prerequisites and
 complete acceptance review.
+
+## Current project acceptance review (P-08, 2026-12-11)
+
+The [project acceptance record](evidence/p08-current-criteria-2026-12-11.md)
+records current local lifecycle, association, priority, overview and synthetic
+legacy-store checks. The V1-24, V1-20 and P-01 prerequisites remain open.
