@@ -15,6 +15,7 @@ def main():
         notice = service.call({"op": "submit_notice", "notice": {"identity": "follow-notice", "agent": "b", "work": "Build", "result": "Done"}})["id"]
         with Terminal(service) as terminal:
             terminal.expect("Choose")
+            terminal.expect("f Reply")
             terminal.send("f")
             terminal.expect("Compose follow-up")
             terminal.expect("Destination: all · a")
@@ -25,6 +26,7 @@ def main():
             terminal.expect("Follow-up sent")
             terminal.send("n")
             terminal.expect("Build")
+            terminal.expect("f Reply")
             terminal.send("f")
             terminal.expect("Destination: all · b")
             terminal.expect(f"Linked to notice #{notice}")

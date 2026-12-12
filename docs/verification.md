@@ -2485,3 +2485,12 @@ importance override retained after service restart. P-01 remains open.
 ### Seen badge removal (SYS-150 / T-159, 2026-12-12)
 
 Decision and notice queues, grouped requesters, and decision/notice record-history headings omit seen badges while seen metadata and marking operations remain. The TestBackend regression covers unseen, seen, changed and unavailable queue states at 40 and 100 columns; the 125 binary tests passed. `cargo test --locked --offline -- --test-threads=1` could not complete: network integration tests failed and libzmq aborted after socket creation was denied. The build passed, while `tests/terminal_pty.py` and `tests/skill_smoke.py` stopped at socket creation with EPERM. T-159 remains OPEN pending live list/detail, refresh and restart checks and the separately agreed V2 presentation.
+
+## Linked reply discovery (SYS-151, 2026-12-12)
+
+The normal decision and notice queue footers advertise `f Reply`; the existing
+linked follow-up composer and confirmation remain unchanged. With loopback and
+PTY access, `python3 tests/followup_terminal.py` passed for both queue actions,
+source links after restart, retry and an unavailable route. `cargo test --locked`,
+`tests/terminal_pty.py` and `tests/skill_smoke.py` passed. These local checks do
+not establish representative operator or remote acceptance; T-160 remains OPEN.

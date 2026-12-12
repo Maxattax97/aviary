@@ -6672,7 +6672,7 @@ fn display<B: Backend>(screen: &mut Terminal<B>, view: &mut View) -> Result<()> 
     }
     if view.help {
         let help = "Mouse: drag across text; release copies the selection
-Decisions: h/l request; j/k or 1-9 choose; Enter confirms; f follow-up
+Decisions: h/l request; j/k or 1-9 choose; Enter confirms; f Reply
 F filter decisions by maximum importance; 0-5 applies, a clears
 G inspect grouped requesters; each answer targets only the displayed request
 d defer; U retry unconfirmed deferral; p importance; c context; o answer detail
@@ -6683,7 +6683,7 @@ Instruction: Ctrl-T recipient; Ctrl-D selects group; Ctrl-R shows full recipient
 v overview; p projects; s shared work; i independent work; a agent status
 / search retained records
 Inbox: Tab focus; arrows move; S mark seen; r reply; H history
-Notices: Tab focus; arrows move; S mark seen; d dismiss; f follow-up
+Notices: Tab focus; arrows move; S mark seen; d dismiss; f Reply
 History: H selected; g lookup; 1-3 sections; 4 recipients/corrections; V record; S seen
 Decision history: C corrects the original answer without undoing it
 ↑↓ scroll; PgUp/PgDn; R refresh; q returns
@@ -8198,22 +8198,51 @@ fn display_queue_at<B: Backend>(
                         .map_or_else(|| "unavailable".to_owned(), |count| count.to_string())
                 };
                 if view.notice_view {
-                    format!("Decisions: {count} · S seen · d dismiss · ?")
+                    if view.notice_loaded
+                        && !view.notices.is_empty()
+                        && view.suspended_instruction.is_none()
+                    {
+                        format!("f Reply · S seen · d dismiss · ?")
+                    } else {
+                        format!("Decisions: {count} · S seen · d dismiss · ?")
+                    }
                 } else {
                     format!("Decisions: {count} · S seen · Tab · ?")
                 }
             } else if view.resurfacing {
                 view.current().map_or_else(
                     || "r decisions · ?".to_owned(),
-                    |item| format!("a/Enter #{} only · G · r · ?", item.id),
+                    |item| {
+                        format!(
+                            "{}a/Enter #{} only · G · r · ?",
+                            if view.suspended_instruction.is_none() {
+                                "f Reply · "
+                            } else {
+                                ""
+                            },
+                            item.id
+                        )
+                    },
                 )
             } else if let Some(item) = view
                 .current()
                 .filter(|item| item.total_count.is_some_and(|count| count > 1))
             {
-                format!("Enter answers #{} only · G members · ?", item.id)
+                format!(
+                    "{}Enter answers #{} only · G · ?",
+                    if view.suspended_instruction.is_none() {
+                        "f Reply · "
+                    } else {
+                        ""
+                    },
+                    item.id
+                )
             } else {
-                "Tab focus · ↑↓ · Enter confirms · ?".to_owned()
+                if view.current().is_some() && view.suspended_instruction.is_none() {
+                    "f Reply · Tab focus · Enter confirms · ?".to_owned()
+                } else {
+                    "Tab focus · ↑↓ · Enter confirms · ?".to_owned()
+                }
             };
             let action_lines = action_status
                 .as_deref()

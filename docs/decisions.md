@@ -892,3 +892,8 @@ For SYS-150, omit seen-state badges from decision and notice queues and the
 grouped requester list. Retain seen revisions and marking operations, and keep
 the existing inbox presentation. The V2 presentation for new and changed items
 remains a separate open decision; badge removal does not erase retained state.
+
+- For SYS-151, label the existing `f` linked follow-up shortcut as Reply in
+  the decision and notice queue footers and help. Keep the established key and
+  source-linked confirmation flow; hide the footer action while a suspended
+  instruction prevents it.
