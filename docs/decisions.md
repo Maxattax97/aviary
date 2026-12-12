@@ -1065,3 +1065,5 @@ The operator inbox also offers `A` to review and atomically record handling with
 The retained outbox also accepts decision submissions, completion notices and linked replies, each with a stable identity and local payload validation. A reply receipt must name the original request; malformed or mismatched receipts leave acceptance unknown and the retained file intact. The same explicit retry and same-database limitations apply.
 
 The operator inbox can switch to the existing server-filtered pending inbox with `U`. The view includes no-state and read messages, excludes handled messages, and preserves the service’s independent-page semantics. Seen-marker metadata is unavailable in this view. Unsupported or failed pending reads fail closed; switching back reloads the all-message view.
+
+When a later unhandled inbox page becomes empty after a state change, the terminal reloads the previous page (or the first page if its navigation history is unavailable), avoiding an empty view while earlier work remains. Pages remain independent snapshots and this does not provide atomic traversal under concurrent changes.

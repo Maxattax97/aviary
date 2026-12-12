@@ -3772,6 +3772,16 @@ impl View {
         self.notice_page = 0;
     }
     fn update_inbox(&mut self, page: InboxPage) -> bool {
+        if self.inbox_pending && page.messages.is_empty() && self.inbox_offset > 0 {
+            self.inbox_offset = self.inbox_previous.pop().unwrap_or(0);
+            self.inbox.clear();
+            self.inbox_next = None;
+            self.inbox_current = 0;
+            self.inbox_page = 0;
+            self.inbox_loaded = false;
+            self.inbox_select_last = Some(true);
+            return true;
+        }
         let first_load = !self.inbox_loaded;
         let changed =
             first_load || self.inbox != page.messages || self.inbox_next != page.next_offset;

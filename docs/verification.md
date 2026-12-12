@@ -2802,3 +2802,7 @@ An intermittent correction-terminal exit was reproduced as a panic when an earli
 ### Operator unhandled inbox (local verification)
 
 `inbox_pending_terminal.py` exercised the server-filtered view with no-state, read and handled messages, verified removal after handling and return to the complete inbox. `inbox_pending_legacy_compat.py` simulated an unsupported pending-page operation and verified an error and recovery to the complete inbox. `terminal_pty.py`, `skill_smoke.py`, and `cargo test --locked -- --test-threads=1` passed after retaining the existing help-text prefix required by the terminal test. Filtered pages are independent snapshots; seen metadata is unavailable in this view. Remote and representative operator acceptance remain open.
+
+### Unhandled inbox page recovery (local verification)
+
+`inbox_pending_page_recovery.py` filled two service pages, handled the only item on the later page through the terminal, and verified the preceding unhandled page was reloaded. Its first fixture attempt exceeded the system argument limit; the final test uses several smaller messages. `inbox_pending_terminal.py`, `terminal_pty.py`, `skill_smoke.py`, and `cargo test --locked -- --test-threads=1` passed. Pages remain separate snapshots; this does not prove atomic traversal under concurrent changes. Remote and representative operator acceptance remain open.
