@@ -201,3 +201,5 @@ The terminal overview exposes paged standing-approval inspection and explicit re
 A clarification request is a reply-expecting operator message linked to a pending decision; it does not edit the submitted decision. The service serializes it with answers: an answer that commits first prevents a new request, while an accepted request and any later reply remain in history even if the decision is subsequently answered.
 
 Decision deferrals committed after the schema-27 upgrade are recorded in the durable activity timeline alongside the requester-visible deferral event. This additional transition is opt-in for API clients; earlier clients continue to receive their existing event set.
+
+An independent Python/system-libzmq participant demonstrates capability discovery and structured delegation with Rust clients over the version-2 interface. It does not establish participant identity, live presence, remote connectivity or a stable compatibility policy.

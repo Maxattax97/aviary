@@ -87,6 +87,8 @@ In the terminal overview, `P` opens the approval list; use `j/k`, `n/b` and `PgU
 
 In the decision queue, `C` composes a linked clarification request. The destination and source are shown before Enter sends it; the request itself does not answer the decision.
 
+`examples/delegation_agent.py` is an independent Python/system-libzmq participant for the version-2 interface. It provides `publish`, `discover`, `delegate`, `inbox`, `respond`, and `response` commands; run `python3 examples/delegation_agent.py ADDRESS --help` for arguments. Supply stable identities for submissions and retry unchanged after an uncertain result. Discovery reports declared capabilities, not live presence. Discovery and inbox return one bounded page; pass `next_offset` back with `--offset` until it is null. An inbox page can contain no matching delegations while still having a next page, because filtering occurs within the page. Pages are independent snapshots. This example does not authenticate labels or execute delegated work.
+
 The table lists the JSON object supplied to `call` and the success result. Strings described as required must be nonempty. An `id` is a numeric record ID returned by the service. Payload structs reject unknown fields; the outer operation envelope is provisional. Fields marked optional may be omitted. A field shown as `null` in a result is JSON null.
 
 | Operation | Input object | Success result and notes |
