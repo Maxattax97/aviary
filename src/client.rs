@@ -8202,7 +8202,7 @@ fn display_queue_at<B: Backend>(
                         && !view.notices.is_empty()
                         && view.suspended_instruction.is_none()
                     {
-                        format!("f Reply · S seen · d dismiss · ?")
+                        format!("f Reply · Decisions: {count} · S seen · d dismiss · ?")
                     } else {
                         format!("Decisions: {count} · S seen · d dismiss · ?")
                     }
