@@ -193,3 +193,5 @@ The primary objective is an explicit project selection. Related decisions are th
 The per-user function-key configuration also covers filtering, retained-record search and resurfacing in the applicable queue views. Text editors and contextual inbox reply keep their own keys.
 
 The explicit local outbox can retain linked operator and peer follow-ups, superseding messages and decision corrections across service unavailability. It validates their receipts to the extent their operations expose correlation and leaves unknown outcomes for unchanged retry.
+
+Standing approvals are explicit, durable records for an exact participant label and action-class label, with mandatory report-back text and revocation. The service records and looks up policy; it does not execute actions or authenticate labels. A caller must classify the action, check the current record, enforce applicable permissions and perform the report-back. A lookup is a point-in-time result and revocation does not cancel already-started work.

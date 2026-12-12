@@ -2886,3 +2886,7 @@ An intermittent correction-terminal exit was reproduced as a panic when an earli
 ### Overview wheel navigation (local verification)
 
 `mouse_wheel_overview.py` exercised project and shared/independent work list selection, selection boundaries, work details, source and awaiting-message details, agent status and an inert header in a direct PTY. `mouse_wheel_views.py`, `overview_terminal.py`, `shared_work_overview.py`, `terminal_pty.py`, `skill_smoke.py`, and `cargo test --locked -- --test-threads=1` passed. The added overview handling has not been tested through tmux or physical terminals; broader boundary, operator and proposed-baseline acceptance remain open.
+
+### Standing approval records (local verification)
+
+`standing_approval.py` exercised exact participant/class matching, out-of-scope checks, one-time answer distinction, report-back text, grant and revocation retry, replacement after revocation, competing grants, restart and a schema-25 upgrade preserving an existing decision. `primary_objective.py`, `terminal_pty.py`, `skill_smoke.py`, and `cargo test --locked -- --test-threads=1` passed. The policy is provisional: terminal management, representative review, remote operation and OS-crash recovery remain open. The execution harness remains responsible for permission enforcement and report-back; these tests do not establish either.

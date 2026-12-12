@@ -7,6 +7,7 @@ mod peer_exchange;
 mod queue;
 mod seen;
 mod source_attention;
+mod standing_approval;
 mod timeline;
 
 use std::time::Duration;
@@ -150,7 +151,7 @@ impl Storage {
     }
 
     async fn migrate(pool: &SqlitePool) -> Result<()> {
-        const CURRENT_SCHEMA_VERSION: i64 = 25;
+        const CURRENT_SCHEMA_VERSION: i64 = 26;
         let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
         let version: i64 = sqlx::query_scalar("PRAGMA user_version")
             .fetch_one(&mut *tx)
@@ -500,6 +501,13 @@ impl Storage {
                 .execute(&mut *tx)
                 .await?;
         }
+        if version < 26 {
+            sqlx::query("CREATE TABLE standing_approvals(id INTEGER PRIMARY KEY, identity TEXT NOT NULL UNIQUE, participant TEXT NOT NULL, action_class TEXT NOT NULL, report_back TEXT NOT NULL, granted_at INTEGER NOT NULL DEFAULT(unixepoch()), revoked_at INTEGER)").execute(&mut *tx).await?;
+            sqlx::query("CREATE UNIQUE INDEX standing_approval_active_scope ON standing_approvals(participant,action_class) WHERE revoked_at IS NULL").execute(&mut *tx).await?;
+            sqlx::query("PRAGMA user_version = 26")
+                .execute(&mut *tx)
+                .await?;
+        }
         tx.commit().await?;
         Ok(())
     }
@@ -571,6 +579,28 @@ impl Storage {
                 self.mark_operator_seen(kind, id, revision).await
             }
             Operation::Overview => self.overview().await,
+            Operation::GrantStandingApproval {
+                identity,
+                participant,
+                action_class,
+                report_back,
+            } => {
+                self.grant_standing_approval(identity, participant, action_class, report_back)
+                    .await
+            }
+            Operation::RevokeStandingApproval { identity, id } => {
+                self.revoke_standing_approval(identity, id).await
+            }
+            Operation::CheckStandingApproval {
+                participant,
+                action_class,
+            } => {
+                self.check_standing_approval(participant, action_class)
+                    .await
+            }
+            Operation::StandingApprovalsPage { offset } => {
+                self.standing_approvals_page(offset).await
+            }
             Operation::PrimaryObjective => self.primary_objective().await,
             Operation::SetPrimaryObjective {
                 project_id,
@@ -4686,7 +4716,7 @@ mod tests {
         )
         .fetch_one(&second.pool)
         .await?;
-        assert_eq!(version, 25);
+        assert_eq!(version, 26);
         assert_eq!(keys, 1);
         assert_eq!(positions, 1);
         first.pool.close().await;

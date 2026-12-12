@@ -145,6 +145,9 @@ impl Storage {
 
 #[cfg(test)]
 pub(super) async fn remove_objective_for_legacy_fixture(pool: &sqlx::SqlitePool) -> Result<()> {
+    sqlx::query("DROP TABLE standing_approvals")
+        .execute(pool)
+        .await?;
     let mut definitions = Vec::new();
     for name in [
         "seen_attention_insert",

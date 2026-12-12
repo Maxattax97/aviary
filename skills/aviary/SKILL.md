@@ -113,6 +113,17 @@ the same service database. Record the returned acceptance receipt before
 removing the file. Retention and acceptance do not mean the recipient read it.
 See the CLI reference for limits and failure details.
 
+## Standing approval records
+
+An operator can explicitly grant a standing approval for one exact participant
+label and action-class label with a report-back instruction, or revoke a grant.
+Use `check_standing_approval` for the current record and consult the CLI
+reference for the grant, listing and revocation operations. A check is a
+point-in-time record, not authentication or permission to bypass the caller's
+user instructions, sandbox, approval policy or execution controls. The caller
+must classify the action, enforce applicable permissions and report back as
+instructed. Revocation does not cancel an action already underway.
+
 ## Send and retrieve a message
 
 The operator's default composer uses the `all` channel for group fan-out. On a new deployment, explicitly provision it with `operator` and the intended participant labels, for example:

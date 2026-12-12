@@ -146,6 +146,24 @@ pub enum Operation {
     },
     Overview,
     DecisionCount,
+    GrantStandingApproval {
+        identity: String,
+        participant: String,
+        action_class: String,
+        report_back: String,
+    },
+    RevokeStandingApproval {
+        identity: String,
+        id: i64,
+    },
+    CheckStandingApproval {
+        participant: String,
+        action_class: String,
+    },
+    StandingApprovalsPage {
+        #[serde(default)]
+        offset: usize,
+    },
     PrimaryObjective,
     SetPrimaryObjective {
         project_id: Option<String>,

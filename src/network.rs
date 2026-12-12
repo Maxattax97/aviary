@@ -390,6 +390,8 @@ pub async fn serve(database_path: &str, address: &str, ready: bool) -> Result<()
                 | Operation::PublishCapabilities { .. }
                 | Operation::DelegateWork { .. }
                 | Operation::RespondDelegation { .. }
+                | Operation::GrantStandingApproval { .. }
+                | Operation::RevokeStandingApproval { .. }
                 | Operation::SetPrimaryObjective { .. }
                 | Operation::SetResurfacingPolicy { .. }
                 | Operation::AcknowledgeResurfacing { .. }
