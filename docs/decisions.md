@@ -1042,7 +1042,7 @@ The terminal instruction composer defaults to a generated identity and channel `
 
 ### Primary navigation keybindings
 
-The optional per-user JSON configuration maps the four primary navigation actions (inbox, notices, compose and overview) to distinct F1–F12 keys. The corresponding default letters are replaced in primary queue views, while subviews and text entry keep their own bindings. This narrow initial surface avoids collisions with existing editing and contextual commands. Missing configuration uses defaults; invalid, duplicate or oversized settings stop terminal startup with a diagnostic before raw mode. Configuration is read on restart, and help shows the selected keys. Broader configurable actions, terminal compatibility and representative acceptance remain open.
+The optional per-user JSON configuration maps primary navigation, history, lookup, queue filtering, retained-record search and resurfacing to distinct F1–F12 keys. The corresponding default letters are replaced in primary queue views, while subviews and text entry keep their own bindings. Queue-only mappings leave contextual commands, including inbox reply, intact. Missing configuration uses defaults; invalid, duplicate or oversized settings stop terminal startup with a diagnostic before raw mode. Configuration is read on restart, and help shows the selected keys. Broader configurable actions, terminal compatibility and representative acceptance remain open.
 
 ### Addressed reply audience feedback
 

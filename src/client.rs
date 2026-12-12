@@ -4304,7 +4304,11 @@ impl View {
             && self.overview.is_none()
             && self.detail_page.is_none();
         let key = if navigation {
-            match self.keybindings.translate(key) {
+            match self.keybindings.translate(
+                key,
+                !self.inbox_view && !self.notice_view,
+                self.resurfacing,
+            ) {
                 Some(key) => key,
                 None => return Action::None,
             }
@@ -8240,10 +8244,10 @@ fn display<B: Backend>(screen: &mut Terminal<B>, view: &mut View) -> Result<()> 
     if view.help {
         let help = format!("Mouse: drag across text; release copies the selection
 Decisions: h/l request; j/k or 1-9 choose; Enter confirms; f Reply; X supersede
-F filter decisions by maximum importance; 0-5 applies, a clears
+{} filter decisions by maximum importance; 0-5 applies, a clears
 G inspect grouped requesters; each answer targets only the displayed request
 d defer; U retry unconfirmed deferral; p importance; c context; o answer detail
-r resurfacing; a acknowledge due item; A retry unconfirmed acknowledgment
+{} resurfacing; a acknowledge due item; A retry unconfirmed acknowledgment
 Tab focus; d defers to queue bottom
 {} inbox; {} notices; {} instruction; w shared work
 Instruction: Ctrl-T recipient; Ctrl-D group; Ctrl-Y identity; Ctrl-B channel; Ctrl-P routing; Ctrl-R recipient
@@ -8251,7 +8255,7 @@ Instruction: Ctrl-T recipient; Ctrl-D group; Ctrl-Y identity; Ctrl-B channel; Ct
 Projects: managed records with status and priority, possibly linked to decisions
 Shared work: claimable queue items; multiple agents may contribute
 Independent work: reported work outside projects and the shared queue
-/ search retained records
+{} search retained records
 Inbox: Tab focus; U toggles unhandled; O opens workspace; arrows move; S mark seen; R read; D handled; A handle with reply; r reply
 Notices: Tab focus; arrows move; S mark seen; d dismiss; f Reply
 History: {} selected; {} lookup; 1-3 sections; 4 recipients/corrections; 5 timeline; V record; S seen
@@ -8261,7 +8265,7 @@ Instruction: Enter sends; Ctrl-N newline; Ctrl-X editor; Shift-arrows select
 Reply: Enter continues/confirms; Esc cancels
 Custom: Enter submits; Ctrl-X editor; Shift-arrows select; Ctrl-O suspends/resumes
 ? opens help outside text entry
-Ctrl-G opens help anywhere; Ctrl-C quits", view.keybindings.label("inbox"), view.keybindings.label("notices"), view.keybindings.label("compose"), view.keybindings.label("overview"), view.keybindings.label("history"), view.keybindings.label("lookup"));
+Ctrl-G opens help anywhere; Ctrl-C quits", view.keybindings.label("filter"), view.keybindings.label("resurfacing"), view.keybindings.label("inbox"), view.keybindings.label("notices"), view.keybindings.label("compose"), view.keybindings.label("overview"), view.keybindings.label("search"), view.keybindings.label("history"), view.keybindings.label("lookup"));
         view.rendered = Some(draw_with_selection(
             screen,
             view.mouse_selection.clone(),
@@ -9765,7 +9769,10 @@ fn display_queue_at<B: Backend>(
             })
             .unwrap_or_else(|| {
                 if view.resurfacing {
-                    format!("{resurfacing_policy}No due decisions. r returns to decisions.")
+                    format!(
+                        "{resurfacing_policy}No due decisions. {} returns to decisions.",
+                        view.keybindings.label("resurfacing")
+                    )
                 } else {
                     "No decisions".into()
                 }

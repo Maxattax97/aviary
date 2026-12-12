@@ -14,8 +14,8 @@ def main():
         config.parent.mkdir()
         decision = service.call({"op": "submit", "request": {"identity": "bindings-decision", "agent": "agent", "question": "Bindings decision", "options": []}})["id"]
         service.call({"op": "create_channel", "channel": {"name": "binding-team", "members": ["agent", "operator"]}})
-        service.call({"op": "send_message", "message": {"identity": "bindings-message", "channel": "binding-team", "sender": "agent", "target": {"kind": "participant", "name": "operator"}, "body": "Bindings inbox message"}})
-        config.write_text(json.dumps({"overview": "F1", "inbox": "F2", "notices": "F3", "compose": "F4", "history": "F5", "lookup": "F6"}))
+        service.call({"op": "send_message", "message": {"identity": "bindings-message", "channel": "binding-team", "sender": "agent", "target": {"kind": "participant", "name": "operator"}, "body": "Bindings inbox message", "expects_reply": True}})
+        config.write_text(json.dumps({"overview": "F1", "inbox": "F2", "notices": "F3", "compose": "F4", "history": "F5", "lookup": "F6", "filter": "F7", "search": "F8", "resurfacing": "F9"}))
         env = dict(os.environ, XDG_CONFIG_HOME=directory)
         # Run twice to prove the same saved settings are loaded after restart.
         for _ in range(2):
@@ -23,10 +23,24 @@ def main():
                 terminal.expect("Bindings decision")
                 terminal.send("?")
                 terminal.expect("F2 inbox")
+                terminal.expect("F7 filter")
+                terminal.expect("F8 search")
+                terminal.expect("F9 resurfacing")
                 terminal.expect("F1 overview")
                 terminal.expect("F5 selected")
                 terminal.expect("F6 lookup")
                 terminal.send("\x1b")
+                terminal.expect("Bindings decision")
+                terminal.send("\x1b[18~")  # F7 filters the decision queue.
+                terminal.expect("Filter decisions:")
+                terminal.send("a")
+                terminal.send("\x1b[19~")  # F8 searches retained records.
+                terminal.expect("Search records:")
+                terminal.send("\x1b")
+                terminal.expect("Bindings decision")
+                terminal.send("\x1b[20~")  # F9 opens and closes resurfacing.
+                terminal.expect("F9 returns to decisions")
+                terminal.send("\x1b[20~")
                 terminal.expect("Bindings decision")
                 terminal.send("iHg")  # Replaced bindings do not open the old actions.
                 terminal.send("\x1b[15~")  # F5 opens selected history.
@@ -50,6 +64,10 @@ def main():
                 terminal.expect("message #1")
                 terminal.send("q")
                 terminal.expect("Bindings inbox message")
+                terminal.send("r")  # Resurfacing remapping must not disable inbox replies.
+                terminal.expect("Compose reply")
+                terminal.send("\x1b")
+                terminal.expect("Bindings inbox message")
                 terminal.send("q")
                 terminal.expect("Bindings decision")
                 terminal.send("\x1bOR")  # F3
@@ -64,7 +82,7 @@ def main():
                 terminal.send("\x1b")
                 terminal.expect("Bindings decision")
                 terminal.quit()
-        config.write_text(json.dumps({"history": "F1", "inbox": "F1"}))
+        config.write_text(json.dumps({"history": "F1", "filter": "F1"}))
         result = subprocess.run([str(BINARY), "tui", service.address], env=env, text=True, capture_output=True, timeout=10)
         assert result.returncode != 0 and "conflicting keybinding F1" in result.stderr
         config.write_text(json.dumps({"overview": "F13"}))

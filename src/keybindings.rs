@@ -1,4 +1,4 @@
-//! Optional function-key bindings for primary navigation.
+//! Optional function-key bindings for primary navigation and queue tools.
 use crate::error::{AppError, Result};
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use serde::Deserialize;
@@ -13,6 +13,9 @@ pub struct KeyBindings {
     overview: Option<String>,
     history: Option<String>,
     lookup: Option<String>,
+    filter: Option<String>,
+    search: Option<String>,
+    resurfacing: Option<String>,
 }
 
 impl KeyBindings {
@@ -68,7 +71,7 @@ impl KeyBindings {
         Ok(config)
     }
 
-    fn entries(&self) -> [(&'static str, Option<&String>); 6] {
+    fn entries(&self) -> [(&'static str, Option<&String>); 9] {
         [
             ("inbox", self.inbox.as_ref()),
             ("notices", self.notices.as_ref()),
@@ -76,6 +79,9 @@ impl KeyBindings {
             ("overview", self.overview.as_ref()),
             ("history", self.history.as_ref()),
             ("lookup", self.lookup.as_ref()),
+            ("filter", self.filter.as_ref()),
+            ("search", self.search.as_ref()),
+            ("resurfacing", self.resurfacing.as_ref()),
         ]
     }
 
@@ -87,15 +93,28 @@ impl KeyBindings {
             "overview" => self.overview.as_deref().unwrap_or("v"),
             "history" => self.history.as_deref().unwrap_or("H"),
             "lookup" => self.lookup.as_deref().unwrap_or("g"),
+            "filter" => self.filter.as_deref().unwrap_or("F"),
+            "search" => self.search.as_deref().unwrap_or("/"),
+            "resurfacing" => self.resurfacing.as_deref().unwrap_or("r"),
             _ => "?",
         }
     }
 
-    pub fn translate(&self, mut event: KeyEvent) -> Option<KeyEvent> {
+    pub fn translate(
+        &self,
+        mut event: KeyEvent,
+        decision_view: bool,
+        resurfacing: bool,
+    ) -> Option<KeyEvent> {
         if event.modifiers != KeyModifiers::NONE {
             return Some(event);
         }
         for (action, binding) in self.entries() {
+            if (action == "resurfacing" && !decision_view)
+                || (action == "filter" && (!decision_view || resurfacing))
+            {
+                continue;
+            }
             let canonical = match action {
                 "inbox" => 'i',
                 "notices" => 'n',
@@ -103,6 +122,9 @@ impl KeyBindings {
                 "overview" => 'v',
                 "history" => 'H',
                 "lookup" => 'g',
+                "filter" => 'F',
+                "search" => '/',
+                "resurfacing" => 'r',
                 _ => continue,
             };
             if let Some(binding) = binding {

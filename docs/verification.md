@@ -2870,3 +2870,7 @@ An intermittent correction-terminal exit was reproduced as a panic when an earli
 ### Primary objective weighting (local verification)
 
 `primary_objective.py` exercised terminal set/clear, mixed individual and grouped queues, filtering, per-decision override and reset, revision-checked stale updates, seen snapshots, service restart, and clearing a completed objective with no active projects. `grouped_decisions.py`, `queue_races.py`, `terminal_pty.py`, `skill_smoke.py`, and `cargo test --locked -- --test-threads=1` passed. Earlier Rust runs exposed legacy-fixture schema issues, fixed before the final pass. The separately attempted `seen_decision_terminal.py` still expects a `[U]` badge that the current baseline intentionally removed; it failed at that expectation. Remote, broader failure and representative operator acceptance remain open.
+
+### Queue tool keybindings (local verification)
+
+`keybindings_terminal.py` exercised saved filtering, search and resurfacing function keys across terminal restarts, dynamic help, a conflicting new binding, text-entry isolation and inbox reply while resurfacing was remapped. `primary_navigation.py`, `terminal_pty.py`, `skill_smoke.py`, and `cargo test --locked -- --test-threads=1` passed. Broader configurable actions, terminal compatibility and representative operator acceptance remain open.
