@@ -3335,6 +3335,7 @@ struct View {
     mouse_selection: Option<MouseSelection>,
     help: bool,
     help_page: usize,
+    help_max: Cell<usize>,
     page_size: usize,
     requests: Vec<PendingRequest>,
     request_offset: usize,
@@ -3498,15 +3499,66 @@ impl View {
             _ => return Action::None,
         };
 
+        if width < 40 || height < 12 || mouse.column >= width {
+            return Action::None;
+        }
+        if self.help {
+            if mouse.row < 2 || mouse.row >= height {
+                return Action::None;
+            }
+            let current = self.help_page.min(self.help_max.get());
+            let next = if down {
+                current.saturating_add(SCROLL_STEP).min(self.help_max.get())
+            } else {
+                current.saturating_sub(SCROLL_STEP)
+            };
+            if next == current {
+                return Action::None;
+            }
+            self.help_page = next;
+            self.mouse_start = None;
+            self.mouse_selection = None;
+            return Action::Redraw;
+        }
+        if let Some(search) = &mut self.search {
+            if self.busy
+                || search.editing
+                || search.loading
+                || search.error.is_some()
+                || search.wrap_scan.is_some()
+                || mouse.row < 2
+                || mouse.row >= height.saturating_sub(2)
+            {
+                return Action::None;
+            }
+            let len = search.page.as_ref().map_or(0, |page| page.items.len());
+            if len == 0 {
+                return Action::None;
+            }
+            let current = search.selected.min(len.saturating_sub(1));
+            let next = if down {
+                current
+                    .saturating_add(SCROLL_STEP)
+                    .min(len.saturating_sub(1))
+            } else {
+                current.saturating_sub(SCROLL_STEP)
+            };
+            if next == current {
+                return Action::None;
+            }
+            search.selected = next;
+            self.mouse_start = None;
+            self.mouse_selection = None;
+            return Action::Redraw;
+        }
+
         if self.busy
-            || self.help
             || self.composer.is_some()
             || self.suspended_instruction.is_some()
             || self.editing
             || self.priority_edit
             || self.filter_edit
             || self.history_lookup.is_some()
-            || self.search.is_some()
             || self.group.is_some()
             || self.overview.is_some()
             || width < 40
@@ -3813,6 +3865,7 @@ impl View {
             mouse_selection: None,
             help: false,
             help_page: 0,
+            help_max: Cell::new(0),
             page_size: detail_page_size(),
             requests: Vec::new(),
             request_offset: 0,
@@ -4349,10 +4402,14 @@ impl View {
             }
             match key.code {
                 KeyCode::Char('j') | KeyCode::Down | KeyCode::Right => {
-                    self.help_page = (self.help_page + 1).min(30)
+                    self.help_page = self
+                        .help_page
+                        .min(self.help_max.get())
+                        .saturating_add(1)
+                        .min(self.help_max.get())
                 }
                 KeyCode::Char('k') | KeyCode::Up | KeyCode::Left => {
-                    self.help_page = self.help_page.saturating_sub(1)
+                    self.help_page = self.help_page.min(self.help_max.get()).saturating_sub(1)
                 }
                 _ => return Action::None,
             }
@@ -8273,7 +8330,9 @@ Ctrl-G opens help anywhere; Ctrl-C quits", view.keybindings.label("filter"), vie
                 let area = frame.area();
                 let lines = wrap_visible(&help, usize::from(area.width).max(1));
                 let height = usize::from(area.height.saturating_sub(2));
-                let scroll = view.help_page.min(lines.len().saturating_sub(height));
+                let max_scroll = lines.len().saturating_sub(height);
+                view.help_max.set(max_scroll);
+                let scroll = view.help_page.min(max_scroll);
                 let mut content = vec![
                     Line::from("Keyboard help · ↑↓ scroll · Esc closes"),
                     Line::from(""),

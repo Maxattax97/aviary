@@ -140,7 +140,8 @@ def main() -> None:
 
         with Terminal(service) as terminal:
             terminal.expect("Wheel detail check")
-            current = snapshot(terminal)
+            # The selected answer may initially keep the detail pane at the end.
+            current = wheel_until_boundary(terminal, False, 60, 8)
             assert "DETAIL-000" in current, current
 
             # A wheel over the unfocused decision list is ignored.
