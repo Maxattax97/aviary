@@ -224,3 +224,5 @@ assert history["messages"][1]["id"] == reply_id
 assert history["outcomes"][0]["notice"]["result"] == "Done"
 print(json.dumps({"decision_id": decision_id, "answer": answer, "message_id": message_id, "reply_id": reply_id}))
 ```
+
+In the operator inbox, `R` explicitly records the selected message as read and `D` records it as handled for `operator`. State advances monotonically, so retrying after an unconfirmed outcome is safe. These actions do not reply or mark any other recipient, and are distinct from the `S` seen marker.

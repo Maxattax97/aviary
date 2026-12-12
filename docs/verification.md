@@ -2782,3 +2782,7 @@ An intermittent correction-terminal exit was reproduced as a panic when an earli
 ### Configurable history navigation (local verification)
 
 `tests/keybindings_terminal.py` exercised saved F5/F6 bindings for selected decision and inbox-message history and lookup across restarts, checked help and the inbox hint, verified replaced keys and editor isolation, and rejected conflicting settings. `history_terminal.py`, `terminal_pty.py`, `skill_smoke.py`, and `cargo test --locked -- --test-threads=1` passed locally. Other actions and representative terminal/operator acceptance remain open; L-05.1 is not certified.
+
+### Operator recipient state (local verification)
+
+`tests/inbox_handling_terminal.py` recorded read then handled in the operator inbox for a group message, confirmed a second recipient remained unread, retried read after handled without regression, and verified both states after service restart. `terminal_pty.py`, `skill_smoke.py`, and `cargo test --locked -- --test-threads=1` passed. Remote and representative operator acceptance remain open.

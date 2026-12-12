@@ -1055,3 +1055,5 @@ Schema 21 records a service receipt timestamp and durable insertion sequence for
 History reads are applied only while their record, section, page and root ordering still match the active view and no newer reload is pending. This prevents an in-flight response from being rendered as a different history section when a correction submission changes the view.
 
 The same function-key configuration also covers opening the selected decision or inbox message history and opening history lookup. Bindings are replaced only in primary queue views; history subviews and editors retain their contextual keys. Help and the inbox detail use the configured labels, and conflicts are checked across all six configurable actions.
+
+The operator inbox offers explicit `R` read and `D` handled actions for the operator recipient using the existing monotonic recipient-state operation. They do not send a reply or change another recipient. The terminal validates the returned identity and effective state; after an uncertain outcome the same action can safely be repeated. These recipient claims are distinct from operator seen markers.
