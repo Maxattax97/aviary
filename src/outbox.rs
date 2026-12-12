@@ -56,6 +56,21 @@ fn validate(entry: &Entry) -> Result<()> {
         Operation::DelegateWork { delegation, .. } => delegation.validate()?,
         Operation::RespondDelegation { response, .. } => response.validate()?,
         Operation::ReportDeliveryRejection { report } => report.validate()?,
+        Operation::HandleMessage {
+            identity,
+            id,
+            participant,
+            reply,
+            ..
+        } => {
+            if !valid_text(identity, 256)
+                || *id <= 0
+                || participant.is_empty()
+                || reply.as_ref().is_some_and(|text| text.trim().is_empty())
+            {
+                return Err(AppError::InvalidRequest);
+            }
+        }
         Operation::ReportAgentStatus {
             identity,
             agent,
@@ -341,6 +356,23 @@ pub async fn send(path: PathBuf) -> Result<Value> {
             })
     };
     let valid = match &entry.operation {
+        Operation::HandleMessage {
+            id,
+            participant,
+            reply,
+            ..
+        } => {
+            receipt.get("id").and_then(Value::as_i64) == Some(*id)
+                && receipt.get("participant").and_then(Value::as_str) == Some(participant.as_str())
+                && receipt.get("state").and_then(Value::as_str) == Some("handled")
+                && match reply {
+                    Some(_) => receipt
+                        .get("reply_id")
+                        .and_then(Value::as_i64)
+                        .is_some_and(|id| id > 0),
+                    None => receipt.get("reply_id").is_some_and(Value::is_null),
+                }
+        }
         Operation::ReportAgentStatus { agent, status, .. } => {
             valid_report(json!({"agent":agent,"status":status}))
         }

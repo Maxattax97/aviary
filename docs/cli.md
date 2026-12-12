@@ -6,6 +6,8 @@ This is the **provisional** contract for the Aviary version in this repository. 
 
 The outbox also accepts `submit_work`, `claim_work`, `release_work`, `recover_work`, `recover_claim`, and `resolve_work`. A claim receipt includes its participant and generation; retain both for fenced follow-on actions. On retry, `current:false` means the original claim was accepted but is no longer active. A multiple-claim resolution receipt can have `resolved:false` when other claims remain. An accepted receipt is not a promise that an old claim is still usable.
 
+Use `handle_message` in the outbox to retain an atomic handling action with or without a linked reply. Acceptance requires a receipt for the requested message and participant with `state: "handled"` and the appropriate reply ID or null. The service checks the current recipient and response state when the retained action is sent.
+
 It also retains `report_agent_status`, `report_project_work`, `report_shared_work`, and `report_independent_work`. Send retained updates for the same target in the intended order: a previously unaccepted older update accepted after a newer one becomes the latest report. Retrying an already accepted identity recovers its original receipt and does not create a new report. Staging validates the fields locally; the service still checks whether a referenced project, work item or decision is valid when sent.
 
 ## Invocation and results

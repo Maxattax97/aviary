@@ -2958,3 +2958,7 @@ After two timeouts at the notice-dismissal assertion, `tests/terminal_pty.py` wa
 ### Retained work and status reports (SYS-097–099, SYS-133, 2026-12-12)
 
 `tests/outbox_work_reports.py` passed local offline staging, service recovery, matching retries and current overview data for agent status and project, shared and independent work reports; an old accepted status retry did not replace a newer report. `tests/outbox_receipt.py` rejected a mismatched committed status receipt and recovered it on unchanged retry. The locked serialized Rust suite, `tests/terminal_pty.py` and `tests/skill_smoke.py` passed. Remote and representative acceptance remain open; previously unaccepted reports are ordered by acceptance.
+
+### Retained atomic message handling (SYS-091, SYS-133, 2026-12-12)
+
+`tests/outbox_handling.py` passed offline staging, recovery and identical retry for handling with and without a linked reply; the retained reply was retrievable from its request. `tests/outbox_receipt.py` rejected a mismatched committed handling receipt and recovered the same reply on retry. `tests/handle_message.py`, the serialized locked Rust suite, `tests/terminal_pty.py` and `tests/skill_smoke.py` passed locally. Remote, OS-crash and representative agent/operator acceptance remain open.

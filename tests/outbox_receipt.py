@@ -14,6 +14,7 @@ def main(kind="message"):
     with Service() as service:
         service.call({"op": "create_channel", "channel": {"name": "team", "members": ["a", "b"]}})
         work = service.call({"op": "submit_work", "work": {"identity": "receipt-work", "body": "Work"}})["id"] if kind == "claim" else None
+        message = service.call({"op": "send_message", "message": {"identity": "handling-request", "channel": "team", "sender": "b", "target": {"kind": "participant", "name": "a"}, "body": "Request", "expects_reply": True}})["id"] if kind == "handling" else None
         with socket.socket() as sock:
             sock.bind(("127.0.0.1", 0))
             address = f"127.0.0.1:{sock.getsockname()[1]}"
@@ -46,6 +47,8 @@ def main(kind="message"):
                     if attempt == 0:
                         if kind == "status":
                             response["result"]["status"] = "wrong"  # committed, but mismatched receipt
+                        elif kind == "handling":
+                            response["result"]["participant"] = "wrong"
                         else:
                             response["result"] = {"id": 0}  # service really committed
                     payload = json.dumps(response).encode()
@@ -72,6 +75,8 @@ def main(kind="message"):
             operation = {"op": "claim_work", "id": work, "participant": "a", "identity": "claim-retry"}
         elif kind == "status":
             operation = {"op": "report_agent_status", "identity": "status-retry", "agent": "a", "status": "busy"}
+        elif kind == "handling":
+            operation = {"op": "handle_message", "identity": "handling-retry", "id": message, "participant": "a", "reply": "Done"}
         else:
             operation = {"op": "send_message", "message": {"identity": "receipt-retry", "channel": "team", "sender": "a", "target": {"kind": "participant", "name": "b"}, "body": "One delivery"}}
         assert command("outbox-stage", path, address, json.dumps(operation)).returncode == 0
@@ -85,7 +90,10 @@ def main(kind="message"):
         assert receipt["state"] == "accepted" and receipt["receipt"]["id"] > 0
         thread.join(10)
         assert not thread.is_alive() and not errors, errors
-        if kind == "status":
+        if kind == "handling":
+            response = service.call({"op": "get_message_response", "id": message})["response"]
+            assert response["id"] == receipt["receipt"]["reply_id"] and response["message"]["body"] == "Done"
+        elif kind == "status":
             agents = service.call({"op": "agent_status_page"})["agents"]
             assert any(item["agent"] == "a" and item["status"] == "busy" for item in agents)
         elif kind == "claim":
@@ -105,3 +113,4 @@ if __name__ == "__main__":
     main(kind="rejection")
     main(kind="claim")
     main(kind="status")
+    main(kind="handling")
