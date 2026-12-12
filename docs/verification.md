@@ -2658,3 +2658,14 @@ test passed, as did the history parity integration test. `cargo test --locked`,
 full suite attempt had an `ExecutableFileBusy` error in the installed-binary
 integration test; its cause was not established. Global cross-kind chronology
 and representative review remain open; T-163 is not certified.
+
+## Provenance environment fallback (SYS-152, 2026-12-12)
+
+`tests/build_provenance.py` first reproduced an exported build accepting forged
+inherited revision and clean-state values. After the fix it passed with those
+values and an invalid inherited `GIT_DIR`, covering both a real checkout and an
+export nested in another repository. The focused build identity test passed.
+`cargo test --locked`, `tests/terminal_pty.py` and `tests/skill_smoke.py` passed
+before the final Git-environment hardening; the fixture and focused test passed
+again afterward. Release provenance and maintainer acceptance remain open;
+T-161 is not certified.

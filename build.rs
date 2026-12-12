@@ -2,14 +2,17 @@
 use std::{env, path::PathBuf, process::Command};
 
 fn git(args: &[&str]) -> Option<String> {
-    let output = Command::new("git")
+    let mut command = Command::new("git");
+    command
         .args(args)
-        .current_dir(env::var_os("CARGO_MANIFEST_DIR")?)
-        .env_remove("GIT_DIR")
-        .env_remove("GIT_WORK_TREE")
-        .env_remove("GIT_INDEX_FILE")
-        .output()
-        .ok()?;
+        .current_dir(env::var_os("CARGO_MANIFEST_DIR")?);
+    // Do not let a caller redirect Git to another repository or index.
+    for (name, _) in env::vars_os() {
+        if name.to_string_lossy().starts_with("GIT_") {
+            command.env_remove(name);
+        }
+    }
+    let output = command.output().ok()?;
     if !output.status.success() {
         return None;
     }
@@ -35,14 +38,17 @@ fn main() {
         .filter(|value| {
             matches!(value.len(), 40 | 64) && value.bytes().all(|b| b.is_ascii_hexdigit())
         });
-    let status = git(&["status", "--porcelain=v1", "--untracked-files=normal"]);
-    if let Some(revision) = revision {
-        println!("cargo:rustc-env=AVIARY_BUILD_REVISION={revision}");
-        if let Some(status) = status {
-            println!(
-                "cargo:rustc-env=AVIARY_BUILD_STATE={}",
-                if status.is_empty() { "clean" } else { "dirty" }
-            );
-        }
-    }
+    let state = revision
+        .as_ref()
+        .and_then(|_| git(&["status", "--porcelain=v1", "--untracked-files=normal"]))
+        .map_or(
+            "unknown",
+            |status| if status.is_empty() { "clean" } else { "dirty" },
+        );
+    // Always override inherited variables, including when provenance is unknown.
+    println!(
+        "cargo:rustc-env=AVIARY_BUILD_REVISION={}",
+        revision.as_deref().unwrap_or("")
+    );
+    println!("cargo:rustc-env=AVIARY_BUILD_STATE={state}");
 }

@@ -21,7 +21,7 @@ def main():
         (repo / "src").mkdir()
         shutil.copy(ROOT / "build.rs", repo / "build.rs")
         (repo / "Cargo.toml").write_text('[package]\nname="provenance-fixture"\nversion="0.1.0"\nedition="2021"\n')
-        (repo / "src/main.rs").write_text('fn main() { println!("{} {}", option_env!("AVIARY_BUILD_REVISION").unwrap_or("unknown"), option_env!("AVIARY_BUILD_STATE").unwrap_or("unknown")); }\n')
+        (repo / "src/main.rs").write_text('fn main() { println!("{} {}", option_env!("AVIARY_BUILD_REVISION").filter(|v| !v.is_empty()).unwrap_or("unknown"), option_env!("AVIARY_BUILD_STATE").filter(|v| !v.is_empty()).unwrap_or("unknown")); }\n')
         (repo / ".gitignore").write_text('/target\n')
         run("git", "init", "-q", cwd=repo)
         run("git", "config", "user.name", "Aviary test", cwd=repo)
@@ -31,6 +31,9 @@ def main():
         run("git", "commit", "-qm", "first", cwd=repo)
         env = dict(os.environ, CARGO_TARGET_DIR=str(root / "target"))
         env.pop("AVIARY_SOURCE_REVISION", None)
+        env["AVIARY_BUILD_REVISION"] = "a" * 40
+        env["AVIARY_BUILD_STATE"] = "clean"
+        env["GIT_DIR"] = str(root / "not-a-repository")
         def build(path, release=False):
             run("cargo", "build", "--offline", *( ["--release"] if release else []), cwd=path, env=env)
             return run(str(root / "target" / ("release" if release else "debug") / "provenance-fixture"), cwd=path)

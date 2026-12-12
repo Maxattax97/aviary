@@ -985,3 +985,8 @@ that link separately from shared activity and message reply relationships.
 When the optional link would exceed the frame limit, history retains the message
 and `get_followup` remains the explicit source lookup. Older services omit the
 field; clients must not infer a direct link from matching activity alone.
+
+Build provenance always overrides inherited metadata variables, including when
+Git is unavailable, and ignores caller-supplied Git environment redirection
+when identifying the checkout. Unknown provenance therefore cannot be replaced
+by an unrelated inherited revision or clean-state label.
