@@ -4,6 +4,7 @@ import argparse
 import queue
 import threading
 import tkinter as tk
+import uuid
 from tkinter import ttk
 
 from operator_client import Client
@@ -20,6 +21,8 @@ class OperatorApp:
         self.next_offset = None
         self.busy = False
         self.unknown_id = None
+        self.feedback_retry = None
+        self.source_current = None
         root.title("Aviary reference operator")
         root.geometry("850x600")
         outer = ttk.Frame(root, padding=10)
@@ -32,6 +35,8 @@ class OperatorApp:
         self.waiting_button.pack(side="left")
         self.notices_button = ttk.Button(toolbar, text="Notices", command=lambda: self.set_mode("notices"))
         self.notices_button.pack(side="left")
+        self.sources_button = ttk.Button(toolbar, text="Sources", command=lambda: self.set_mode("sources"))
+        self.sources_button.pack(side="left")
         self.refresh_button = ttk.Button(toolbar, text="Refresh", command=self.refresh)
         self.refresh_button.pack(side="left")
         self.previous_button = ttk.Button(toolbar, text="First page", command=self.previous)
@@ -66,10 +71,19 @@ class OperatorApp:
         self.custom_button.pack(anchor="w", pady=4)
         self.check_button = ttk.Button(right, text="Check answer status", command=self.check_answer)
         self.check_button.pack(anchor="w", pady=4)
+        self.feedback_frame = ttk.Frame(right)
+        self.feedback_note = ttk.Entry(self.feedback_frame)
+        self.feedback_note.pack(fill="x")
+        self.mark_button = ttk.Button(self.feedback_frame, text="Mark source unhelpful (note required)", command=lambda: self.send_feedback(True))
+        self.mark_button.pack(anchor="w")
+        self.clear_button = ttk.Button(self.feedback_frame, text="Clear source feedback", command=lambda: self.send_feedback(False))
+        self.clear_button.pack(anchor="w")
+        self.retry_feedback_button = ttk.Button(self.feedback_frame, text="Retry feedback", command=self.retry_feedback)
+        self.retry_feedback_button.pack(anchor="w")
         self.root.after(50, self.process_events)
         self.refresh()
 
-    def submit(self, operation, callback, *, answering=False):
+    def submit(self, operation, callback, *, answering=False, feedback=False):
         if self.busy:
             return
         self.busy = True
@@ -82,9 +96,11 @@ class OperatorApp:
                 result = client.call(operation)
                 if answering and (type(result.get("id")) is not int or result["id"] != operation["id"]):
                     raise RuntimeError("invalid answer receipt")
-                self.events.put((callback, result, None, answering))
+                if feedback and (type(result.get("id")) is not int or result["id"] <= 0 or any(result.get(key) != operation[key] for key in ("source", "unhelpful", "note"))):
+                    raise RuntimeError("invalid feedback receipt")
+                self.events.put((callback, result, None, answering, feedback))
             except Exception as exc:
-                self.events.put((callback, None, str(exc), answering))
+                self.events.put((callback, None, str(exc), answering, feedback))
             finally:
                 if client is not None:
                     client.close()
@@ -93,13 +109,13 @@ class OperatorApp:
     def process_events(self):
         try:
             while True:
-                callback, result, error, answering = self.events.get_nowait()
+                callback, result, error, answering, feedback = self.events.get_nowait()
                 self.busy = False
                 self.update_controls()
                 if error:
                     if answering:
                         self.unknown_id = self.current["id"]
-                    self.status.set(("Answer outcome may be unknown; check status before retrying: " if answering else "Request failed: ") + error)
+                    self.status.set(("Answer outcome may be unknown; check status before retrying: " if answering else "Feedback outcome may be unknown; retry unchanged: " if feedback else "Request failed: ") + error)
                 else:
                     callback(result)
                 self.update_controls()
@@ -108,30 +124,40 @@ class OperatorApp:
         self.root.after(50, self.process_events)
 
     def update_controls(self):
-        locked = self.busy or self.unknown_id is not None
-        for widget in (self.decisions_button, self.waiting_button, self.notices_button, self.refresh_button, self.listbox, self.options, self.custom):
+        if self.mode == "sources":
+            if not self.feedback_frame.winfo_ismapped():
+                self.feedback_frame.pack(fill="x")
+        else:
+            self.feedback_frame.pack_forget()
+        locked = self.busy or self.unknown_id is not None or self.feedback_retry is not None
+        for widget in (self.decisions_button, self.waiting_button, self.notices_button, self.sources_button, self.refresh_button, self.listbox, self.options, self.custom, self.feedback_note):
             widget.configure(state="disabled" if locked else "normal")
         self.previous_button.configure(state="normal" if not locked and self.offset > 0 else "disabled")
         self.next_button.configure(state="normal" if not locked and self.next_offset is not None else "disabled")
+        source_state = "normal" if not locked and self.mode == "sources" and self.source_current is not None else "disabled"
+        self.mark_button.configure(state=source_state)
+        self.clear_button.configure(state=source_state)
+        self.retry_feedback_button.configure(state="normal" if not self.busy and self.feedback_retry is not None else "disabled")
         self.check_button.configure(state="normal" if not self.busy and self.unknown_id is not None else "disabled")
         state = "normal" if not locked and self.current is not None else "disabled"
         self.answer_button.configure(state=state)
         self.custom_button.configure(state=state)
 
     def set_mode(self, mode):
-        if self.busy or self.unknown_id is not None:
+        if self.busy or self.unknown_id is not None or self.feedback_retry is not None:
             return
         if self.mode != mode:
             self.mode = mode
             self.items = []
             self.current = None
+            self.source_current = None
             self.offset = 0
             self.next_offset = None
             self.listbox.delete(0, "end")
             self.options.delete(0, "end")
             self.custom.delete(0, "end")
             self.show_detail("")
-            self.list_title.set({"decisions": "Pending decisions", "waiting": "Awaiting responses (not delivery failures)", "notices": "Open notices"}[mode])
+            self.list_title.set({"decisions": "Pending decisions", "waiting": "Awaiting responses (not delivery failures)", "notices": "Open notices", "sources": "Source activity (lifetime counts)"}[mode])
             self.update_controls()
         self.load_page(0)
 
@@ -139,20 +165,21 @@ class OperatorApp:
         def loaded(result):
             self.offset = offset
             self.next_offset = result["next_offset"]
-            field = {"decisions": "requests", "waiting": "messages", "notices": "notices"}[self.mode]
+            field = {"decisions": "requests", "waiting": "messages", "notices": "notices", "sources": "sources"}[self.mode]
             self.items = result[field]
-            self.list_title.set({"decisions": "Pending decisions", "waiting": "Awaiting responses (not delivery failures)", "notices": "Open notices"}[self.mode])
+            self.list_title.set({"decisions": "Pending decisions", "waiting": "Awaiting responses (not delivery failures)", "notices": "Open notices", "sources": "Source activity (lifetime counts)"}[self.mode])
             self.current = None
+            self.source_current = None
             self.listbox.delete(0, "end")
             self.options.delete(0, "end")
             self.custom.delete(0, "end")
             self.show_detail("")
             for item in self.items:
                 text = (item["request"]["question"] if self.mode == "decisions" else
-                        item["message"]["body"] if self.mode == "waiting" else item["notice"]["work"])
-                self.listbox.insert("end", f'{item["id"]}: {text}')
+                        item["message"]["body"] if self.mode == "waiting" else item["notice"]["work"] if self.mode == "notices" else item["source"])
+                self.listbox.insert("end", f'{item["id"]}: {text}' if self.mode != "sources" else f'{text}: {item["messages"]} messages')
             self.status.set(f'{len(self.items)} records on this page; pages can change')
-        op = {"decisions": "decision_queue", "waiting": "unanswered_messages_page", "notices": "notices_page"}[self.mode]
+        op = {"decisions": "decision_queue", "waiting": "unanswered_messages_page", "notices": "notices_page", "sources": "source_attention_page"}[self.mode]
         self.submit({"op": op, "offset": offset}, loaded)
 
     def refresh(self):
@@ -174,7 +201,7 @@ class OperatorApp:
 
     def select(self, _event=None):
         selection = self.listbox.curselection()
-        if self.busy or self.unknown_id is not None or not selection:
+        if self.busy or self.unknown_id is not None or self.feedback_retry is not None or not selection:
             return
         selected_item = self.items[selection[0]]
         if self.mode != "decisions":
@@ -185,6 +212,14 @@ class OperatorApp:
                 target = message["target"]["name"]
                 self.show_detail(f'Awaiting response (delivery status unknown)\n\nFrom: {message["sender"]}\nTo: {target}\nChannel: {message["channel"]}\n\nMessage:\n{message["body"]}\n\nContext:\n{message.get("context") or "(none)"}')
                 self.status.set("No response is recorded; this does not establish a delivery failure")
+            elif self.mode == "sources":
+                self.source_current = selected_item["source"]
+                self.feedback_note.delete(0, "end")
+                feedback = selected_item["feedback"]
+                detail = (f'Source: {self.source_current}\n\nLifetime retained records:\nMessages: {selected_item["messages"]}\nDecisions: {selected_item["decisions"]}\nNotices: {selected_item["notices"]}\n\n'
+                          + (f'Operator feedback: {"unhelpful" if feedback["unhelpful"] else "cleared"}\nNote: {feedback["note"]}' if feedback else 'Operator feedback: none'))
+                self.show_detail(detail)
+                self.status.set("Counts are retained records, not a rate or automatic quality judgment")
             else:
                 notice = selected_item["notice"]
                 self.show_detail(f'Notice from: {notice["agent"]}\n\nWork:\n{notice["work"]}\n\nResult:\n{notice["result"]}')
@@ -220,6 +255,28 @@ class OperatorApp:
             self.status.set("Select a decision and enter a custom answer first")
             return
         self.send_answer({"op": "answer_custom", "id": self.current["id"], "value": value})
+
+    def send_feedback(self, unhelpful):
+        if self.busy or self.feedback_retry is not None or self.source_current is None:
+            return
+        note = self.feedback_note.get()
+        if len(self.source_current.encode("utf-8")) > 256 or len(note.encode("utf-8")) > 4096:
+            self.status.set("Source must fit 256 bytes and note must fit 4096 bytes")
+            return
+        if unhelpful and not note.strip():
+            self.status.set("Enter a reason before marking a source unhelpful")
+            return
+        self.feedback_retry = {"op": "set_source_feedback", "identity": uuid.uuid4().hex,
+                               "source": self.source_current, "unhelpful": unhelpful, "note": note}
+        self.retry_feedback()
+
+    def retry_feedback(self):
+        if self.feedback_retry is None or self.busy:
+            return
+        def accepted(_result):
+            self.feedback_retry = None
+            self.status.set("Feedback recorded; refresh to see current state")
+        self.submit(self.feedback_retry, accepted, feedback=True)
 
     def check_answer(self):
         if self.unknown_id is None:

@@ -6,6 +6,7 @@ mod notice_order;
 mod peer_exchange;
 mod queue;
 mod seen;
+mod source_attention;
 
 use std::time::Duration;
 
@@ -136,7 +137,7 @@ impl Storage {
     }
 
     async fn migrate(pool: &SqlitePool) -> Result<()> {
-        const CURRENT_SCHEMA_VERSION: i64 = 19;
+        const CURRENT_SCHEMA_VERSION: i64 = 20;
         let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
         let version: i64 = sqlx::query_scalar("PRAGMA user_version")
             .fetch_one(&mut *tx)
@@ -352,6 +353,15 @@ impl Storage {
                 .execute(&mut *tx)
                 .await?;
         }
+        if version < 20 {
+            sqlx::query("CREATE TABLE source_feedback (id INTEGER PRIMARY KEY, identity TEXT NOT NULL UNIQUE, source TEXT NOT NULL, unhelpful INTEGER NOT NULL CHECK(unhelpful IN (0,1)), note TEXT NOT NULL, recorded_at INTEGER NOT NULL DEFAULT (unixepoch()))").execute(&mut *tx).await?;
+            sqlx::query("CREATE INDEX source_feedback_latest ON source_feedback(source,id DESC)")
+                .execute(&mut *tx)
+                .await?;
+            sqlx::query("PRAGMA user_version = 20")
+                .execute(&mut *tx)
+                .await?;
+        }
         tx.commit().await?;
         Ok(())
     }
@@ -372,6 +382,16 @@ impl Storage {
             Operation::DiscoverCapabilities { capability, offset } => {
                 self.discover_capabilities(capability, offset).await
             }
+            Operation::SetSourceFeedback {
+                identity,
+                source,
+                unhelpful,
+                note,
+            } => {
+                self.set_source_feedback(identity, source, unhelpful, note)
+                    .await
+            }
+            Operation::SourceAttentionPage { offset } => self.source_attention_page(offset).await,
             Operation::ReportDeliveryRejection { report } => {
                 self.report_delivery_rejection(report).await
             }
@@ -4427,7 +4447,7 @@ mod tests {
         )
         .fetch_one(&second.pool)
         .await?;
-        assert_eq!(version, 19);
+        assert_eq!(version, 20);
         assert_eq!(keys, 1);
         assert_eq!(positions, 1);
         first.pool.close().await;

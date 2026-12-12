@@ -81,6 +81,16 @@ pub enum Operation {
         #[serde(default)]
         offset: usize,
     },
+    SetSourceFeedback {
+        identity: String,
+        source: String,
+        unhelpful: bool,
+        note: String,
+    },
+    SourceAttentionPage {
+        #[serde(default)]
+        offset: usize,
+    },
     ReportDeliveryRejection {
         report: DeliveryRejectionReport,
     },

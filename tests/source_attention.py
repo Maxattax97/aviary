@@ -1,0 +1,52 @@
+#!/usr/bin/env python3
+"""Exercise source counts, explicit feedback, retry and schema upgrade."""
+import sqlite3
+from pathlib import Path
+from support import Service
+from terminal_reconnect import restart, stop
+
+
+def main():
+    with Service() as service:
+        service.call({"op": "create_channel", "channel": {"name": "team", "members": ["a", "b"]}})
+        for i in range(2):
+            service.call({"op": "send_message", "message": {"identity": f"msg-{i}", "channel": "team", "sender": "a", "target": {"kind": "participant", "name": "b"}, "body": "Hello"}})
+        service.call({"op": "send_message", "message": {"identity": "msg-b", "channel": "team", "sender": "b", "target": {"kind": "participant", "name": "a"}, "body": "Hi"}})
+        service.call({"op": "submit", "request": {"identity": "d", "agent": "b", "question": "Choose", "options": []}})
+        service.call({"op": "submit_notice", "notice": {"identity": "n", "agent": "a", "work": "Work", "result": "Done"}})
+        report = {"op": "set_source_feedback", "identity": "feedback-1", "source": "b", "unhelpful": True, "note": "Duplicates"}
+        receipt = service.call(report)
+        assert service.call(report) == receipt
+        assert service.run(dict(report, note="different")).returncode != 0
+        sources = service.call({"op": "source_attention_page"})["sources"]
+        assert [(s["source"], s["messages"], s["decisions"], s["notices"]) for s in sources] == [("a", 2, 0, 1), ("b", 1, 1, 0)]
+        assert sources[1]["feedback"]["note"] == "Duplicates"
+        clear = dict(report, identity="feedback-2", unhelpful=False, note="Reviewed")
+        service.call(clear)
+        assert service.call(report) == receipt  # Old retry must not reverse newer feedback.
+        assert not service.call({"op": "source_attention_page"})["sources"][1]["feedback"]["unhelpful"]
+        stop(service)
+        restart(service)
+        assert service.call(clear)["unhelpful"] is False
+    with Service() as service:
+        for i in range(101):
+            service.call({"op": "set_source_feedback", "identity": f"page-feedback-{i}", "source": f"agent-{i:03}", "unhelpful": True, "note": "Needs review"})
+        first = service.call({"op": "source_attention_page"})
+        assert len(first["sources"]) == 100 and first["next_offset"] == 100
+        second = service.call({"op": "source_attention_page", "offset": first["next_offset"]})
+        assert len(second["sources"]) == 1 and second["next_offset"] is None
+        assert second["sources"][0]["source"] == "agent-100"
+    with Service() as service:
+        decision = service.call({"op": "submit", "request": {"identity": "legacy", "agent": "legacy-agent", "question": "Retain?", "options": []}})["id"]
+        stop(service)
+        with sqlite3.connect(Path(service.directory.name) / "state.sqlite") as db:
+            db.execute("DROP TABLE source_feedback")
+            db.execute("PRAGMA user_version=19")
+        restart(service)
+        assert service.call({"op": "get", "id": decision})["answer"] is None
+        assert service.call({"op": "source_attention_page"})["sources"][0]["source"] == "legacy-agent"
+    print("Source counts, feedback, retry, restart and schema 19 upgrade passed")
+
+
+if __name__ == "__main__":
+    main()

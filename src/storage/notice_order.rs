@@ -84,6 +84,9 @@ mod tests {
         let id = db.submit_notice(notice).await?["id"]
             .as_i64()
             .ok_or("missing id")?;
+        sqlx::query("DROP TABLE source_feedback")
+            .execute(&db.pool)
+            .await?;
         sqlx::query("DROP TABLE capability_reports")
             .execute(&db.pool)
             .await?;

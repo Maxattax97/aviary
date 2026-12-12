@@ -119,6 +119,9 @@ impl Storage {
 
 #[cfg(test)]
 pub(super) async fn remove_for_legacy_fixture(pool: &sqlx::SqlitePool) -> Result<()> {
+    sqlx::query("DROP TABLE source_feedback")
+        .execute(pool)
+        .await?;
     sqlx::query("DROP TABLE capability_reports")
         .execute(pool)
         .await?;
