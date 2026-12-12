@@ -16,6 +16,10 @@ def main():
         expected.add(("message", message))
         notice = service.call({"op": "submit_notice", "notice": {"identity": "source-exact-notice", "agent": "alpha", "work": "Work", "result": "Done"}})["id"]
         expected.add(("notice", notice))
+        unusual = "alpha\0tail"
+        unusual_id = service.call({"op": "submit", "request": {"identity": "source-nul", "agent": unusual, "question": "Embedded NUL", "options": []}})["id"]
+        unusual_page = service.call({"op": "source_records_page", "source": unusual})
+        assert [(item["id"], item["sender"]) for item in unusual_page["items"]] == [(unusual_id, unusual)]
         query = {"op": "source_records_page", "source": "alpha"}
         first = service.call(query)
         assert first["source"] == "alpha" and len(first["items"]) == 25 and first["next_after"] is not None

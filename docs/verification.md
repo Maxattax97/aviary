@@ -2862,3 +2862,7 @@ An intermittent correction-terminal exit was reproduced as a panic when an earli
 ### Exact-source record navigation (local verification)
 
 `source_records.py` checked exact case-sensitive matching across decision, message and notice records, cursor paging and restart. `source_records_terminal.py` and `source_attention_terminal.py` exercised navigation from source activity through history and back; `source_records_compat.py` checked unsupported and mismatched responses fail closed. `search_records.py`, `terminal_pty.py`, `skill_smoke.py`, and `cargo test --locked -- --test-threads=1` passed. The first `terminal_pty.py` run timed out waiting for notice dismissal after a page shift; a standalone rerun passed. Pages are independent snapshots ordered by kind and ID; remote and representative operator acceptance remain open.
+
+### Exact-source label and refresh follow-up
+
+`source_records.py` exercised an exact source label containing an embedded NUL. `source_records_terminal.py` exercised a live arrival and service restart while viewing source records, and `source_records_compat.py` checked incompatible responses. `cargo test --locked -- --test-threads=1`, `terminal_pty.py`, and `skill_smoke.py` passed. Remote and representative operator acceptance remain open.

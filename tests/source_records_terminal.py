@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Navigate exact-source records across pages and into history."""
 from support import Service, Terminal
+from terminal_reconnect import restart, stop
 
 
 def main():
@@ -21,6 +22,12 @@ def main():
             assert b"alpha misleading" not in screen
             terminal.send("n")
             terminal.expect("Alpha item 25")
+            service.call({"op": "send_message", "message": {"identity": "source-ui-arrival", "channel": "team", "sender": "alpha", "target": {"kind": "participant", "name": "beta"}, "body": "Alpha item 27"}})
+            terminal.expect("Alpha item 27", timeout=10)
+            stop(service)
+            terminal.expect("Search unavailable", timeout=8)
+            restart(service)
+            terminal.expect("Alpha item 27", timeout=12)
             terminal.send("\r")
             terminal.expect("History | messages")
             terminal.expect("Alpha item 25")

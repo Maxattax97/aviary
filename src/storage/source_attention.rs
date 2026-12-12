@@ -69,11 +69,11 @@ impl Storage {
         }
         let rank = after.map_or(-1_i64, |cursor| i64::from(cursor.kind.rank()));
         let id = after.map_or(0, |cursor| cursor.id);
-        let mut rows: Vec<(i64, i64, String, String, String)> = sqlx::query_as(r#"
-SELECT kind,id,sender,body,context FROM (
- SELECT 0 AS kind,id,substr(json_extract(payload,'$.agent'),1,160) AS sender,substr(json_extract(payload,'$.question'),1,160) AS body,substr(coalesce(json_extract(payload,'$.context'),''),1,160) AS context FROM requests WHERE json_extract(payload,'$.agent')=?1
- UNION ALL SELECT 1,id,substr(json_extract(payload,'$.sender'),1,160),substr(json_extract(payload,'$.body'),1,160),substr(coalesce(json_extract(payload,'$.context'),''),1,160) FROM messages WHERE json_extract(payload,'$.sender')=?1
- UNION ALL SELECT 2,id,substr(json_extract(payload,'$.agent'),1,160),substr(json_extract(payload,'$.work'),1,160),substr(coalesce(json_extract(payload,'$.result'),''),1,160) FROM completion_notices WHERE json_extract(payload,'$.agent')=?1
+        let mut rows: Vec<(i64, i64, String, String)> = sqlx::query_as(r#"
+SELECT kind,id,body,context FROM (
+ SELECT 0 AS kind,id,substr(json_extract(payload,'$.question'),1,160) AS body,substr(coalesce(json_extract(payload,'$.context'),''),1,160) AS context FROM requests WHERE json_extract(payload,'$.agent')=?1
+ UNION ALL SELECT 1,id,substr(json_extract(payload,'$.body'),1,160),substr(coalesce(json_extract(payload,'$.context'),''),1,160) FROM messages WHERE json_extract(payload,'$.sender')=?1
+ UNION ALL SELECT 2,id,substr(json_extract(payload,'$.work'),1,160),substr(coalesce(json_extract(payload,'$.result'),''),1,160) FROM completion_notices WHERE json_extract(payload,'$.agent')=?1
 ) WHERE kind > ?2 OR (kind = ?2 AND id > ?3) ORDER BY kind,id LIMIT 26
 "#).bind(&source).bind(rank).bind(id).fetch_all(&self.pool).await?;
         let more = rows.len() > 25;
@@ -98,7 +98,8 @@ SELECT kind,id,sender,body,context FROM (
         } else {
             None
         };
-        let items = rows.into_iter().map(|(rank,id,sender,body,context)| -> Result<Value> { Ok(json!({"kind":kind(rank)?,"id":id,"sender":sender,"body":body,"context":context})) }).collect::<Result<Vec<_>>>()?;
+        let sender: String = source.chars().take(160).collect();
+        let items = rows.into_iter().map(|(rank,id,body,context)| -> Result<Value> { Ok(json!({"kind":kind(rank)?,"id":id,"sender":sender,"body":body,"context":context})) }).collect::<Result<Vec<_>>>()?;
         Ok(json!({"source":source,"items":items,"next_after":next_after}))
     }
 
