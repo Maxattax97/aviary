@@ -47,6 +47,7 @@ def main():
                         if operation["op"] == "activity_timeline_page":
                             operation.pop("include_transitions", None)  # Simulate a version-21 service.
                             operation.pop("include_corrections", None)
+                            operation.pop("include_recipient_states", None)
                             calls.append(operation)
                         dealer.send(request["correlation"], operation, version=2)
                         response = dealer.receive(version=2)

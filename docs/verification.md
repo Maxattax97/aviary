@@ -2854,3 +2854,7 @@ An intermittent correction-terminal exit was reproduced as a panic when an earli
 ### Seen state in the unhandled inbox (local verification)
 
 `inbox_pending_terminal.py` marked an unhandled message seen, confirmed recipient state was unchanged, checked legacy and opt-in page shapes, and verified persistence after restart. `inbox_pending_seen_legacy.py` confirmed missing metadata stays unknown, and `inbox_pending_seen_invalid.py` rejected malformed metadata. `inbox_pending_page_recovery.py`, `message_state.py`, `terminal_pty.py`, `skill_smoke.py`, and `cargo test --locked -- --test-threads=1` passed. Remote and representative operator acceptance remain open.
+
+### Recipient-state timeline events (local verification)
+
+`timeline_recipient_states.py` checked multiple recipient claims, equal-time sequence ordering, unchanged retries, direct handling without a fabricated read, bounded pages, Unicode labels, transactional rollback of state changes and handling with a reply, and preservation of schema-23 timeline records and pre-upgrade state. `timeline_recipient_live.py` checked an open timeline and reconnect; `timeline_recipient_compat.py` simulated a schema-23 response without the new capability. Existing timeline, migration, message-state, terminal and skill checks and `cargo test --locked -- --test-threads=1` passed. Schema 24 prevents older services opening the upgraded database. Events are participant claims; OS-crash, remote and representative operator acceptance remain open.

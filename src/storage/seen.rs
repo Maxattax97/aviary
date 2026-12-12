@@ -119,6 +119,12 @@ impl Storage {
 
 #[cfg(test)]
 pub(super) async fn remove_for_legacy_fixture(pool: &sqlx::SqlitePool) -> Result<()> {
+    sqlx::query("DROP TRIGGER IF EXISTS timeline_recipient_insert")
+        .execute(pool)
+        .await?;
+    sqlx::query("DROP TRIGGER IF EXISTS timeline_recipient_update")
+        .execute(pool)
+        .await?;
     sqlx::query("DROP TRIGGER IF EXISTS timeline_correction")
         .execute(pool)
         .await?;

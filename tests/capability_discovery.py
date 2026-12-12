@@ -58,6 +58,8 @@ def main():
         decision = service.call({"op": "submit", "request": {"identity": "cap-legacy", "agent": "a", "question": "Retain", "options": []}})["id"]
         stop(service)
         with sqlite3.connect(Path(service.directory.name) / "state.sqlite") as db:
+            db.execute("DROP TRIGGER IF EXISTS timeline_recipient_insert")
+            db.execute("DROP TRIGGER IF EXISTS timeline_recipient_update")
             db.execute("DROP TRIGGER timeline_correction")
             db.execute("DROP TRIGGER timeline_correction_ack")
             db.execute("DROP TRIGGER timeline_answer")

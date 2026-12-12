@@ -638,6 +638,7 @@ async fn fetch_history(
                 offset,
                 include_transitions: true,
                 include_corrections: true,
+                include_recipient_states: true,
             },
             READ_TIMEOUT_MS,
         )
@@ -668,6 +669,15 @@ async fn fetch_history(
         {
             return Err(crate::error::AppError::Task(
                 "Timeline corrections unavailable; upgrade the service".into(),
+            ));
+        }
+        if response
+            .get("includes_recipient_states")
+            .and_then(serde_json::Value::as_bool)
+            != Some(true)
+        {
+            return Err(crate::error::AppError::Task(
+                "Timeline recipient states unavailable; upgrade the service".into(),
             ));
         }
         let items = response
@@ -757,6 +767,11 @@ async fn fetch_history(
                                     .and_then(serde_json::Value::as_str)
                                     .is_some_and(|v| !v.is_empty())
                         }),
+                    (Some("recipient_read" | "recipient_handled"), Some("message")) => record
+                        .and_then(|r| r.get("recipient_state"))
+                        .and_then(|state| state.get("participant"))
+                        .and_then(serde_json::Value::as_str)
+                        .is_some_and(|participant| !participant.is_empty()),
                     (Some("dismissed"), Some("notice")) => {
                         record
                             .and_then(|r| r.get("dismissed"))
@@ -8454,7 +8469,10 @@ Ctrl-G opens help anywhere; Ctrl-C quits", view.keybindings.label("inbox"), view
                         .and_then(serde_json::Value::as_i64)
                         .map_or_else(
                             || "Legacy order and time unknown".to_owned(),
-                            |time| format!("Service receipt time: {time} (Unix seconds)"),
+                            |time| {
+                                let label = if item["event_type"].as_str() == Some("created") { "Service receipt time" } else { "Event recorded time" };
+                                format!("{label}: {time} (Unix seconds)")
+                            },
                         );
                     let record = &item["record"];
                     match item.get("event_type").and_then(serde_json::Value::as_str) {
@@ -8490,6 +8508,11 @@ Ctrl-G opens help anywhere; Ctrl-C quits", view.keybindings.label("inbox"), view
                         Some("correction_acknowledged") => {
                             let correction = &record["correction"];
                             format!("{time}\nCorrection #{} acknowledged by {}\nAcknowledgment is a participant claim; action or rollback is not established.", correction["correction_id"].as_i64().expect("validated correction id"), safe(correction["recipient"].as_str().expect("validated correction recipient")))
+                        }
+                        Some("recipient_read" | "recipient_handled") => {
+                            let participant = record["recipient_state"]["participant"].as_str().expect("validated recipient state participant");
+                            let state = if item["event_type"].as_str() == Some("recipient_read") { "read" } else { "handled" };
+                            format!("{time}\nMessage #{} · {} recorded as {state}\nRecipient state is a participant claim.", record["id"].as_i64().expect("validated message id"), safe(participant))
                         }
                         Some("dismissed") => format!(
                             "{time}\nNotice #{} dismissed",

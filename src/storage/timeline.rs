@@ -15,8 +15,9 @@ impl Storage {
         offset: usize,
         include_transitions: bool,
         include_corrections: bool,
+        include_recipient_states: bool,
     ) -> Result<Value> {
-        if id <= 0 || (include_corrections && !include_transitions) {
+        if id <= 0 || ((include_corrections || include_recipient_states) && !include_transitions) {
             return Err(AppError::InvalidRequest);
         }
         let offset = i64::try_from(offset).map_err(|_| AppError::InvalidRequest)?;
@@ -72,8 +73,8 @@ FROM timeline_records t JOIN completion_notices n ON t.kind='notice' AND t.recor
 WHERE (t.kind=?1 AND n.id=?2)
    OR (?1='message' AND n.id=(SELECT source_id FROM message_followups WHERE message_id=?2 AND source_kind='notice'))
    OR (?3 IS NOT NULL AND json_extract(n.payload,'$.activity')=?3)
-) WHERE (?5 OR event_type='created') AND (?6 OR event_type NOT IN ('correction_created','correction_acknowledged')) ORDER BY recorded_at IS NOT NULL, recorded_at, sequence LIMIT 101 OFFSET ?4
-"#).bind(root_kind).bind(id).bind(activity).bind(offset).bind(include_transitions).bind(include_corrections).fetch(&mut *tx);
+) WHERE (?5 OR event_type='created') AND (?6 OR event_type NOT IN ('correction_created','correction_acknowledged')) AND (?7 OR event_type NOT IN ('recipient_read','recipient_handled')) ORDER BY recorded_at IS NOT NULL, recorded_at, sequence LIMIT 101 OFFSET ?4
+"#).bind(root_kind).bind(id).bind(activity).bind(offset).bind(include_transitions).bind(include_corrections).bind(include_recipient_states).fetch(&mut *tx);
         let mut page =
             PageBuilder::new(usize::try_from(offset).map_err(|_| AppError::InvalidRequest)?);
         let mut count = 0;
@@ -96,7 +97,13 @@ WHERE (t.kind=?1 AND n.id=?2)
                 more = true;
                 break;
             }
-            let record = if matches!(
+            let record = if matches!(event_type.as_str(), "recipient_read" | "recipient_handled")
+                && item_kind == "message"
+            {
+                let state: Value =
+                    serde_json::from_str(&event_payload.ok_or(AppError::InvalidFrame)?)?;
+                json!({"id":record_id,"recipient_state":state})
+            } else if matches!(
                 event_type.as_str(),
                 "correction_created" | "correction_acknowledged"
             ) && item_kind == "decision"
@@ -149,6 +156,9 @@ WHERE (t.kind=?1 AND n.id=?2)
         }
         if include_corrections {
             object.insert("includes_corrections".into(), json!(true));
+        }
+        if include_recipient_states {
+            object.insert("includes_recipient_states".into(), json!(true));
         }
         Ok(result)
     }

@@ -75,7 +75,7 @@ def main():
         service.call({"op": "answer_custom", "id": old, "value": "Earlier"})
         stop(service)
         with sqlite3.connect(Path(service.directory.name) / "state.sqlite") as db:
-            for trigger in ("timeline_decision", "timeline_message", "timeline_notice", "timeline_answer", "timeline_dismiss", "timeline_correction", "timeline_correction_ack"):
+            for trigger in ("timeline_decision", "timeline_message", "timeline_notice", "timeline_answer", "timeline_dismiss", "timeline_correction", "timeline_correction_ack", "timeline_recipient_insert", "timeline_recipient_update"):
                 db.execute(f"DROP TRIGGER {trigger}")
             db.execute("ALTER TABLE timeline_records RENAME TO timeline_records_v22")
             db.execute("CREATE TABLE timeline_records (sequence INTEGER PRIMARY KEY, kind TEXT NOT NULL CHECK(kind IN ('decision','message','notice')), record_id INTEGER NOT NULL, recorded_at INTEGER, UNIQUE(kind,record_id))")
