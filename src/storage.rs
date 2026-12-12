@@ -1414,17 +1414,7 @@ impl Storage {
     }
 
     async fn report_delivery_rejection(&self, report: DeliveryRejectionReport) -> Result<Value> {
-        let valid = |value: &str, max: usize| !value.trim().is_empty() && value.len() <= max;
-        if !valid(&report.identity, 256)
-            || !valid(&report.sender, 256)
-            || !valid(&report.recipient, 256)
-            || !valid(&report.submission_identity, 256)
-            || report.identity == report.submission_identity
-            || !valid(&report.context, 4096)
-            || !valid(&report.reason, 4096)
-        {
-            return Err(AppError::InvalidRequest);
-        }
+        report.validate()?;
         // JSON string quoting preserves each supplied field unambiguously and keeps controls safe.
         let result = format!(
             "Recipient: {}\nSubmission identity: {}\nContext: {}\nReported rejection: {}",

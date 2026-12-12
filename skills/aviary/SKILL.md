@@ -76,7 +76,8 @@ and observed reason as an operator notice. Use a fresh report identity and
 retry an uncertain report unchanged. Do not label a timeout or
 lost acknowledgment as a confirmed rejection: retain and retry the original
 identity. A notice is a participant's report, not independent proof. A report
-can be submitted only when the service is reachable.
+can be submitted only when the service is reachable; it can be retained with
+`aviary outbox-stage` and retried unchanged after recovery.
 
 Reply and linked follow-up receipts may include the retained `audience_size`
 and `listener_presence: "unknown"`; older services omit these fields. An
@@ -106,7 +107,7 @@ shapes.
 
 For an outbound communication that must survive service unavailability, use
 `aviary outbox-stage FILE ADDRESS JSON` before sending, then
-`aviary outbox-send FILE`. Stage accepts `send_message`, `submit`, `submit_notice`, `reply_message`, `send_followup`, `request_clarification`, `supersede_decision`, `send_peer_followup`, `submit_correction`, `delegate_work`, and `respond_delegation` operations and retains
+`aviary outbox-send FILE`. Stage accepts `send_message`, `submit`, `submit_notice`, `report_delivery_rejection`, `reply_message`, `send_followup`, `request_clarification`, `supersede_decision`, `send_peer_followup`, `submit_correction`, `delegate_work`, and `respond_delegation` operations and retains
 the exact identity and destination in a private local file. A failed or
 interrupted send may have an unknown outcome; retry the unchanged file against
 the same service database. Record the returned acceptance receipt before

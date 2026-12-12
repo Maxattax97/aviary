@@ -40,6 +40,7 @@ fn validate(entry: &Entry) -> Result<()> {
         Operation::Submit { request } => request.validate()?,
         Operation::DelegateWork { delegation, .. } => delegation.validate()?,
         Operation::RespondDelegation { response, .. } => response.validate()?,
+        Operation::ReportDeliveryRejection { report } => report.validate()?,
         Operation::SubmitNotice { notice } => {
             if notice.identity.is_empty()
                 || notice.agent.is_empty()
@@ -224,7 +225,9 @@ pub async fn send(path: PathBuf) -> Result<Value> {
             crate::protocol::valid_message_ack(&receipt)
                 && receipt.get("request_id").and_then(Value::as_i64) == Some(reply.request_id)
         }
-        Operation::Submit { .. } | Operation::SubmitNotice { .. } => receipt
+        Operation::Submit { .. }
+        | Operation::SubmitNotice { .. }
+        | Operation::ReportDeliveryRejection { .. } => receipt
             .get("id")
             .and_then(Value::as_i64)
             .is_some_and(|id| id > 0),

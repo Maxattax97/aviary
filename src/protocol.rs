@@ -743,6 +743,23 @@ pub struct DeliveryRejectionReport {
     pub reason: String,
 }
 
+impl DeliveryRejectionReport {
+    pub fn validate(&self) -> Result<()> {
+        let valid = |value: &str, max: usize| !value.trim().is_empty() && value.len() <= max;
+        if !valid(&self.identity, 256)
+            || !valid(&self.sender, 256)
+            || !valid(&self.recipient, 256)
+            || !valid(&self.submission_identity, 256)
+            || self.identity == self.submission_identity
+            || !valid(&self.context, 4096)
+            || !valid(&self.reason, 4096)
+        {
+            return Err(AppError::InvalidRequest);
+        }
+        Ok(())
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct CompletionNotice {

@@ -2942,3 +2942,7 @@ After two timeouts at the notice-dismissal assertion, `tests/terminal_pty.py` wa
 ### Source activity in the graphical reference (SYS-129, 2026-12-12)
 
 `xvfb-run -a python3 tests/source_attention_gui.py` passed for recent and lifetime counts, missing recent fields, explicit feedback and lost-receipt retry. `tests/source_attention.py` passed locally. These checks do not establish remote or representative operator acceptance.
+
+### Retained delivery-rejection reports (SYS-132, SYS-133, 2026-12-12)
+
+`tests/outbox_rejection.py` passed local invalid-report rejection, offline retention, failed send, service recovery and identical retry producing one notice with the original context. `tests/delivery_rejection.py`, `tests/outbox.py`, `tests/outbox_receipt.py`, the locked serialized Rust suite, `tests/terminal_pty.py` and `tests/skill_smoke.py` passed. Remote and representative agent/operator acceptance remain open.
