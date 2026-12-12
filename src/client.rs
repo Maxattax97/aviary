@@ -4605,11 +4605,15 @@ impl View {
             || self.notice_view
             || (self.detail_page.is_none() && !self.editing && !self.priority_edit);
         let wrapping_list_key = queue_view
-            && self.list_focus
-            && matches!(
-                key.code,
-                KeyCode::Char('j' | 'k') | KeyCode::Up | KeyCode::Down
-            );
+            && ((self.list_focus
+                && matches!(
+                    key.code,
+                    KeyCode::Char('j' | 'k') | KeyCode::Up | KeyCode::Down
+                ))
+                || matches!(
+                    key.code,
+                    KeyCode::Char('h' | 'l') | KeyCode::Left | KeyCode::Right
+                ));
         if queue_view && key.code == KeyCode::Tab {
             self.list_focus = !self.list_focus;
             return Action::Redraw;
@@ -11549,10 +11553,23 @@ mod tests {
                 "{kind}"
             );
             assert_eq!(view.selected_index(), 0, "{kind}");
-            // Existing horizontal navigation still stops at the boundary.
+            // Horizontal navigation wraps at the same boundary.
             let action = view.key(key(KeyCode::Left));
             assert!(!matches!(action, Action::Submit(_)), "{kind}");
+            assert_eq!(view.selected_index(), 1, "{kind}");
+            view.list_focus = false;
+            assert!(
+                matches!(view.key(key(KeyCode::Right)), Action::Redraw),
+                "{kind}"
+            );
             assert_eq!(view.selected_index(), 0, "{kind}");
+            assert!(
+                matches!(view.key(key(KeyCode::Char('h'))), Action::Redraw),
+                "{kind}"
+            );
+            assert_eq!(view.selected_index(), 1, "{kind}");
+            assert!(!view.list_focus, "{kind}");
+            view.list_focus = true;
             match kind {
                 "decision" => {
                     view.request_offset = 20;

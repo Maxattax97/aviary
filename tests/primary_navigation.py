@@ -15,6 +15,8 @@ def main():
                 terminal.expect("Destination: all · group")
                 terminal.send("inm")
                 terminal.expect("inm")
+                terminal.send("\x1b[Dh")  # Left moves the composer cursor; h inserts text.
+                terminal.expect("inhm")
                 terminal.send("\x1b")
                 terminal.expect(view)
                 if view == "Decisions":
@@ -34,6 +36,8 @@ def main():
             terminal.expect("Custom answer")
             terminal.send("inm")
             terminal.expect("inm")
+            terminal.send("\x1b[Dl")
+            terminal.expect("inlm")
             assert service.call({"op": "get", "id": request_id})["answer"] is None
             terminal.send("\x1b")
             terminal.expect("Decisions")

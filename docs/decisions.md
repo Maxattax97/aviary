@@ -936,3 +936,8 @@ correction and recipient sections retain their dedicated views. History pages
 remain independently read sections in ID order, with an optional root first;
 the service does not supply a global cross-kind chronology or every direct
 source relationship in these page records.
+
+For SYS-155, horizontal queue navigation uses the same boundary wrapping and
+bounded reverse-page scan as vertical list navigation, whether the list or detail
+pane has focus. Text editors retain their own cursor and character handling;
+changing the selected record does not submit or dismiss it.

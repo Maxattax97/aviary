@@ -2570,3 +2570,16 @@ stored state and absence of that badge. `cargo test --locked`,
 `tests/terminal_pty.py` and `tests/skill_smoke.py` passed. A global cross-kind
 chronology and all direct source relationships are not supplied by the current
 history pages; representative review remains outstanding. T-163 remains OPEN.
+
+## Detail-pane queue cycling (SYS-155, 2026-12-12)
+
+`tests/detail_queue_navigation.py` passed in a local PTY with three decisions,
+inbox messages and notices large enough to span service pages. Detail-focused
+h/l wrapped from first to last and back for each kind; decisions stayed pending
+and all notices remained open. The queue state test checks horizontal and
+vertical selection and focus; `tests/primary_navigation.py` and
+`tests/answer_draft_navigation.py` passed for editor cursor and draft fidelity.
+`cargo test --locked`, `tests/terminal_pty.py` and `tests/skill_smoke.py` passed
+on rerun. The first full suite attempt again failed the unrelated sidecar lock
+reacquisition test, whose cause remains unconfirmed. Representative operator
+acceptance remains open; T-164 is not certified.
