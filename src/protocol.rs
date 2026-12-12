@@ -456,6 +456,8 @@ pub struct PendingRequest {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub project_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project_description: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub operator_seen: Option<OperatorSeen>,
 }
 

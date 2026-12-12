@@ -7834,6 +7834,23 @@ fn display_queue_at<B: Backend>(
                 ] {
                     append_property(&mut text, &mut property_labels, label, &value);
                 }
+                if let Some(project_id) = &item.project_id {
+                    append_property(
+                        &mut text,
+                        &mut property_labels,
+                        "Project:",
+                        &safe(project_id),
+                    );
+                    append_property(
+                        &mut text,
+                        &mut property_labels,
+                        "Project description:",
+                        &item
+                            .project_description
+                            .as_deref()
+                            .map_or_else(|| "unavailable".to_owned(), safe_multiline),
+                    );
+                }
                 if let Some(explanation) = &r.explanation {
                     text.push_str(&format!("Explanation: {}\n", safe_multiline(explanation)));
                 }
@@ -9160,6 +9177,7 @@ mod tests {
             total_count: None,
             due_count: None,
             project_id: None,
+            project_description: None,
             operator_seen: None,
             request: DecisionRequest {
                 identity: "test".into(),
@@ -10853,6 +10871,31 @@ mod tests {
             view.composer.as_ref().map(|c| c.fields[3].as_str()),
             Some("x?")
         );
+    }
+
+    #[test]
+    fn linked_project_without_description_is_explicitly_unavailable() -> Result<()> {
+        let mut view = View::new();
+        let mut item = request(None, 0);
+        item.project_id = Some("release".into());
+        view.update(vec![item]);
+        view.request_loaded = true;
+        let mut screen = Terminal::new(ratatui::backend::TestBackend::new(100, 30))?;
+        display_queue_at(&mut screen, &mut view, Some(100))?;
+        let output = screen
+            .backend()
+            .buffer()
+            .content
+            .chunks(100)
+            .map(|row| row.iter().map(|cell| cell.symbol()).collect::<String>())
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert!(output.contains("Project: release"), "{output}");
+        assert!(
+            output.contains("Project description: unavailable"),
+            "{output}"
+        );
+        Ok(())
     }
 
     #[test]

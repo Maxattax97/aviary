@@ -83,6 +83,7 @@ The table lists the JSON object supplied to `call` and the success result. Strin
 | Get decision | `{"op":"get","id":ID}` | `{"id":ID,"answer":null}` while pending, or an answer object below. |
 | List decision queue | `{"op":"decision_queue","offset":0}` | Returns pending requests in descending importance and position order, each with `id`, `request`, `importance`, opaque `position`, `version`, and nullable `received_at` in Unix seconds; `next_offset` traverses bounded pages. `newest_id` is the highest submitted decision ID or null. Pages are not one snapshot. |
 | List grouped decisions | `{"op":"grouped_decision_queue","offset":0}` | Returns one representative for each exact-content group with pending decisions, plus `pending_count` and `total_count` including answered originals. The highest effective priority and then queue position select the representative and group position. The original `decision_queue` remains individual. |
+
 | Read a low-priority grouped queue | `{"op":"filtered_grouped_decision_queue","max_importance":1,"offset":0}` | Read-only view of groups with a pending member at or below the supplied 0–5 effective priority. The representative is the highest-priority eligible member, then queue position; counts still describe the full group. Follow `next_offset`. Upgrade the service before using this operation; older services do not support it. |
 | Inspect a decision group | `{"op":"decision_group_page","id":ID,"offset":0}` | Returns bounded `members` pages including each original request, its requester, ID, receipt time and answer or null. Any original ID can identify the group, including an answered member. Follow `next_offset`; pages are independent snapshots. |
 | Read resurfacing policy | `{"op":"resurfacing_policy"}` | Returns `interval_seconds` (null means disabled) and `max_importance`. This service-side prototype is disabled by default. |
@@ -132,6 +133,13 @@ The table lists the JSON object supplied to `call` and the success result. Strin
 | Read history | `{"op":"history","kind":"decision","id":ID}` | `{"root":{"kind":"decision","id":ID},"activity":STRING_OR_NULL,"decisions":[...],"messages":[...],"outcomes":[...]}`; kind is `decision`, `message` or `notice`. |
 | Page history | `{"op":"history_page","kind":"message","id":ID,"section":"messages","offset":0}` | `{"id":ID,"section":"messages","messages":[...],"next_offset":N_OR_NULL}`. Section is `decisions`, `messages`, or `outcomes`; traverse each separately. Offset defaults to zero. Optional `root_first: true` puts a root first in its matching section; remaining records retain ID order. |
 | Recover notice dismissal | `{"op":"history_page","kind":"notice","id":ID,"section":"outcomes","offset":0,"root_first":true}` | The first outcome is the requested notice, including its `dismissed` flag. Confirm the ID; dismissal does not prove an action was performed. An error is not a dismissal status. |
+
+Grouped decision and grouped resurfacing results include the representative's
+optional `project_description` alongside `project_id`. The description is
+limited to 256 Unicode characters plus an ellipsis when longer. It can be absent
+when context is unavailable or a near-limit request leaves no frame space;
+clients should retain the decision and show that context is unavailable. Older
+services do not supply this field.
 
 A `REQUEST` contains required `identity`, `agent`, `question`, and `options` (an array of nonempty strings, possibly empty). Optional `importance` is 0–5 and defaults to zero. Optional `explanation`, `context`, `activity`, and `action_detail` are strings; if supplied, activity and action detail cannot be empty. Use `action_detail` for the exact command or dialog relevant to a decision. The terminal displays its control characters and backslashes as escapes; the retained value remains unchanged. Aviary records the answer and does not execute the detail. A zero-based `recommendation`, when supplied, must be in range and accompanied by a nonempty `reason`. A nonempty `reason` may also be supplied alone as agent context; empty reason strings are invalid. The operator explicitly confirms the selected answer.
 

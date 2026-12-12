@@ -915,3 +915,11 @@ Project rows reserve space for the plain status, freshness and priority before
 shortening a long ID; the selected detail shows the complete ID. Limit the
 visible project rows so details and navigation remain accessible on ordinary
 terminal heights. Full descriptions remain available in the details.
+
+For SYS-149, grouped decision and resurfacing queue results carry the selected
+original's project ID and up to 256 characters of its current description in
+the same database snapshot. Longer descriptions receive an ellipsis. If the
+extra context would exceed the response item limit, omit the description and
+keep the decision; the terminal labels missing linked context unavailable. An
+unassociated decision has no project property. Older services omit the new
+field, so the terminal likewise treats their linked description as unavailable.

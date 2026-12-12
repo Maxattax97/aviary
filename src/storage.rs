@@ -2300,6 +2300,7 @@ impl Storage {
                     total_count: None,
                     due_count: None,
                     project_id,
+                    project_description: None,
                     operator_seen: None,
                 })?;
                 if !page.push(item)? {
@@ -2365,6 +2366,7 @@ impl Storage {
                         total_count: None,
                         due_count: None,
                         project_id,
+                        project_description: None,
                         operator_seen: None,
                     })
                 },

@@ -2532,3 +2532,15 @@ as did the binary unit suite. The full `cargo test --locked`, terminal and skill
 smokes passed before the final capacity adjustment. Extremely narrow terminals,
 concurrent paging changes and representative operator review remain open;
 T-154 is not certified.
+
+## Decision project context (SYS-149, 2026-12-12)
+
+`tests/decision_project_context.py` passed locally for a linked and an unlinked
+decision, live description update, grouped resurfacing, explicit importance
+override, restart, a 300-character description, disassociation and an unlinked
+answer. The `linked_project_without_description_is_explicitly_unavailable`
+rendering test passed. The full `cargo test --locked`, terminal and skill smoke
+tests passed; after adding the separate frame-limit regression,
+`oversized_project_context_is_omitted_without_losing_the_request` passed.
+This is local PTY and service evidence, not representative operator or remote
+acceptance; T-158 remains OPEN.
