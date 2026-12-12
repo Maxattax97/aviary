@@ -1116,6 +1116,8 @@ Shared-work submission, claim, release, recovery and resolution actions can also
 
 Shared-work summary and claim-page reads provide a bounded alternative to unpaged `get_work`. Multiple-claim history is ordered by exclusive generation cursor, with each page read from one database snapshot and byte-bounded. Single-claim records expose their current active or completed claim, and explicitly mark earlier claim history incomplete. Pages across requests are not one snapshot; fenced mutations still validate the current claim.
 
+When a notice page becomes empty after earlier notices are dismissed, the terminal retains the selected notice ID while falling back to the prior page and reselects it if present there. If it is no longer on that page, the existing last-item fallback applies. A dismissal attempted while the page is loading is not submitted and reports that the operator should retry. This does not provide a cross-page snapshot or search for an item that moved to another page.
+
 Agent status and project, shared and independent work reports can be retained in the outbox. The receipt must identify the accepted report and match its supplied target and fields. Reports become latest in acceptance order, so callers must order previously unaccepted updates for the same target; an identical retry of an accepted report returns its original receipt without creating a later update.
 
 Atomic message handling, with or without its optional linked reply, can be retained in the outbox. Receipt validation requires the requested message and participant, handled state, and a positive reply ID when a reply was requested or null otherwise. The service remains responsible for validating recipient and response state at submission.

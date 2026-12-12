@@ -2966,3 +2966,7 @@ After two timeouts at the notice-dismissal assertion, `tests/terminal_pty.py` wa
 ### Bounded shared-work claims (SYS-094, 2026-12-12)
 
 `tests/work_claims_page.py` passed local summary and cursor traversal of 106 multiple-policy claims, including five large results exceeding the old unpaged response limit, after service restart; it also checked single-policy active and completed claims and explicit incomplete history. `tests/outbox_shared_work.py`, `tests/shared_work_overview.py`, the serialized locked Rust suite and `tests/skill_smoke.py` passed. `tests/terminal_pty.py` passed once, timed out once at notice selection after a page shift, then passed standalone; the intermittent notice issue remains unresolved. Remote, OS-crash and representative acceptance remain open.
+
+### Notice page fallback (SYS-147, 2026-12-12)
+
+The Rust selection test exercises an emptied notice page, preserves a non-last selected notice on the fallback page, rejects dismissal while loading with a retry message, and targets that same notice once loaded. The serialized locked Rust suite, `tests/notice_order.py`, `tests/terminal_pty.py` and `tests/skill_smoke.py` passed locally. This addresses a reproduced selection invariant; it does not establish that every cause of the previously intermittent terminal smoke timeout is resolved. A selected notice that moves beyond the fallback page is not searched for.

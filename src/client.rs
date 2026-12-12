@@ -3624,6 +3624,7 @@ struct View {
     notice_previous: Vec<usize>,
     notice_next: Option<usize>,
     notice_select_last: Option<bool>,
+    notice_fallback_id: Option<i64>,
     inbox_view: bool,
     inbox_pending: bool,
     inbox_loaded: bool,
@@ -4313,6 +4314,7 @@ impl View {
             notice_previous: Vec::new(),
             notice_next: None,
             notice_select_last: None,
+            notice_fallback_id: None,
             inbox_view: false,
             inbox_pending: false,
             inbox_loaded: false,
@@ -4453,6 +4455,11 @@ impl View {
     fn update_notices(&mut self, page: NoticePage) -> bool {
         // Dismissals on earlier pages can move the end before this offset.
         if page.notices.is_empty() && self.notice_offset > 0 {
+            self.notice_fallback_id = self
+                .notices
+                .get(self.notice_current)
+                .map(|item| item.id)
+                .or(self.notice_fallback_id);
             self.notice_offset = self.notice_previous.pop().unwrap_or(0);
             self.notice_loaded = false;
             self.notice_select_last = Some(true);
@@ -4464,10 +4471,15 @@ impl View {
             || self.notices != page.notices
             || self.notice_next != page.next_offset;
         let previous = self.notices.get(self.notice_current).map(|item| item.id);
-        let current = match self.notice_select_last.take() {
-            Some(true) => page.notices.len().saturating_sub(1),
-            Some(false) => 0,
-            None => previous
+        let fallback = self
+            .notice_fallback_id
+            .take()
+            .and_then(|id| page.notices.iter().position(|item| item.id == id));
+        let current = match (fallback, self.notice_select_last.take()) {
+            (Some(index), _) => index,
+            (None, Some(true)) => page.notices.len().saturating_sub(1),
+            (None, Some(false)) => 0,
+            (None, None) => previous
                 .and_then(|id| page.notices.iter().position(|item| item.id == id))
                 .unwrap_or(0),
         };
@@ -4487,6 +4499,7 @@ impl View {
         self.notice_previous.clear();
         self.notice_loaded = false;
         self.notice_select_last = Some(false);
+        self.notice_fallback_id = None;
         self.notice_current = 0;
         self.notice_page = 0;
     }
@@ -6799,6 +6812,9 @@ impl View {
                     if let Some(notice) = self.notices.get(self.notice_current) {
                         return Action::Submit(Operation::DismissNotice { id: notice.id });
                     }
+                }
+                KeyCode::Char('d') => {
+                    self.status = Some("Notices loading; retry dismissal when ready".into());
                 }
                 KeyCode::Char('f')
                     if self.notice_loaded && self.suspended_instruction.is_none() =>
@@ -14495,6 +14511,39 @@ mod tests {
             .status
             .as_deref()
             .is_some_and(|s| s.contains("1000 pages")));
+    }
+
+    #[test]
+    fn notice_page_shift_retains_selected_item_before_dismissal() -> Result<()> {
+        let notice = |id| serde_json::json!({"id":id,"notice":{"identity":format!("n{id}"),"agent":"a","work":format!("work {id}"),"result":"done"},"dismissed":false});
+        let page = |ids: &[i64]| -> Result<NoticePage> {
+            Ok(serde_json::from_value(
+                serde_json::json!({"notices":ids.iter().map(|id| notice(*id)).collect::<Vec<_>>(),"next_offset":null}),
+            )?)
+        };
+        let mut view = View::new();
+        view.notice_view = true;
+        view.notice_offset = 7;
+        view.notice_previous.push(0);
+        view.update_notices(page(&[8, 9, 10])?);
+        view.notice_current = 1;
+        view.update_notices(page(&[])?);
+        assert!(!view.notice_loaded);
+        assert!(!matches!(
+            view.key(key(KeyCode::Char('d'))),
+            Action::Submit(_)
+        ));
+        assert_eq!(
+            view.status.as_deref(),
+            Some("Notices loading; retry dismissal when ready")
+        );
+        view.update_notices(page(&[8, 9, 10])?);
+        assert_eq!(view.notices[view.notice_current].id, 9);
+        assert!(matches!(
+            view.key(key(KeyCode::Char('d'))),
+            Action::Submit(Operation::DismissNotice { id: 9 })
+        ));
+        Ok(())
     }
 
     #[test]
