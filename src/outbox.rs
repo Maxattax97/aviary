@@ -41,6 +41,60 @@ fn validate(entry: &Entry) -> Result<()> {
         Operation::DelegateWork { delegation, .. } => delegation.validate()?,
         Operation::RespondDelegation { response, .. } => response.validate()?,
         Operation::ReportDeliveryRejection { report } => report.validate()?,
+        Operation::SubmitWork { work } => {
+            if work.identity.is_empty()
+                || work.body.is_empty()
+                || work.activity.as_deref() == Some("")
+            {
+                return Err(AppError::InvalidRequest);
+            }
+        }
+        Operation::ClaimWork {
+            id,
+            participant,
+            identity,
+        } => {
+            if *id <= 0 || participant.is_empty() || identity.is_empty() {
+                return Err(AppError::InvalidRequest);
+            }
+        }
+        Operation::ReleaseWork {
+            id,
+            participant,
+            generation,
+            identity,
+        }
+        | Operation::RecoverClaim {
+            id,
+            participant,
+            generation,
+            identity,
+        } => {
+            if *id <= 0 || participant.is_empty() || *generation <= 0 || identity.is_empty() {
+                return Err(AppError::InvalidRequest);
+            }
+        }
+        Operation::RecoverWork { id, identity } => {
+            if *id <= 0 || identity.is_empty() {
+                return Err(AppError::InvalidRequest);
+            }
+        }
+        Operation::ResolveWork {
+            id,
+            participant,
+            generation,
+            identity,
+            result,
+        } => {
+            if *id <= 0
+                || participant.is_empty()
+                || *generation <= 0
+                || identity.is_empty()
+                || result.is_empty()
+            {
+                return Err(AppError::InvalidRequest);
+            }
+        }
         Operation::SubmitNotice { notice } => {
             if notice.identity.is_empty()
                 || notice.agent.is_empty()
@@ -217,6 +271,28 @@ pub async fn send(path: PathBuf) -> Result<Value> {
                 .is_some_and(|id| id > 0)
                 && receipt.get("decision_id").and_then(Value::as_i64) == Some(*decision_id)
         }
+        Operation::ClaimWork {
+            id, participant, ..
+        } => {
+            receipt.get("id").and_then(Value::as_i64) == Some(*id)
+                && receipt.get("participant").and_then(Value::as_str) == Some(participant.as_str())
+                && receipt
+                    .get("generation")
+                    .and_then(Value::as_i64)
+                    .is_some_and(|generation| generation > 0)
+                && receipt.get("current").and_then(Value::as_bool).is_some()
+        }
+        Operation::ReleaseWork { id, .. }
+        | Operation::RecoverWork { id, .. }
+        | Operation::RecoverClaim { id, .. } => {
+            receipt.get("id").and_then(Value::as_i64) == Some(*id)
+                && receipt.get("released").and_then(Value::as_bool) == Some(true)
+                && receipt.get("resolved").is_none_or(Value::is_boolean)
+        }
+        Operation::ResolveWork { id, .. } => {
+            receipt.get("id").and_then(Value::as_i64) == Some(*id)
+                && receipt.get("resolved").and_then(Value::as_bool).is_some()
+        }
         Operation::RespondDelegation { response, .. } => {
             crate::protocol::valid_message_ack(&receipt)
                 && receipt.get("request_id").and_then(Value::as_i64) == Some(response.request_id)
@@ -227,6 +303,7 @@ pub async fn send(path: PathBuf) -> Result<Value> {
         }
         Operation::Submit { .. }
         | Operation::SubmitNotice { .. }
+        | Operation::SubmitWork { .. }
         | Operation::ReportDeliveryRejection { .. } => receipt
             .get("id")
             .and_then(Value::as_i64)

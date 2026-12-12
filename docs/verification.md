@@ -2950,3 +2950,7 @@ After two timeouts at the notice-dismissal assertion, `tests/terminal_pty.py` wa
 ### Rejection-report receipt recovery (SYS-132, SYS-133, 2026-12-12)
 
 `tests/outbox_receipt.py` passed against a proxy that commits a rejection report but returns an invalid ID: acceptance remains unknown, the retained file stays unchanged, and an identical retry recovers one notice. The existing message case, `tests/outbox_rejection.py` and `tests/delivery_rejection.py` also passed locally. Remote and representative acceptance remain open.
+
+### Shared-work outbox (SYS-094, SYS-095, SYS-096, SYS-133, 2026-12-12)
+
+`tests/outbox_shared_work.py` passed local offline submission and retry, single and multiple claims, partial completion, targeted recovery, stale claim reconciliation and retained results. `tests/outbox_receipt.py` passed a committed claim with malformed receipt and unchanged retry. The serialized locked Rust suite, `tests/terminal_pty.py`, and `tests/skill_smoke.py` passed. Remote, OS-crash and representative agent/operator acceptance remain open.

@@ -10,9 +10,10 @@ from outbox import command
 from zeromq_interop import Dealer
 
 
-def main(report_rejection=False):
+def main(kind="message"):
     with Service() as service:
         service.call({"op": "create_channel", "channel": {"name": "team", "members": ["a", "b"]}})
+        work = service.call({"op": "submit_work", "work": {"identity": "receipt-work", "body": "Work"}})["id"] if kind == "claim" else None
         with socket.socket() as sock:
             sock.bind(("127.0.0.1", 0))
             address = f"127.0.0.1:{sock.getsockname()[1]}"
@@ -62,8 +63,10 @@ def main(report_rejection=False):
         thread.start()
         assert ready.wait(5) and not errors
         path = Path(service.directory.name) / "receipt.json"
-        if report_rejection:
+        if kind == "rejection":
             operation = {"op": "report_delivery_rejection", "report": {"identity": "rejection-retry", "sender": "a", "recipient": "b", "submission_identity": "failed-send", "context": "work-42", "reason": "explicit rejection"}}
+        elif kind == "claim":
+            operation = {"op": "claim_work", "id": work, "participant": "a", "identity": "claim-retry"}
         else:
             operation = {"op": "send_message", "message": {"identity": "receipt-retry", "channel": "team", "sender": "a", "target": {"kind": "participant", "name": "b"}, "body": "One delivery"}}
         assert command("outbox-stage", path, address, json.dumps(operation)).returncode == 0
@@ -77,13 +80,19 @@ def main(report_rejection=False):
         assert receipt["state"] == "accepted" and receipt["receipt"]["id"] > 0
         thread.join(10)
         assert not thread.is_alive() and not errors, errors
-        records = (service.call({"op": "notices_page"})["notices"] if report_rejection else
-                   service.call({"op": "inbox_page", "participant": "b"})["messages"])
-        assert len(records) == 1 and records[0]["id"] == receipt["receipt"]["id"]
+        if kind == "claim":
+            item = service.call({"op": "get_work", "id": work})
+            assert item["status"] == "claimed" and item["claimant"] == "a"
+            assert receipt["receipt"]["id"] == work and receipt["receipt"]["current"]
+        else:
+            records = (service.call({"op": "notices_page"})["notices"] if kind == "rejection" else
+                       service.call({"op": "inbox_page", "participant": "b"})["messages"])
+            assert len(records) == 1 and records[0]["id"] == receipt["receipt"]["id"]
         assert path.read_bytes() == original
     print("Malformed committed receipt stays unknown; retry recovers one accepted record")
 
 
 if __name__ == "__main__":
     main()
-    main(report_rejection=True)
+    main(kind="rejection")
+    main(kind="claim")

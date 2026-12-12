@@ -114,6 +114,13 @@ the same service database. Record the returned acceptance receipt before
 removing the file. Retention and acceptance do not mean the recipient read it.
 See the CLI reference for limits and failure details.
 
+The outbox also retains `submit_work`, `claim_work`, `release_work`,
+`recover_work`, `recover_claim`, and `resolve_work`. Save the claim's returned
+generation and participant for subsequent fenced actions. A retried claim's
+`current:false` means the original claim no longer applies; `resolved:false`
+on a multiple-claim completion means other claims remain. Retrying an old
+receipt does not make its claim current again.
+
 ## Standing approval records
 
 An operator can explicitly grant a standing approval for one exact participant
