@@ -1039,3 +1039,7 @@ Source activity uses separate lifetime counts of retained messages, decisions an
 ### Per-instruction identity and channel overrides
 
 The terminal instruction composer defaults to a generated identity and channel `all`, but allows explicit edits of each before submission. Its full escaped routing review includes the exact identity, channel and recipient, including group selection. The retained uncertain draft locks all fields and retries the identical message; editing requires discarding the uncertain action. These controls do not alter linked follow-up routing or execute the instruction, and the service still validates channel membership. Representative operator and broader terminal acceptance remain open.
+
+### Primary navigation keybindings
+
+The optional per-user JSON configuration maps the four primary navigation actions (inbox, notices, compose and overview) to distinct F1–F12 keys. The corresponding default letters are replaced in primary queue views, while subviews and text entry keep their own bindings. This narrow initial surface avoids collisions with existing editing and contextual commands. Missing configuration uses defaults; invalid, duplicate or oversized settings stop terminal startup with a diagnostic before raw mode. Configuration is read on restart, and help shows the selected keys. Broader configurable actions, terminal compatibility and representative acceptance remain open.

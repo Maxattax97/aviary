@@ -3,6 +3,7 @@
 mod build_info;
 mod client;
 mod error;
+mod keybindings;
 mod network;
 mod outbox;
 mod protocol;

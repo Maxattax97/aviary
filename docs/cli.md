@@ -81,6 +81,8 @@ In Overview (`v`), `z` opens source activity. Counts are lifetime retained recor
 
 In the terminal's new-instruction composer, Ctrl-T selects a recipient (Ctrl-D in that editor restores group), Ctrl-Y edits the generated submission identity, and Ctrl-B edits the channel. Ctrl-P shows the full escaped identity, channel and recipient across pages; Enter explicitly sends. These overrides apply to the current instruction only. An uncertain submission locks the entire draft; Enter retries the exact submitted fields and identity, and Esc asks before discarding. The service validates channel membership.
 
+To customize primary navigation, create `$XDG_CONFIG_HOME/aviary/keybindings.json` (or `$HOME/.config/aviary/keybindings.json` when XDG_CONFIG_HOME is unset). For example, `{"overview":"F1","inbox":"F2","notices":"F3","compose":"F4"}` replaces those shortcuts in the primary queue views. Each field is optional; omitted actions retain their documented defaults. The supported custom keys are unique `F1` through `F12`. Duplicate keys, unknown fields and invalid keys cause a clear startup error before raw mode; fix the file and restart. Changes are read on terminal startup. The help screen displays current primary shortcuts. Configured keys do not remap text entry or navigation inside subviews; `q`, Esc and Ctrl-C retain their usual behavior.
+
 The table lists the JSON object supplied to `call` and the success result. Strings described as required must be nonempty. An `id` is a numeric record ID returned by the service. Payload structs reject unknown fields; the outer operation envelope is provisional. Fields marked optional may be omitted. A field shown as `null` in a result is JSON null.
 
 | Operation | Input object | Success result and notes |

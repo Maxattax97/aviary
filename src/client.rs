@@ -2830,6 +2830,7 @@ impl Arrivals {
 }
 
 struct View {
+    keybindings: crate::keybindings::KeyBindings,
     wrap_scan: Option<(WrapQueue, usize)>,
     stale_after: u64,
     resurfacing: bool,
@@ -3306,6 +3307,7 @@ impl View {
 
     fn new() -> Self {
         Self {
+            keybindings: crate::keybindings::KeyBindings::default(),
             wrap_scan: None,
             stale_after: 3600,
             resurfacing: false,
@@ -3784,6 +3786,26 @@ impl View {
         if key.kind != KeyEventKind::Press {
             return Action::None;
         }
+        let navigation = !self.help
+            && !self.busy
+            && !self.editing
+            && !self.priority_edit
+            && !self.filter_edit
+            && self.composer.is_none()
+            && self.history.is_none()
+            && self.history_lookup.is_none()
+            && self.search.is_none()
+            && self.group.is_none()
+            && self.overview.is_none()
+            && self.detail_page.is_none();
+        let key = if navigation {
+            match self.keybindings.translate(key) {
+                Some(key) => key,
+                None => return Action::None,
+            }
+        } else {
+            key
+        };
         self.mouse_start = None;
         self.mouse_selection = None;
         if key.code == KeyCode::Char('c') && key.modifiers.contains(KeyModifiers::CONTROL) {
@@ -5895,6 +5917,7 @@ enum Action {
 }
 
 pub async fn terminal(address: &str, stale_after: u64) -> Result<()> {
+    let keybindings = crate::keybindings::KeyBindings::load()?;
     // Register handlers before entering raw mode, so ordinary termination
     // signals return through the terminal guard instead of leaving raw mode set.
     let mut interrupt = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::interrupt())?;
@@ -5925,6 +5948,7 @@ pub async fn terminal(address: &str, stale_after: u64) -> Result<()> {
         SetCursorStyle::SteadyBlock
     )?;
     let mut view = View::new();
+    view.keybindings = keybindings;
     view.stale_after = stale_after;
     let mut freshness_tick = time::interval(Duration::from_secs(1));
     freshness_tick.set_missed_tick_behavior(time::MissedTickBehavior::Skip);
@@ -7434,16 +7458,16 @@ fn display<B: Backend>(screen: &mut Terminal<B>, view: &mut View) -> Result<()> 
         ($($arg:tt)*) => {{ let _ = writeln!(&mut output, $($arg)*); }};
     }
     if view.help {
-        let help = "Mouse: drag across text; release copies the selection
+        let help = format!("Mouse: drag across text; release copies the selection
 Decisions: h/l request; j/k or 1-9 choose; Enter confirms; f Reply; X supersede
 F filter decisions by maximum importance; 0-5 applies, a clears
 G inspect grouped requesters; each answer targets only the displayed request
 d defer; U retry unconfirmed deferral; p importance; c context; o answer detail
 r resurfacing; a acknowledge due item; A retry unconfirmed acknowledgment
 Tab focus; d defers to queue bottom
-i inbox; n notices; m instruction; w shared work
+{} inbox; {} notices; {} instruction; w shared work
 Instruction: Ctrl-T recipient; Ctrl-D group; Ctrl-Y identity; Ctrl-B channel; Ctrl-P routing; Ctrl-R recipient
-v overview; p projects; s shared work; i independent work; w awaiting responses; z sources; a agent status
+{} overview; p projects; s shared work; i independent work; w awaiting responses; z sources; a agent status
 Projects: managed records with status and priority, possibly linked to decisions
 Shared work: claimable queue items; multiple agents may contribute
 Independent work: reported work outside projects and the shared queue
@@ -7457,13 +7481,13 @@ Instruction: Enter sends; Ctrl-N newline; Shift-arrows select
 Reply: Enter continues/confirms; Esc cancels
 Custom: Enter submits; Shift-arrows select; Ctrl-O suspends/resumes
 ? opens help outside text entry
-Ctrl-G opens help anywhere; Ctrl-C quits";
+Ctrl-G opens help anywhere; Ctrl-C quits", view.keybindings.label("inbox"), view.keybindings.label("notices"), view.keybindings.label("compose"), view.keybindings.label("overview"));
         view.rendered = Some(draw_with_selection(
             screen,
             view.mouse_selection.clone(),
             |frame| {
                 let area = frame.area();
-                let lines = wrap_visible(help, usize::from(area.width).max(1));
+                let lines = wrap_visible(&help, usize::from(area.width).max(1));
                 let height = usize::from(area.height.saturating_sub(2));
                 let scroll = view.help_page.min(lines.len().saturating_sub(height));
                 let mut content = vec![
@@ -7489,7 +7513,10 @@ Ctrl-G opens help anywhere; Ctrl-C quits";
         println!("{}\r", text);
     }
     if view.suspended_instruction.is_some() {
-        println!("Instruction draft suspended; m resumes from decisions.\r");
+        println!(
+            "Instruction draft suspended; {} resumes from decisions.\r",
+            view.keybindings.label("compose")
+        );
     }
     if let Some(composer) = &view.composer {
         if composer.reply_to.is_none() {
@@ -8363,7 +8390,10 @@ Ctrl-G opens help anywhere; Ctrl-C quits";
             println!("{}\r", safe(status));
         }
         if !view.notice_loaded {
-            println!("Loading completion notices. n or q returns.");
+            println!(
+                "Loading completion notices. {} or q returns.",
+                view.keybindings.label("notices")
+            );
         } else if let Some(notice) = view.notices.get(view.notice_current) {
             let pages = notice_pages(notice);
             let page = view.notice_page.min(pages.len().saturating_sub(1));
@@ -8393,11 +8423,18 @@ Ctrl-G opens help anywhere; Ctrl-C quits";
     };
     let width = terminal::size().map(|(cols, _)| cols).unwrap_or(80);
     if width > 0 && width < 60 {
-        println!("Open completion notices: {} (n)\r", notice_count);
+        println!(
+            "Open completion notices: {} ({})\r",
+            notice_count,
+            view.keybindings.label("notices")
+        );
     } else {
         println!(
-            "Open completion notices: {} (n to view); i inbox; m compose\r",
-            notice_count
+            "Open completion notices: {} ({} to view); {} inbox; {} compose\r",
+            notice_count,
+            view.keybindings.label("notices"),
+            view.keybindings.label("inbox"),
+            view.keybindings.label("compose")
         );
     }
     if let Some(status) = &view.status {
@@ -8409,7 +8446,10 @@ Ctrl-G opens help anywhere; Ctrl-C quits";
         );
     }
     if !view.request_loaded {
-        println!("Loading requests. i inbox; ? help; q quits.\r");
+        println!(
+            "Loading requests. {} inbox; ? help; q quits.\r",
+            view.keybindings.label("inbox")
+        );
         return render(screen, view, &output);
     }
     if let Some(pending) = view.current() {
@@ -8505,7 +8545,10 @@ Ctrl-G opens help anywhere; Ctrl-C quits";
             );
         }
     } else {
-        println!("No {} requests. i inbox; ? help; q quits.", "pending");
+        println!(
+            "No pending requests. {} inbox; ? help; q quits.",
+            view.keybindings.label("inbox")
+        );
     }
     render(screen, view, &output)
 }
@@ -8876,7 +8919,10 @@ fn display_queue_at<B: Backend>(
             },
         )
     } else if view.suspended_instruction.is_some() {
-        Some("Instruction draft suspended; m resumes".to_string())
+        Some(format!(
+            "Instruction draft suspended; {} resumes",
+            view.keybindings.label("compose")
+        ))
     } else if view.suspended_answer.is_some() {
         Some("Answer draft suspended; Ctrl-O resumes".to_string())
     } else {

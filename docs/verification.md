@@ -2750,3 +2750,7 @@ L-10.1 remains OPEN.
 ### Per-instruction identity and channel overrides (2026-12-12)
 
 `tests/composer_overrides.py` passed local explicit identity, channel and recipient edits, empty-channel rejection, cancellation, full routing review and exact resulting recipient message. `AVIARY_TEST_OVERRIDES=1 AVIARY_TEST_NARROW=1 python3 tests/terminal_lost_ack.py` dropped a committed receipt in a 40-column PTY, checked locked override fields and recovered with the identical identity and payload without duplication. Named and long recipient tests, `cargo test --locked -- --test-threads=1`, `tests/terminal_pty.py` and `tests/skill_smoke.py` passed. Representative operator, remote and broader terminal acceptance remain open; L-16 / T-128 are not certified.
+
+### Primary navigation keybindings (2026-12-12)
+
+`tests/keybindings_terminal.py` used an isolated per-user configuration to replace primary navigation with F1–F4, restarted the terminal and repeated the workflow, checked dynamic help and ordinary composer text, and verified duplicate and invalid settings produce startup diagnostics. `tests/primary_navigation.py`, `cargo test --locked -- --test-threads=1`, `tests/terminal_pty.py` and `tests/skill_smoke.py` passed locally. The initial surface covers four actions and F1–F12 only; subview and editor bindings remain unchanged. Broader action coverage, terminal compatibility and representative acceptance remain open. L-05.1 / T-123 are not certified.
