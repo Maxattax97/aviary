@@ -965,3 +965,11 @@ reloaded on reconnect, with the current page and reading offset retained. A
 failed read displays an error and allows R to retry. Independent history pages
 can shift as records change; retained visual offsets do not guarantee the same
 record if content before them changes.
+
+For SYS-147, an open search reloads on change hints and reconnect. It retains
+the selected kind and ID, following subsequent cursor pages when an insertion
+moves that result forward, up to 1,000 pages. If the selected result cannot be
+found, the view reports uncertainty and offers retry rather than silently
+selecting another record. Query editing remains local and is not interrupted by
+refreshes. Search pages are independent snapshots, so changes during a scan can
+still make the selected result temporarily unavailable.

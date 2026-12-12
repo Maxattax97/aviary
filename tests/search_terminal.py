@@ -42,7 +42,6 @@ def main() -> None:
             terminal.send("\r")
             terminal.expect("Search unavailable")
             restart(service)
-            terminal.send("R")
             terminal.expect("needle-00")
             terminal.send("\x1b")
             terminal.expect("Decisions")

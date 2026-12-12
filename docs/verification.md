@@ -2623,3 +2623,14 @@ for the labeled history output and both search terminal tests passed.
 `cargo test --locked`, `tests/terminal_pty.py` and `tests/skill_smoke.py` passed.
 Search result refresh and history position during concurrent shifts remain to
 be addressed; T-156 remains OPEN.
+
+## Live search refresh (SYS-147, 2026-12-12)
+
+`tests/search_refresh.py` passed locally: inserting a matching decision moved
+the selected message onto the next cursor page, where it remained selected;
+a later message appeared, reconnect restored the selection, and a query draft
+survived a change hint. `tests/search_terminal.py`, `tests/history_refresh.py`,
+`tests/terminal_reconnect.py`, `cargo test --locked`, `tests/terminal_pty.py`
+and `tests/skill_smoke.py` passed. The scan is bounded and uses independent
+snapshots; concurrent churn, other terminals and representative operator
+acceptance remain open. T-156 is not certified.

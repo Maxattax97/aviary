@@ -1789,11 +1789,48 @@ struct SearchView {
     error: Option<String>,
     select_last: bool,
     wrap_scan: Option<usize>,
+    refresh_target: Option<SearchCursor>,
+    refresh_pages: usize,
 }
 
 impl SearchView {
     fn accept_page(&mut self, page: SearchPage) -> Option<SearchCursor> {
         self.loading = false;
+        if let Some(target) = self.refresh_target {
+            if let Some(position) = page
+                .items
+                .iter()
+                .position(|item| item.kind == target.kind && item.id == target.id)
+            {
+                self.selected = position;
+                self.refresh_target = None;
+                self.refresh_pages = 0;
+                self.select_last = false;
+                self.page = Some(page);
+                self.error = None;
+                return None;
+            }
+            let after_target = page
+                .items
+                .last()
+                .is_some_and(|item| (item.kind.rank(), item.id) < (target.kind.rank(), target.id));
+            if after_target && self.refresh_pages < 999 {
+                if let Some(next) = page.next_after {
+                    self.previous.push(self.after);
+                    self.after = Some(next);
+                    self.refresh_pages += 1;
+                    self.page = Some(page);
+                    self.loading = true;
+                    return Some(next);
+                }
+            }
+            self.refresh_target = None;
+            self.refresh_pages = 0;
+            self.page = Some(page);
+            self.error =
+                Some("Selected result moved or no longer matches; press R to retry".into());
+            return None;
+        }
         if self.wrap_scan.is_some() && page.items.is_empty() {
             self.wrap_scan = None;
             self.page = None;
@@ -4435,6 +4472,8 @@ impl View {
                 match key.code {
                     KeyCode::Char('e') => {
                         search.editing = true;
+                        search.refresh_target = None;
+                        search.refresh_pages = 0;
                         search.cursor = search.query.graphemes(true).count();
                         search.selection_anchor = None;
                     }
@@ -5624,6 +5663,24 @@ pub async fn terminal(address: &str, stale_after: u64) -> Result<()> {
                     search.page = None;
                     search.error = Some("Search may have changed; press R to retry".into());
                     if let Some(task) = search_task.take() { task.abort(); }
+                }
+                if let Some(search) = view.search.as_mut().filter(|search| !search.editing) {
+                    if !search.loading && search.refresh_target.is_none() {
+                        search.refresh_target = search.page.as_ref().and_then(|page| page.items.get(search.selected)).map(|item| SearchCursor { kind: item.kind, id: item.id });
+                        search.refresh_pages = 0;
+                    }
+                    if let Some(task) = search_task.take() { task.abort(); }
+                    if state.connected {
+                        search.loading = true;
+                        search.error = None;
+                        let address = address.to_owned();
+                        let query = search.query.clone();
+                        let after = search.after;
+                        search_task = Some(tokio::spawn(async move { fetch_search(&address, query, after).await }));
+                    } else {
+                        search.loading = false;
+                        search.error = Some("Connection unavailable; reconnect or press R to retry".into());
+                    }
                 }
                 if let Some(history) = &mut view.history {
                     generation = generation.wrapping_add(1);
