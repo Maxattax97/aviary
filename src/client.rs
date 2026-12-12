@@ -96,6 +96,11 @@ async fn submit_checked(address: &str, operation: &Operation) -> Result<serde_js
                     .is_some_and(|id| id > 0)
         }
         Operation::AcknowledgeResurfacing { id: expected, .. } => id == Some(*expected),
+        Operation::RevokeStandingApproval { id: expected, .. } => {
+            id == Some(*expected)
+                && response.get("outcome").and_then(serde_json::Value::as_str)
+                    == Some("standing_approval_revoked")
+        }
         Operation::SetPrimaryObjective {
             project_id,
             expected_revision,
@@ -1681,6 +1686,15 @@ struct OverviewView {
     shared_mode: bool,
     waiting_mode: bool,
     sources_mode: bool,
+    approval_mode: bool,
+    approvals: Option<ApprovalPage>,
+    approval_offset: usize,
+    approval_previous: Vec<usize>,
+    approval_selected: usize,
+    approval_scroll: usize,
+    approval_max: Cell<usize>,
+    approval_error: Option<String>,
+    approval_confirmation: Option<ApprovalRecord>,
     sources: Option<SourcePage>,
     waiting_offset: usize,
     waiting_previous: Vec<usize>,
@@ -2031,6 +2045,22 @@ struct SourcePage {
     next_offset: Option<usize>,
 }
 
+#[derive(Clone, serde::Deserialize)]
+struct ApprovalRecord {
+    id: i64,
+    participant: String,
+    action_class: String,
+    report_back: String,
+    granted_at: i64,
+    revoked_at: Option<i64>,
+}
+
+#[derive(serde::Deserialize)]
+struct ApprovalPage {
+    approvals: Vec<ApprovalRecord>,
+    next_offset: Option<usize>,
+}
+
 type OverviewFetch = (
     Result<OverviewCounts>,
     Result<Vec<ProjectRecord>>,
@@ -2039,6 +2069,7 @@ type OverviewFetch = (
     Result<SharedWorkReportPage>,
     Option<Result<WaitingPage>>,
     Option<Result<SourcePage>>,
+    Option<Result<ApprovalPage>>,
     Option<(String, Option<String>, String)>,
     bool,
     usize,
@@ -2084,6 +2115,7 @@ async fn fetch_overview(
     independent: bool,
     waiting_offset: Option<usize>,
     sources_mode: bool,
+    approval_offset: Option<usize>,
 ) -> OverviewFetch {
     let agent_operation = Operation::AgentStatusPage {
         offset: agent_offset,
@@ -2097,7 +2129,7 @@ async fn fetch_overview(
             offset: shared_offset,
         }
     };
-    let (counts, projects, objective, agents, shared, waiting, sources, identity) = tokio::join!(
+    let (counts, projects, objective, agents, shared, waiting, sources, approvals, identity) = tokio::join!(
         network::call_with_timeout(address, &Operation::Overview, READ_TIMEOUT_MS),
         fetch_active_projects(address),
         network::call_with_timeout(address, &Operation::PrimaryObjective, READ_TIMEOUT_MS),
@@ -2154,6 +2186,34 @@ async fn fetch_overview(
                 None
             }
         },
+        async {
+            if let Some(offset) = approval_offset {
+                Some(
+                    network::call_with_timeout(
+                        address,
+                        &Operation::StandingApprovalsPage { offset },
+                        READ_TIMEOUT_MS,
+                    )
+                    .await
+                    .and_then(|value| {
+                        let page: ApprovalPage = serde_json::from_value(value)?;
+                        if page.next_offset.is_some_and(|next| next <= offset)
+                            || page.approvals.iter().any(|item| {
+                                item.id <= 0
+                                    || item.participant.trim().is_empty()
+                                    || item.action_class.trim().is_empty()
+                                    || item.report_back.trim().is_empty()
+                            })
+                        {
+                            return Err(crate::error::AppError::InvalidFrame);
+                        }
+                        Ok(page)
+                    }),
+                )
+            } else {
+                None
+            }
+        },
         network::call_with_timeout(address, &Operation::ServiceInfo, READ_TIMEOUT_MS)
     );
     let counts = counts.and_then(|value| Ok(serde_json::from_value(value)?));
@@ -2189,6 +2249,7 @@ async fn fetch_overview(
         shared,
         waiting,
         sources,
+        approvals,
         identity,
         independent,
         shared_offset,
@@ -3336,6 +3397,8 @@ struct View {
     resurfacing: bool,
     resurfacing_policy: Option<(Option<u64>, u8, u64)>,
     resurfacing_retry: Option<(i64, String)>,
+    approval_retry: Option<(i64, String)>,
+    approval_submitting: bool,
     decision_count: Option<u64>,
     rendered: Option<RenderedScreen>,
     mouse_start: Option<MouseStart>,
@@ -4018,6 +4081,8 @@ impl View {
             resurfacing: false,
             resurfacing_policy: None,
             resurfacing_retry: None,
+            approval_retry: None,
+            approval_submitting: false,
             decision_count: None,
             rendered: None,
             mouse_start: None,
@@ -5060,6 +5125,158 @@ impl View {
         }
         let search_active = self.search.is_some();
         if let Some(overview) = self.overview.as_mut().filter(|_| !search_active) {
+            if overview.approval_mode {
+                if overview.approval_confirmation.is_some() {
+                    match key.code {
+                        KeyCode::PageDown => {
+                            overview.approval_scroll = overview
+                                .approval_scroll
+                                .saturating_add(4)
+                                .min(overview.approval_max.get());
+                            return Action::Redraw;
+                        }
+                        KeyCode::PageUp => {
+                            overview.approval_scroll = overview
+                                .approval_scroll
+                                .min(overview.approval_max.get())
+                                .saturating_sub(4);
+                            return Action::Redraw;
+                        }
+                        KeyCode::Esc => {
+                            overview.approval_confirmation = None;
+                            return Action::Redraw;
+                        }
+                        KeyCode::Enter
+                            if !self.connection_unavailable
+                                && !overview.loading
+                                && !overview.dirty
+                                && overview.approval_error.is_none() =>
+                        {
+                            let Some(item) = overview.approval_confirmation.take() else {
+                                return Action::None;
+                            };
+                            let identity = match Composer::with_identity("tui-revoke-") {
+                                Ok(composer) => composer.fields[0].clone(),
+                                Err(error) => {
+                                    self.status = Some(format!("Cannot create identity: {error}"));
+                                    return Action::Redraw;
+                                }
+                            };
+                            self.approval_retry = Some((item.id, identity.clone()));
+                            return Action::Submit(Operation::RevokeStandingApproval {
+                                identity,
+                                id: item.id,
+                            });
+                        }
+                        _ => return Action::None,
+                    }
+                }
+                match key.code {
+                    KeyCode::Esc | KeyCode::Char('q') | KeyCode::Char('P') => {
+                        overview.approval_mode = false;
+                        overview.shared_epoch = overview.shared_epoch.wrapping_add(1);
+                        return Action::Redraw;
+                    }
+                    KeyCode::Char('R') if !overview.loading => {
+                        overview.dirty = true;
+                        return Action::LoadOverview;
+                    }
+                    KeyCode::Char('r')
+                        if self.approval_retry.is_some() && !self.connection_unavailable =>
+                    {
+                        let (id, identity) = self.approval_retry.as_ref().expect("retry checked");
+                        return Action::Submit(Operation::RevokeStandingApproval {
+                            identity: identity.clone(),
+                            id: *id,
+                        });
+                    }
+                    KeyCode::Char('r')
+                        if !self.connection_unavailable
+                            && !overview.loading
+                            && !overview.dirty
+                            && overview.approval_error.is_none() =>
+                    {
+                        if let Some(item) = overview
+                            .approvals
+                            .as_ref()
+                            .and_then(|page| page.approvals.get(overview.approval_selected))
+                            .filter(|item| item.revoked_at.is_none())
+                        {
+                            overview.approval_confirmation = Some(item.clone());
+                            overview.approval_scroll = 0;
+                            return Action::Redraw;
+                        }
+                    }
+                    KeyCode::Down | KeyCode::Char('j')
+                        if !overview.loading
+                            && !overview.dirty
+                            && overview.approval_error.is_none() =>
+                    {
+                        let count = overview
+                            .approvals
+                            .as_ref()
+                            .map_or(0, |page| page.approvals.len());
+                        overview.approval_selected = overview
+                            .approval_selected
+                            .saturating_add(1)
+                            .min(count.saturating_sub(1));
+                        overview.approval_scroll = 0;
+                        return Action::Redraw;
+                    }
+                    KeyCode::Up | KeyCode::Char('k')
+                        if !overview.loading
+                            && !overview.dirty
+                            && overview.approval_error.is_none() =>
+                    {
+                        overview.approval_selected = overview.approval_selected.saturating_sub(1);
+                        overview.approval_scroll = 0;
+                        return Action::Redraw;
+                    }
+                    KeyCode::PageDown => {
+                        overview.approval_scroll = overview
+                            .approval_scroll
+                            .saturating_add(4)
+                            .min(overview.approval_max.get());
+                        return Action::Redraw;
+                    }
+                    KeyCode::PageUp => {
+                        overview.approval_scroll = overview
+                            .approval_scroll
+                            .min(overview.approval_max.get())
+                            .saturating_sub(4);
+                        return Action::Redraw;
+                    }
+                    KeyCode::Char('n') if !overview.loading && !overview.dirty => {
+                        if let Some(next) = overview
+                            .approvals
+                            .as_ref()
+                            .and_then(|page| page.next_offset)
+                        {
+                            overview.approval_previous.push(overview.approval_offset);
+                            overview.approval_offset = next;
+                            overview.approval_selected = 0;
+                            overview.approval_scroll = 0;
+                            overview.approvals = None;
+                            overview.shared_epoch = overview.shared_epoch.wrapping_add(1);
+                            overview.dirty = true;
+                            return Action::LoadOverview;
+                        }
+                    }
+                    KeyCode::Char('b') if !overview.loading && !overview.dirty => {
+                        if let Some(previous) = overview.approval_previous.pop() {
+                            overview.approval_offset = previous;
+                            overview.approval_selected = 0;
+                            overview.approval_scroll = 0;
+                            overview.approvals = None;
+                            overview.shared_epoch = overview.shared_epoch.wrapping_add(1);
+                            overview.dirty = true;
+                            return Action::LoadOverview;
+                        }
+                    }
+                    _ => {}
+                }
+                return Action::None;
+            }
             return match key.code {
                 KeyCode::Char('O')
                     if overview.waiting_mode
@@ -5126,6 +5343,23 @@ impl View {
                 KeyCode::Esc | KeyCode::Char('q') | KeyCode::Char('v') => {
                     self.overview = None;
                     Action::CloseOverview
+                }
+                KeyCode::Char('P') => {
+                    overview.approval_mode = true;
+                    overview.waiting_mode = false;
+                    overview.build_mode = false;
+                    overview.agent_mode = false;
+                    overview.project_mode = false;
+                    overview.shared_mode = false;
+                    overview.approval_offset = 0;
+                    overview.approval_previous.clear();
+                    overview.approval_selected = 0;
+                    overview.approval_scroll = 0;
+                    overview.approvals = None;
+                    overview.approval_error = None;
+                    overview.shared_epoch = overview.shared_epoch.wrapping_add(1);
+                    overview.dirty = true;
+                    Action::LoadOverview
                 }
                 KeyCode::Char('a') => {
                     overview.waiting_mode = false;
@@ -7037,7 +7271,8 @@ pub async fn terminal(address: &str, stale_after: u64) -> Result<()> {
                     let epoch = overview.shared_epoch;
                     let waiting_offset = overview.waiting_mode.then_some(overview.waiting_offset);
                     let sources_mode = overview.sources_mode;
-                    overview_task = Some(tokio::spawn(async move { (epoch, fetch_overview(&address, offset, shared_offset, independent, waiting_offset, sources_mode).await) }));
+                    let approval_offset = overview.approval_mode.then_some(overview.approval_offset);
+                    overview_task = Some(tokio::spawn(async move { (epoch, fetch_overview(&address, offset, shared_offset, independent, waiting_offset, sources_mode, approval_offset).await) }));
                     display(&mut screen, &mut view)?;
                 }
             }
@@ -7181,7 +7416,7 @@ pub async fn terminal(address: &str, stale_after: u64) -> Result<()> {
                 }
             }, if overview_task.is_some() => {
                 overview_task = None;
-                let (epoch, (counts, projects, objective, agents, shared, waiting, sources, identity, independent, shared_offset)) = result.map_err(|error| crate::error::AppError::Task(error.to_string()))?;
+                let (epoch, (counts, projects, objective, agents, shared, waiting, sources, approvals, identity, independent, shared_offset)) = result.map_err(|error| crate::error::AppError::Task(error.to_string()))?;
                 if let Some(overview) = &mut view.overview {
                     overview.loading = false;
                     overview.objective = objective;
@@ -7226,6 +7461,18 @@ pub async fn terminal(address: &str, stale_after: u64) -> Result<()> {
                                     overview.waiting_error = None;
                                 }
                                 Err(error) => { overview.waiting_error = Some(error.to_string()); }
+                            }
+                        }
+                    }
+                    if overview.shared_epoch == epoch && overview.approval_mode {
+                        if let Some(result) = approvals {
+                            match result {
+                                Ok(page) => {
+                                    let selected = overview.approvals.as_ref().and_then(|old| old.approvals.get(overview.approval_selected)).map(|item| item.id);
+                                    overview.approval_selected = selected.and_then(|id| page.approvals.iter().position(|item| item.id == id)).unwrap_or_else(|| overview.approval_selected.min(page.approvals.len().saturating_sub(1)));
+                                    overview.approvals = Some(page); overview.approval_error = None;
+                                }
+                                Err(error) => { overview.approval_error = Some(error.to_string()); }
                             }
                         }
                     }
@@ -7315,7 +7562,15 @@ pub async fn terminal(address: &str, stale_after: u64) -> Result<()> {
                 view.busy = false;
                 view.status_expires = None;
                 let (is_instruction, is_notice, is_defer, is_resurfacing_ack, result) = result.map_err(|error| crate::error::AppError::Task(error.to_string()))?;
-                if is_instruction {
+                if view.approval_submitting {
+                    view.approval_submitting = false;
+                    match result {
+                        Ok(_) => { view.approval_retry = None; view.status = Some("Standing approval revoked".into()); }
+                        Err(error) if rejection(&error) => { view.approval_retry = None; view.status = Some(format!("Rejected: {error}; inspect current state")); }
+                        Err(error) => { view.status = Some(format!("Unconfirmed: {error}; r retries the same revocation")); }
+                    }
+                    if let Some(overview) = &mut view.overview { overview.dirty = true; overview_trigger.notify_one(); }
+                } else if is_instruction {
                     match result {
                         Ok(response) => {
                             let label = if view.composer.as_ref().is_some_and(|composer| composer.handle_reply) { "Handling reply" } else if view.composer.as_ref().is_some_and(|composer| composer.source_feedback.is_some()) { "Source feedback" } else if view.composer.as_ref().is_some_and(|composer| composer.correction.is_some()) { "Correction" } else if view.composer.as_ref().is_some_and(|composer| composer.reply_to.is_some()) { "Reply" } else if view.composer.as_ref().is_some_and(|composer| composer.shared_work) { "Shared work" } else if view.composer.as_ref().is_some_and(|composer| composer.supersede) { "Superseding message" } else if view.composer.as_ref().is_some_and(|composer| composer.followup.is_some()) { "Follow-up" } else { "Instruction" };
@@ -7664,6 +7919,7 @@ pub async fn terminal(address: &str, stale_after: u64) -> Result<()> {
                         view.busy = true;
                         display(&mut screen, &mut view)?;
                         let address = address.to_owned();
+                        view.approval_submitting = matches!(&operation, Operation::RevokeStandingApproval { .. });
                         let is_notice = matches!(&operation, Operation::DismissNotice { .. });
                         let is_defer = matches!(&operation, Operation::DeferDecision { .. });
                         let is_resurfacing_ack = matches!(&operation, Operation::AcknowledgeResurfacing { .. });
@@ -8468,6 +8724,7 @@ Tab focus; d defers to queue bottom
 {} inbox; {} notices; {} instruction; w shared work
 Instruction: Ctrl-T recipient; Ctrl-D group; Ctrl-Y identity; Ctrl-B channel; Ctrl-P routing; Ctrl-R recipient
 {} overview; p projects; s shared work; i independent work; w awaiting responses; z sources; a agent status
+P standing approvals: inspect and revoke explicitly
 Projects: managed records with status and priority, possibly linked to decisions
 Shared work: claimable queue items; multiple agents may contribute
 Independent work: reported work outside projects and the shared queue
@@ -9052,6 +9309,90 @@ Ctrl-G opens help anywhere; Ctrl-C quits", view.keybindings.label("filter"), vie
         return render(screen, view, &output);
     }
     if let Some(overview) = view.overview.as_ref().filter(|_| view.search.is_none()) {
+        if overview.approval_mode {
+            let more = if overview
+                .approvals
+                .as_ref()
+                .is_some_and(|page| page.next_offset.is_some())
+            {
+                " · more pages"
+            } else {
+                ""
+            };
+            println!("Standing approvals{more}\r\n");
+            if overview.approval_confirmation.is_some()
+                && (view.connection_unavailable
+                    || overview.loading
+                    || overview.dirty
+                    || overview.approval_error.is_some())
+            {
+                println!("Approval view unavailable or updating; confirmation disabled.");
+            }
+            if let Some(item) = overview.approval_confirmation.as_ref().or_else(|| {
+                if view.connection_unavailable
+                    || overview.loading
+                    || overview.dirty
+                    || overview.approval_error.is_some()
+                {
+                    None
+                } else {
+                    overview
+                        .approvals
+                        .as_ref()
+                        .and_then(|page| page.approvals.get(overview.approval_selected))
+                }
+            }) {
+                let escaped = |text: &str| {
+                    text.chars()
+                        .flat_map(char::escape_debug)
+                        .collect::<String>()
+                };
+                let detail = format!("Approval #{} · {}\nParticipant: {}\nAction class: {}\nReport back: {}\nGranted (Unix): {}\nRevoked (Unix): {}", item.id, if item.revoked_at.is_some() { "revoked" } else { "active" }, escaped(&item.participant), escaped(&item.action_class), escaped(&item.report_back), item.granted_at, item.revoked_at.map_or_else(|| "no".into(), |value| value.to_string()));
+                let width = usize::from(screen.size()?.width).max(1);
+                let capacity = usize::from(screen.size()?.height.saturating_sub(9)).max(1);
+                let lines = detail
+                    .lines()
+                    .flat_map(|line| wrap_visible(line, width).into_iter().map(|(text, _)| text))
+                    .collect::<Vec<_>>();
+                overview
+                    .approval_max
+                    .set(lines.len().saturating_sub(capacity));
+                for line in lines
+                    .iter()
+                    .skip(overview.approval_scroll.min(overview.approval_max.get()))
+                    .take(capacity)
+                {
+                    println!("{}", line);
+                }
+            } else if view.connection_unavailable {
+                println!("Unavailable: live connection disconnected.");
+            } else if overview.loading || overview.dirty {
+                println!("Loading approvals...");
+            } else if let Some(error) = &overview.approval_error {
+                println!("Unavailable: {} · R retries", safe(error));
+            } else {
+                println!("No approvals on this page.");
+            }
+            if view.busy {
+                println!("Action in progress; outcome unconfirmed.");
+            }
+            if let Some((id, _)) = &view.approval_retry {
+                if !view.busy {
+                    println!("Unconfirmed revocation #{} · r retries unchanged", id);
+                }
+            }
+            if let Some(status) = &view.status {
+                println!("{}", safe(status));
+            }
+            if overview.approval_confirmation.is_some() {
+                println!("\r\nRevoke this approval? Enter confirms · Esc cancels · PgUp/Dn scroll");
+            } else {
+                println!(
+                    "\r\nj/k select · PgUp/Dn detail · n/b pages · r revoke · R refresh · P/q back"
+                );
+            }
+            return render(screen, view, &output);
+        }
         if overview.build_mode {
             let client = crate::build_info::current();
             println!("Build identities\r\n");
@@ -9320,7 +9661,8 @@ Ctrl-G opens help anywhere; Ctrl-C quits", view.keybindings.label("filter"), vie
         println!("s Shared work: claimable queue items");
         println!("i Independent work: reports outside projects and the queue");
         println!("w Awaiting responses: reply-expecting messages without a recorded response");
-        println!("z Sources: retained activity counts and operator feedback\r\n");
+        println!("z Sources: retained activity counts and operator feedback");
+        println!("P Standing approvals: inspect and revoke\r\n");
         if view.connection_unavailable {
             println!("Unavailable: live connection disconnected.");
         } else if overview.loading || overview.dirty {
@@ -9335,7 +9677,7 @@ Ctrl-G opens help anywhere; Ctrl-C quits", view.keybindings.label("filter"), vie
         } else {
             println!("Loading current counts...");
         }
-        println!("\r\np projects · s shared · i independent · w waiting · z sources · a agents · b builds · q returns.");
+        println!("\r\np projects · s shared · i independent · w waiting · z sources · P approvals · a agents · b builds · q returns.");
         return render(screen, view, &output);
     }
     if let Some(search) = &view.search {
@@ -12850,6 +13192,48 @@ mod tests {
     }
     fn key(c: KeyCode) -> KeyEvent {
         KeyEvent::new(c, KeyModifiers::NONE)
+    }
+
+    #[test]
+    fn standing_revocation_retry_keeps_confirmed_target() {
+        let mut view = View::new();
+        view.overview = Some(OverviewView {
+            approval_mode: true,
+            approvals: Some(ApprovalPage {
+                approvals: vec![
+                    ApprovalRecord {
+                        id: 7,
+                        participant: "agent".into(),
+                        action_class: "push".into(),
+                        report_back: "report".into(),
+                        granted_at: 1,
+                        revoked_at: None,
+                    },
+                    ApprovalRecord {
+                        id: 8,
+                        participant: "other".into(),
+                        action_class: "read".into(),
+                        report_back: "report".into(),
+                        granted_at: 2,
+                        revoked_at: None,
+                    },
+                ],
+                next_offset: None,
+            }),
+            ..OverviewView::default()
+        });
+        assert!(matches!(view.key(key(KeyCode::Char('r'))), Action::Redraw));
+        let (id, identity) = match view.key(key(KeyCode::Enter)) {
+            Action::Submit(Operation::RevokeStandingApproval { id, identity }) => (id, identity),
+            _ => panic!("expected confirmed revocation"),
+        };
+        assert_eq!(id, 7);
+        assert!(matches!(view.key(key(KeyCode::Char('j'))), Action::Redraw));
+        assert!(
+            matches!(view.key(key(KeyCode::Char('r'))), Action::Submit(Operation::RevokeStandingApproval { id: 7, identity: ref retry }) if retry == &identity)
+        );
+        view.connection_unavailable = true;
+        assert!(matches!(view.key(key(KeyCode::Char('r'))), Action::None));
     }
 
     #[test]
