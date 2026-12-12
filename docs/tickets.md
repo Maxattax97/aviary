@@ -202,3 +202,21 @@ Active V1 scope. P-16.8 is a feasibility investigation; any replacement design m
 | P-16.7 | P2 | P-09.3 | V1 | Clarify decision authorship guidance | SYS-142 / T-151 | Portable guidance and installed decision example exercised locally, including a recommendation and unchanged custom answer; representative guidance review remains open. |
 | P-16.8 | P2 | P-16.6, P-15.1 | V1 | Investigate safe local daemon replacement | SYS-143 / T-152 | Source investigation against bc4e396 recommends no automatic replacement with current mechanisms; criterion audit and acceptance remain open. |
 | P-16.9 | P2 | P-09.1 | V1 | Remove redundant editor carets while preserving the visible block cursor and editing behavior | SYS-144 / T-153 | Composer and custom-answer cursor fix exercised locally; remaining editor, restoration and representative acceptance remain open. |
+
+## Operator workflow follow-up
+
+Independent V1 follow-up tickets. The [verification plan](verification.md#planned-operator-workflow-refinements) defines the pass conditions. Existing foundational ticket evidence retains its original scope.
+
+| ID | Priority | Depends on | Release | Work | Acceptance | Status |
+|---|---|---|---|---|---|---|
+| P-17.1 | P1 | P-13.3 | V1 | Readable in-flight projects | SYS-145 / T-154 | OPEN |
+| P-17.2 | P2 | P-13.1 | V1 | Readable agent status | SYS-146 / T-155 | OPEN |
+| P-17.3 | P2 | V1-13 | V1 | Automatic terminal refresh and recovery | SYS-147 / T-156 | OPEN |
+| P-17.4 | P2 | P-13.2 | V1 | Explain overview work categories | SYS-148 / T-157 | OPEN |
+| P-17.5 | P1 | P-08 | V1 | Show project context in decision details | SYS-149 / T-158 | OPEN |
+| P-17.6 | P2 | V1-24 | V1 | Remove seen badges from decision and notice rows and details | SYS-150 / T-159 | OPEN |
+| P-17.7 | P1 | P-11.3 | V1 | Make linked replies discoverable | SYS-151 / T-160 | OPEN |
+| P-17.8 | P2 | P-16.6 | V1 | Supply build revision through normal builds | SYS-152 / T-161 | OPEN |
+| P-17.9 | P2 | P-13.2 | V1 | Verify portable project upkeep guidance | SYS-153 / T-162 | OPEN |
+| P-17.10 | P2 | V1-17 | V1 | Render readable terminal history | SYS-154 / T-163 | OPEN |
+| P-17.11 | P2 | P-16.5 | V1 | Cycle records from the detail pane | SYS-155 / T-164 | OPEN |

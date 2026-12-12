@@ -109,3 +109,11 @@ and delayed mark retries, concurrent update versus mark, unknown replies,
 restart and reconnect, inaccessible records and bounded page traversal. Exercise
 terminal read failures and draft/selection preservation. Separate local process
 restart evidence from OS-crash, remote and representative operator validation.
+
+## December operator feedback
+
+P-17.6 plans to remove seen-state badges from decision and notice lists and
+details. SYS-120 remains a V2 obligation. Before L-17 acceptance, choose a
+presentation that lets the operator find new and changed records and agree
+what counts as viewing. Include concurrent updates and an unavailable detail
+read in T-129. The revision and marker store continues to support that work.

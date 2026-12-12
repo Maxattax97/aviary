@@ -1,6 +1,6 @@
 # Operator feedback intake — 2026-12-07
 
-Status: **proposed intake, not approved requirements or evidence of completion**. Source: nine points transcribed from Max's photo and supplied with this task; the original notes.md was not found in the checkout. Existing IDs below are mappings to extend, not newly allocated IDs. The working tree and index already contain overlapping changes to the baseline, so integrate this document into the normal artifacts only after reconciling those changes. No product behavior was changed in this intake.
+Status at capture was proposed. The December 12 reconciliation below records the current baseline disposition. Source: nine points transcribed from Max's photo and supplied with this task; the original notes.md was not found in the checkout. Existing IDs below are mappings to extend, not newly allocated IDs. The working tree and index already contain overlapping changes to the baseline, so integrate this document into the normal artifacts only after reconciling those changes. No product behavior was changed in this intake.
 
 ## Disposition and proposed acceptance
 
@@ -28,3 +28,25 @@ Status: **proposed intake, not approved requirements or evidence of completion**
 - Prioritize small, independently acceptable slices against the current active release and dependencies; no proposed layout, release change or priority in this intake overrides the existing baseline. Reassess evidence affected by changed criteria and record exact revision, environment, command/procedure, result and limitations. Previously passing local PTY tests do not establish representative operator, remote, physical-terminal or OS-crash acceptance.
 - Useful existing checks include `tests/overview_terminal.py`, `project_work.py`, `project_freshness.py`, `shared_work_overview.py`, `independent_work_overview.py`, `agent_status.py`, `followup_terminal.py`, `terminal_partial_refresh.py`, `terminal_reconnect.py`, `build_identity_running.py`, `skill_smoke.py`, and the T-153 editor evidence; inspect their present coverage rather than assuming they pass at the next revision. Add criterion-specific checks as needed and use `cargo test --locked` for Rust changes.
 - Decisions for Max or the designated product owner: main-page placement and narrow layout; whether explicit degraded-state retry remains; category wording; project description snapshot versus live presentation; resolution of SYS-120 versus removal of seen badges; reply label/shortcut; release and dirty-build provenance; and project update ownership. Representative operator review is needed for readability and workflow acceptance.
+
+## Current disposition
+
+The December 12 reconciliation reviewed the 12 top-level observations in the
+operator's scratch notes against the current checkout. The numbered proposals
+above preserve the earlier intake. The baseline now carries these items as
+follows.
+
+| Observation | Current disposition |
+|---|---|
+| In-flight project readability | US-118 / SYS-145 / T-154 / P-17.1. Project description and priority already exist. Make both easier to scan alongside plain-language state and freshness. Evaluate main-page placement, columns and optional color. |
+| Agent view readability | US-113 / SYS-146 / T-155 / P-17.2. Current reporting remains the source for a clearer view. |
+| Refresh command | US-030 / SYS-147 / T-156 / P-17.3. Routine updates use background reconciliation. Existing failed reads can expose an explicit retry. |
+| Shared and independent work meaning | US-118 / SYS-148 / T-157 / P-17.4. Skill guidance already explains the categories. Extend the explanation to the terminal. |
+| Block cursor and underscore | US-125 / SYS-144 / T-153 / P-16.9. Extend the existing check to verify cursor movement highlights existing text without editing it. |
+| Pair decisions with projects and show the brief | US-118 / SYS-149 / T-158 / P-17.5. The skill already recommends optional association. Add current project context in decision detail. |
+| Seen badges and viewing behavior | US-126 / SYS-150 / T-159 / P-17.6 removes badges from decision and notice rows and details. US-070 / SYS-120 / T-129 / L-17 retains the V2 discovery and viewing-semantics decision. |
+| Reply from decisions and notices | US-107 / SYS-151 / T-160 / P-17.7. Build on the existing linked follow-up route and make Reply discoverable. |
+| Unknown build revision | US-123 / SYS-152 / T-161 / P-17.8. Existing builder-supplied revision display has evidence. Normal build and release provenance still needs verification. |
+| Regular project upkeep | US-127 / SYS-153 / T-162 / P-17.9. The current portable skill contains ownership, update and retry guidance. Verify the installed guidance in context. |
+| History readability | US-038 / SYS-154 / T-163 / P-17.10. General terminal history entries currently use compact JSON, with dedicated presentations for corrections and recipients. |
+| Horizontal cycling from the detail pane | US-128 / SYS-155 / T-164 / P-17.11. Queue paging already handles horizontal selection, while end-to-end wrap is gated on vertical navigation in list focus. Extend the existing wrap behavior to the requested shortcuts. |

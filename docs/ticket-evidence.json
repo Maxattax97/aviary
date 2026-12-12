@@ -1,6 +1,6 @@
 {
-  "denominator_change": "Baseline c5bd470 had 111 countable tickets; P-16.9 adds one V1 ticket, for 112. V1-32 remains excluded pending baseline approval.",
-  "snapshot_date": "2026-12-05",
+  "denominator_change": "The prior baseline had 112 countable tickets. The 11 P-17 workflow tickets bring the total to 123. V1-32 remains excluded pending baseline approval.",
+  "snapshot_date": "2026-12-12",
   "tickets": [
     {
       "backlog_state": "Implemented; local process-kill test passes, full crash scope pending",
@@ -5185,6 +5185,116 @@
       "id": "P-16.9",
       "release": "V1",
       "scope_sha256": "7e283cf76957c28bad4239d62acb6ed9c57b801444d5f4493a361faef4272230"
+    },
+    {
+      "backlog_state": "OPEN",
+      "backlog_trace": "SYS-145 / T-154",
+      "blocker": "Planned acceptance check has no execution evidence",
+      "criteria": [],
+      "criteria_reviewed": false,
+      "id": "P-17.1",
+      "release": "V1",
+      "scope_sha256": "9ffedc6f5d9e11b87a29f11e4ddc53e1791188004f2542c28b3a1e955b85f24a"
+    },
+    {
+      "backlog_state": "OPEN",
+      "backlog_trace": "SYS-146 / T-155",
+      "blocker": "Planned acceptance check has no execution evidence",
+      "criteria": [],
+      "criteria_reviewed": false,
+      "id": "P-17.2",
+      "release": "V1",
+      "scope_sha256": "22e6f4b955998c35ffa94113f1c5f725be5b8aa69f46398de60b0e9224cf03d2"
+    },
+    {
+      "backlog_state": "OPEN",
+      "backlog_trace": "SYS-147 / T-156",
+      "blocker": "Planned acceptance check has no execution evidence",
+      "criteria": [],
+      "criteria_reviewed": false,
+      "id": "P-17.3",
+      "release": "V1",
+      "scope_sha256": "b5853aea3ff207b9f9a31f53c5587a541956b4b9fd832c01ff42f8fd37a4e1cb"
+    },
+    {
+      "backlog_state": "OPEN",
+      "backlog_trace": "SYS-148 / T-157",
+      "blocker": "Planned acceptance check has no execution evidence",
+      "criteria": [],
+      "criteria_reviewed": false,
+      "id": "P-17.4",
+      "release": "V1",
+      "scope_sha256": "e5e675fbbf8df3e24d168311ea7c0a80be0a17b51cb53cd4c293f2ca9513f197"
+    },
+    {
+      "backlog_state": "OPEN",
+      "backlog_trace": "SYS-149 / T-158",
+      "blocker": "Planned acceptance check has no execution evidence",
+      "criteria": [],
+      "criteria_reviewed": false,
+      "id": "P-17.5",
+      "release": "V1",
+      "scope_sha256": "64af97d1b67ef70100951febb034b1ff0664f3b0fc416f07dd90b17b548fa72e"
+    },
+    {
+      "backlog_state": "OPEN",
+      "backlog_trace": "SYS-150 / T-159",
+      "blocker": "Planned acceptance check has no execution evidence",
+      "criteria": [],
+      "criteria_reviewed": false,
+      "id": "P-17.6",
+      "release": "V1",
+      "scope_sha256": "d28dc61560f8f0f99d305cecd0640420b82069c269dca0e28e04ea2fc46580db"
+    },
+    {
+      "backlog_state": "OPEN",
+      "backlog_trace": "SYS-151 / T-160",
+      "blocker": "Planned acceptance check has no execution evidence",
+      "criteria": [],
+      "criteria_reviewed": false,
+      "id": "P-17.7",
+      "release": "V1",
+      "scope_sha256": "c91bea75dfe53d32f8a43443006a2ff03c0a2165e11c555bb5f7ae0806e3a5a4"
+    },
+    {
+      "backlog_state": "OPEN",
+      "backlog_trace": "SYS-152 / T-161",
+      "blocker": "Planned acceptance check has no execution evidence",
+      "criteria": [],
+      "criteria_reviewed": false,
+      "id": "P-17.8",
+      "release": "V1",
+      "scope_sha256": "68fc9cb95cc618351a978f4e8285b3871bc5fed67bc93f79c54345c6c26389fa"
+    },
+    {
+      "backlog_state": "OPEN",
+      "backlog_trace": "SYS-153 / T-162",
+      "blocker": "Planned acceptance check has no execution evidence",
+      "criteria": [],
+      "criteria_reviewed": false,
+      "id": "P-17.9",
+      "release": "V1",
+      "scope_sha256": "5d432b31edffa8107658e59fc7e3f96d4810fb2fc920a8dbb09bd2d14f0fef77"
+    },
+    {
+      "backlog_state": "OPEN",
+      "backlog_trace": "SYS-154 / T-163",
+      "blocker": "Planned acceptance check has no execution evidence",
+      "criteria": [],
+      "criteria_reviewed": false,
+      "id": "P-17.10",
+      "release": "V1",
+      "scope_sha256": "f0bbfa2bb22ff12683c6687bef4ac94b272616110b34ccccf31adfc6cec6fddc"
+    },
+    {
+      "backlog_state": "OPEN",
+      "backlog_trace": "SYS-155 / T-164",
+      "blocker": "Planned acceptance check has no execution evidence",
+      "criteria": [],
+      "criteria_reviewed": false,
+      "id": "P-17.11",
+      "release": "V1",
+      "scope_sha256": "0e80a191e600094ea9814e90296725e9ee7cdf3f8cac0d9feaff983e6013b4e3"
     }
   ]
 }

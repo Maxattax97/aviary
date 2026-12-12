@@ -858,3 +858,30 @@ mark receives a visible dotted-circle base in the preview; cursor and selection
 columns follow that display while the underlying submitted text is unchanged.
 
 Agent status discovery also includes authors of retained completion notices, including dismissed notices. A notice author without a status report is shown as unknown; submitting a notice does not imply current presence or health. This extends the existing known-label sources without changing stored records.
+
+### December operator workflow follow-up
+
+The [reconciled intake](operator-intake-2026-12-07.md#current-disposition) adds
+independent V1 acceptance slices. Project priority leads the active project
+view. Use stable ties and readable state and freshness text at all supported
+widths. Prototype placement alongside Decisions and a compact table at wider
+sizes, then review both the scan and return-to-decision tasks with an operator.
+The terminal owner will resolve the layout and within-priority presentation
+from that review for P-17.1. Color can reinforce the text cues.
+
+Use the current project brief in linked decision details because the operator
+needs the context when reading the request. The existing link identifies the
+project. Reply uses the existing follow-up composer and its retained link.
+The terminal owner will settle the label placement and shortcut with the
+operator during P-17.7. A healthy view relies on automatic refresh. For
+P-17.3, retain an explicit failed-read retry until an automatic recovery path
+passes the partial-read and reconnect scenarios.
+
+Remove seen-state badges from decision and notice rows and details under
+P-17.6. Stored seen markers stay available for L-17. The product owner will
+choose how V2 exposes new and changed records and what viewing counts as,
+using the open, update and concurrent-read cases in T-129. The release
+maintainer will settle dirty-tree labeling and release provenance for P-17.8
+using builds from known commits plus a dirty checkout and an exported source
+tree. Project upkeep follows the deployment's designated owner and the
+existing portable skill guidance.

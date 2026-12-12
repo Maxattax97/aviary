@@ -31,8 +31,8 @@ The human must not have to monitor an orchestrator agent's scrolling output or i
 - **US-062 [V1]** As an operator, I want an overview of pending decisions, messages and completions and a pending decision count in other working views, so I can spot new decisions without leaving my work.
 - **US-063 [V1]** As a human operator, I want to find communications by recognizable text, agent or work context so that I can return to an item without knowing its numeric ID.
 - **US-097 [V1]** As a human operator, I want the received timestamp and elapsed age in decision and notice details, and a decision-age cue in the list for items that have been waiting, so I can judge whether work is stale at a glance. I want the displayed age to stay current while the view is open. Show receipt time in a human-readable ISO 8601-style form with a space, using local time when available or UTC otherwise; show elapsed durations in human units such as 14m 10s. When the list cue becomes prominent is a design choice.
-- **US-113 [V1]** As a human operator, I want to see each agent's last reported status and when it was reported, so I can check progress without asking an orchestrator agent.
-- **US-118 [V1]** As a human operator, I want to see what work is in flight and which items are blocked or have gone quiet, so I can follow up before work gets overlooked.
+- **US-113 [V1]** As a human operator, I want to see each agent's last reported status and when it was reported, so I can check progress without asking an orchestrator agent. I want to match agents to their state and report age at a glance.
+- **US-118 [V1]** As a human operator, I want to see what work is in flight and which items are blocked or have gone quiet, so I can follow up before work gets overlooked. I want to scan work by priority, recognize projects by their descriptions, see what each work category means, and keep work close at hand while handling decisions.
 - **US-070 [V2]** As a human operator, I want to distinguish new or changed items from those I have already seen so that I can find what needs another look after returning.
 - **US-007 [V2]** As a human operator, I want to identify my primary objective or "big rock" so that requests supporting it receive greater attention.
 - **US-008 [V2]** As a human operator, I want low-priority requests to resurface periodically so that neglected but worthwhile work is not forgotten.
@@ -73,7 +73,7 @@ The human must not have to monitor an orchestrator agent's scrolling output or i
 - **US-102 [V1]** As a human operator, I want the TUI to default to `all` and let me opt in to a named recipient, so I can reach one agent when needed. Show the destination before sending.
 - **US-103 [V1]** As an agent, I want to receive messages addressed to me or my groups, with a resumable blocking wait for new arrivals, so I can discover work without polling. Use the same workflow for relevant decisions and answers where appropriate.
 - **US-105 [V1]** As an agent, I want to record that I have read or handled a message, with an optional reply, so that a replacement session can find work that still needs action without maintaining a message ID in a handoff file.
-- **US-107 [V1]** As a human operator, I want to reply directly to a notice or decision and have the reply reach the owning agent with a link to the original item, so the agent has the context needed to act.
+- **US-107 [V1]** As a human operator, I want to reply directly to a notice or decision and have the reply reach the owning agent with a link to the original item, so the agent has the context needed to act. I want to find Reply in the item and handle dismissal or resolution separately.
 - **US-101 [V1]** As an operator triaging notices, I want to see each notice's priority and dismiss it after I have dealt with it, so the open notices view stays useful as a work list.
 - **US-117 [V1]** As an operator or participating agent, I want to see which claims remain active after an interruption and safely retry or recover work, so instructions are neither lost nor taken up again by mistake.
 - **US-057 [V2]** As a human operator, I want to override the generated identity or channel when composing an instruction, so I can handle exceptional routing needs. Opting in to a named recipient is covered by US-102.
@@ -86,7 +86,7 @@ The human must not have to monitor an orchestrator agent's scrolling output or i
 
 - **US-028 [V1]** As a human operator, I want to navigate the queue using only my keyboard so that decision-making is fast.
 - **US-029 [V1]** As a human operator, I want consistent keyboard shortcuts for selection, confirmation, deferral, and navigation so that repeated actions become effortless.
-- **US-030 [V1]** As an operator, I want decisions, inbox messages and notices to surface promptly as they arrive, so I can act without refreshing. Use event-driven updates.
+- **US-030 [V1]** As an operator, I want decisions, inbox messages and notices to surface promptly as they arrive, so I can act without refreshing. Use event-driven updates. I want failed reads to recover without losing my place or draft.
 - **US-031 [V1]** As a human operator, I want the interface to work inside an ordinary terminal or tmux pane so that I can integrate it with my existing workflow.
 - **US-058 [V1]** As a human operator, I want keyboard shortcuts available on demand, with at most concise contextual hints in the normal interface, so that I can discover controls without a permanent wall of keybindings crowding my work.
 - **US-060 [V1]** As a human operator, I want Aviary to use color throughout its interface from a standardized color system that respects my terminal's scheme, so that the interface guides my attention and fits my environment instead of imposing its own palette.
@@ -123,9 +123,9 @@ The human must not have to monitor an orchestrator agent's scrolling output or i
 - **US-091 [V1]** As an operator setting up Aviary, I want `all` provisioned and participating agents enrolled through the documented setup, so default messaging works across harnesses.
 - **US-095 [V1]** As an operator using a system-wide Aviary installation, I want the local service to find its database and logs in a predictable per-user location regardless of where I launch it, so I can return to the same work and find diagnostics from any directory.
 
-- **US-123 [V1]** As an operator, I want client and server builds to report useful version identities, so I can tell which code is running.
+- **US-123 [V1]** As an operator, I want client and server builds to report useful version identities, so I can tell which code is running. I want normal builds to show the source revision of each running binary so I can diagnose a mismatch.
 - **US-124 [V1]** As an operator, I want Aviary to investigate safely updating an outdated local service when the TUI starts, so a version mismatch can be resolved conveniently without risking communications.
-- **US-125 [V1]** As an Aviary operator editing text, such as composing a message, I want one visible block cursor at my insertion point, so I can see where I'm typing without a second, redundant caret underneath it.
+- **US-125 [V1]** As an Aviary operator editing text, such as composing a message, I want one visible block cursor at my insertion point, so I can see where I'm typing without a second, redundant caret underneath it. When I move back through text, I want the block to highlight the existing character and leave the draft intact.
 
 ### F. Distributed collaboration and access
 
@@ -140,11 +140,17 @@ The human must not have to monitor an orchestrator agent's scrolling output or i
 
 ### G. Work context and history
 
-- **US-038 [V1]** As a human operator, I want to review the history of a request, including related messages, decisions, and outcomes, so that I can understand how the work progressed.
+- **US-038 [V1]** As a human operator, I want to review the history of a request, including related messages, decisions, and outcomes, so that I can understand how the work progressed. I want to read that history directly in the terminal without interpreting JSON.
 - **US-049 [V1]** As a human operator, I want to identify the agent and work context associated with a message so that I can understand its origin.
 - **US-051 [V1]** As an agent, I want to link messages, notices and decisions to a work item such as a ticket, pull request or workspace, so related activity stays traceable.
 - **US-050 [V2]** As a human operator, I want to navigate directly from a message to its originating work environment, when available, so that I can investigate without manually locating the agent.
 - **US-052 [V2]** As a human operator, I want to review a chronological history of related activity across multiple agents and sessions so that I can understand the progression of a larger effort.
+
+### H. Terminal workflow and project upkeep
+
+- **US-126 [V1]** As an operator scanning decisions and notices, I want rows and details free of seen-state badges so I can concentrate on the item and what to do with it. US-070 retains the V2 need to distinguish new and changed items.
+- **US-127 [V1]** As an agent responsible for a managed project, I want to know when to update its record and report progress, so the operator and the next owner have current context.
+- **US-128 [V1]** As an operator reading a split queue, I want to cycle through records from the detail pane with the same end-to-end wrapping as the list, so I can keep reading without switching focus.
 
 ## Decisions and boundaries carried forward
 

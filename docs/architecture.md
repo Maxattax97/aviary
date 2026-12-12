@@ -154,3 +154,18 @@ notices in the same priority group. A schema migration initializes positions
 from existing IDs. Separate page reads can observe different snapshots; history
 retains its existing record-ID order. A change hint prompts terminals to reread
 the durable notice page rather than treating the hint as state.
+
+### Operator workflow allocations
+
+The service owns project fields, report timestamps, decision associations and
+retained history. Project reads used by the terminal need enough ordering
+information to preserve descending priority across bounded pages. The terminal
+owns the project, agent and history presentation, queue focus and shortcut
+behavior. A linked decision displays the current project brief from service
+state, with an explicit fallback when that context cannot be read. Background
+reconciliation owns refreshing healthy views and recovering failed reads.
+Replies reuse the existing source-linked follow-up operation and retry
+identity. The build and packaging paths supply provenance for each binary,
+and the client displays its own identity and the identity reported by the
+running service. The portable skill documents how agents use existing project
+and report operations. See SYS-145–155.

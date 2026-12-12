@@ -152,6 +152,18 @@
 | SYS-143 | US-124 | V1 | T-152 | P-16.8 | Source investigation and conservative fallback documented against bc4e396; criterion audit and acceptance open |
 | SYS-144 | US-125, US-082 | V1 | T-153 | P-16.9 | Composer and custom-answer cursor exercised locally; remaining editors and acceptance open |
 
+| SYS-145 | US-118 | V1 | T-154 | P-17.1 | Planned |
+| SYS-146 | US-113 | V1 | T-155 | P-17.2 | Planned |
+| SYS-147 | US-030 | V1 | T-156 | P-17.3 | Planned |
+| SYS-148 | US-118 | V1 | T-157 | P-17.4 | Planned |
+| SYS-149 | US-118 | V1 | T-158 | P-17.5 | Planned |
+| SYS-150 | US-126 | V1 | T-159 | P-17.6 | Planned |
+| SYS-151 | US-107 | V1 | T-160 | P-17.7 | Planned |
+| SYS-152 | US-123 | V1 | T-161 | P-17.8 | Planned |
+| SYS-153 | US-127 | V1 | T-162 | P-17.9 | Planned |
+| SYS-154 | US-038 | V1 | T-163 | P-17.10 | Planned |
+| SYS-155 | US-128 | V1 | T-164 | P-17.11 | Planned |
+
 ## Stories to requirements
 
 Every active story traces to at least one requirement. Requirements inherited from earlier work can support later releases without changing their existing release assignment.
@@ -181,7 +193,7 @@ Every active story traces to at least one requirement. Requirements inherited fr
 | US-026 | V2 | SYS-113 |
 | US-028 | V1 | SYS-010, SYS-019 |
 | US-029 | V1 | SYS-010, SYS-020, SYS-046 |
-| US-030 | V1 | SYS-021, SYS-070, SYS-071, SYS-081 |
+| US-030 | V1 | SYS-021, SYS-070, SYS-071, SYS-081, SYS-147 |
 | US-031 | V1 | SYS-022 |
 | US-032 | V2 | SYS-114, SYS-115 |
 | US-033 | V2 | SYS-116 |
@@ -189,7 +201,7 @@ Every active story traces to at least one requirement. Requirements inherited fr
 | US-035 | V1 | SYS-024, SYS-106 |
 | US-036 | V1 | SYS-025, SYS-036 |
 | US-037 | V1 | SYS-026, SYS-036, SYS-041, SYS-042 |
-| US-038 | V1 | SYS-027 |
+| US-038 | V1 | SYS-027, SYS-154 |
 | US-041 | V3 | SYS-129 |
 | US-042 | V1 | SYS-030, SYS-044 |
 | US-043 | V3 | SYS-130, SYS-131 |
@@ -243,23 +255,26 @@ Every active story traces to at least one requirement. Requirements inherited fr
 | US-103 | V1 | SYS-014, SYS-040, SYS-087, SYS-088 |
 | US-105 | V1 | SYS-090, SYS-091 |
 | US-106 | V2 | SYS-123 |
-| US-107 | V1 | SYS-092 |
+| US-107 | V1 | SYS-092, SYS-151 |
 | US-109 | V2 | SYS-124 |
 | US-110 | V2 | SYS-125 |
 | US-111 | V1 | SYS-107 |
-| US-113 | V1 | SYS-097 |
+| US-113 | V1 | SYS-097, SYS-146 |
 | US-115 | V2 | SYS-126, SYS-127 |
 | US-116 | V2 | SYS-128 |
 | US-117 | V1 | SYS-093, SYS-094, SYS-095, SYS-096, SYS-135 |
-| US-118 | V1 | SYS-072, SYS-073, SYS-074, SYS-098, SYS-099 |
+| US-118 | V1 | SYS-072, SYS-073, SYS-074, SYS-098, SYS-099, SYS-145, SYS-148, SYS-149 |
 
 | US-119 | V1 | SYS-139 |
 | US-120 | V1 | SYS-142 |
 | US-121 | V1 | SYS-136 |
 | US-122 | V1 | SYS-140 |
-| US-123 | V1 | SYS-141 |
+| US-123 | V1 | SYS-141, SYS-152 |
 | US-124 | V1 | SYS-143 |
 | US-125 | V1 | SYS-144 |
+| US-126 | V1 | SYS-150 |
+| US-127 | V1 | SYS-153 |
+| US-128 | V1 | SYS-155 |
 
 ## Historical integration evidence
 

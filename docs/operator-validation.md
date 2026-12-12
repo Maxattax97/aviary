@@ -43,3 +43,16 @@ Run these scenarios once the relevant slices can be exercised. Use real agents i
 - **In-flight awareness.** Prepare fresh, blocked, stale and missing-status items. Ask the operator to identify which item needs follow-up and why, then find its pending decision or responsible agent. Record time, agent-session switches, missed work and incorrect inferences about missing reports.
 
 Before running the session, agree which mistakes make each workflow unacceptable and what improvement over the operator's normal workflow would count as success.
+
+## Project triage and follow-up
+
+In a mixed queue, ask the operator to find the highest-priority in-flight
+project, identify blocked or stale work, and explain where to look for a
+claimable task and a standalone investigation. Have the operator return to
+the same decision, identify its project from the brief, then reply to a notice
+and recover the exchange in history. Repeat the scan in a narrow monochrome
+pane. Record whether the operator finds each item, understands state and
+freshness, and discovers Reply without help. If a read fails during the
+session, record whether the operator recognizes the affected view and resumes
+without losing their place. These scenarios are planned for T-154–T-158,
+T-160 and T-163.

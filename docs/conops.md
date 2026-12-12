@@ -33,3 +33,15 @@ The operator opens the overview and identifies work that is progressing, blocked
 ## Operator feedback workflow
 
 The operator scans aligned detail properties and a visually distinguished recommendation, if one was actually supplied, then explicitly confirms an answer. Receipt time and age are readable; list navigation wraps across boundaries. Agents can arrange notices within a priority while higher-priority notices lead. Agent-authored decision wording identifies the actor responsible for each action. The operator can inspect running client and service versions; on a mismatch the safe local replacement path is still under investigation, including an explicit fallback when replacement is unavailable.
+
+## Project context and follow-up
+
+While handling decisions, the operator can check in-flight project priority,
+status and freshness, then resume the selected decision. An agent taking
+responsibility reads the project record and reports progress, blockers and
+handoff as work changes. The operator reads the brief for a linked project in
+decision details and can reply to the source of a decision or notice without
+resolving it. If a send outcome is uncertain, the operator retries the same
+submission. Later the operator can follow the exchange in readable history.
+If a background read fails, the terminal identifies the affected view and
+recovers it while preserving useful selection and draft state.

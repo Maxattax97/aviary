@@ -93,6 +93,37 @@ These tests are planned and have not passed. Existing local terminal checks are 
 - **T-056:** Preserve an exact draft and original item association while opening and closing help/details and during a polling failure and recovery. Verify selection and reading position on return; separately document behavior when the item disappears or the interface exits.
 - **T-057:** Inspect target and effect before confirming a decision, instruction and applicable queue action; verify navigation and inspection alone do not submit an action. Exercise concurrent item changes.
 
+## Planned operator workflow refinements
+
+These checks are planned. Existing evidence for the prerequisite workflows applies to its original criteria. Run the new checks on a candidate revision and record terminal size, color mode, revision and observed outcome.
+
+- **T-154 (SYS-145, P-17.1) — Readable in-flight projects.** Seed mixed priorities, tied priorities, blocked, in-progress, stale, fresh, unreported and completed work. Verify global priority order across pages, stable ties, one priority label per column or group, visible descriptions, and distinct text for status and freshness in normal and narrow monochrome panes. Open the projects from Decisions and return to the same decision. Completed projects leave the active list.
+
+- **T-155 (SYS-146, P-17.2) — Readable agent status.** Seed several agents with distinct status and report ages plus an agent without a report. Verify the operator can match each agent to its state and age in normal and narrow monochrome panes, and an updated report changes the correct row.
+
+- **T-156 (SYS-147, P-17.3) — Automatic terminal refresh and recovery.** Audit normal views and shortcut help for routine Refresh controls. Submit a new decision and update work while the terminal stays open. Interrupt the connection and separately fail one page. Verify unaffected pages remain usable, failed data is identified, and the failed page recovers through the documented retry path with selection and draft retained where valid.
+
+- **T-157 (SYS-148, P-17.4) — Explain overview work categories.** Seed a managed release, a claimable review task and a standalone investigation, including a record with multiple contributors. Verify each appears in the proper category and a first-time operator can explain where to look for each using the terminal help.
+
+- **T-158 (SYS-149, P-17.5) — Show project context in decision details.** Associate one decision and leave another unlinked. Verify the description appears in the linked detail, reflects a later project update and survives restart. Exercise missing or unavailable context, disassociation, answer on the unlinked decision and importance override precedence.
+
+- **T-159 (SYS-150, P-17.6) — Remove seen badges from decision and notice rows and details.** Create unseen, seen, changed and unavailable cases for both queues. Verify list and detail omit badge text in normal and narrow panes and existing seen metadata survives refresh and restart. Exercise the separate V2 distinction under T-129 when its presentation is agreed.
+
+- **T-160 (SYS-151, P-17.7) — Make linked replies discoverable.** From each queue, find Reply without copying text, inspect the source and destination, confirm, then retrieve the reply and its original-item link after restart. Verify a pending decision stays pending and a notice stays open until its own action. Exercise unavailable routes and identical retry after an uncertain send.
+
+- **T-161 (SYS-152, P-17.8) — Supply build revision through normal builds.** Build client and service from separate known clean commits without manual revision injection. Compare CLI and terminal output with their actual commits. Rebuild after changing commits in the same build directory. Check release artifact provenance, the agreed dirty-tree label, outside-Git fallback and an older or unavailable service.
+
+- **T-162 (SYS-153, P-17.9) — Verify portable project upkeep guidance.** Review the installed skill for ownership, a meaningful update, a no-op and a handoff. Follow its project and report operations against an isolated store, verify owner, status and latest report, and retry the same identity and fields to verify one accepted report.
+
+- **T-163 (SYS-154, P-17.10) — Render readable terminal history.** Open decision, notice and message histories with long multiline content and more than one page. Identify source, participants, payload and outcome where present without reading raw JSON. Verify wrapping, keyboard traversal, ordering, missing fields and retained links including the existing correction and recipient sections.
+
+- **T-164 (SYS-155, P-17.11) — Cycle records from the detail pane.** Seed multi-page queues. Focus the detail pane, cycle both ways through the first and last records and compare selected IDs with Up and Down in list focus. Verify the detail updates, focus remains usable and no record is answered or dismissed. Exercise active editors to verify cursor movement and draft fidelity.
+
+### Existing regression checks to extend
+
+- **T-153 (SYS-144, P-16.9).** In each documented editor, move left over an existing grapheme and back right. Check the one block highlights the grapheme at its insertion position, no underscore or synthetic space appears under it, and movement preserves exact draft bytes. Include wide and combining characters, wrap and end-of-line, narrow panes, and terminal restoration. Existing composer and custom-answer evidence remains applicable to its exercised cases.
+- **T-129 (SYS-120, L-17).** After the V2 presentation decision, test the chosen distinction for unseen, seen, changed and unavailable records after open, update, reconnect and restart. Exercise a concurrent update during viewing. For decision and notice rows and details, include the badge-removal regression in T-159.
+
 ## Smallest end-to-end milestone
 
 A narrow executable slice: an agent on one machine submits a decision with a stable submission identity and recommended option; the communication service acknowledges durable state; an operator on another machine sees it in a terminal and confirms the recommendation; the waiting agent receives one correlated structured answer. Restart the service and requester around acknowledged state, retry the submission and recover the same answer without a duplicate. Use an explicitly configured network listener on a trusted test network for the cross-machine part; independently verify that the default listener is localhost-only. Demonstrate the interface may close independently. This slice exercises SYS-001, 007–008, 011, 015–016, 021, 023, 025–026, 030, 036, 043–044 in part; it does not claim the complete V1 requirements or all failure modes. Review the deployment and durability assumptions before implementation; authentication, authorization and multi-user isolation are future tests.
