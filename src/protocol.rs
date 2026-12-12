@@ -99,6 +99,8 @@ pub enum Operation {
         id: i64,
         #[serde(default)]
         offset: usize,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        include_transitions: bool,
     },
     UnansweredMessagesPage {
         #[serde(default)]

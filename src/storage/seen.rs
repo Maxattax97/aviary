@@ -119,6 +119,12 @@ impl Storage {
 
 #[cfg(test)]
 pub(super) async fn remove_for_legacy_fixture(pool: &sqlx::SqlitePool) -> Result<()> {
+    sqlx::query("DROP TRIGGER timeline_answer")
+        .execute(pool)
+        .await?;
+    sqlx::query("DROP TRIGGER timeline_dismiss")
+        .execute(pool)
+        .await?;
     sqlx::query("DROP TRIGGER timeline_decision")
         .execute(pool)
         .await?;

@@ -26,6 +26,8 @@ BINARY = ROOT / "target" / "debug" / "aviary"
 
 def remove_post_v9_schema(db: Any) -> None:
     """Prepare a current disposable database for a pre-schema-10 fixture."""
+    db.execute("DROP TRIGGER timeline_answer")
+    db.execute("DROP TRIGGER timeline_dismiss")
     db.execute("DROP TRIGGER timeline_decision")
     db.execute("DROP TRIGGER timeline_message")
     db.execute("DROP TRIGGER timeline_notice")

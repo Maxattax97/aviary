@@ -84,6 +84,12 @@ mod tests {
         let id = db.submit_notice(notice).await?["id"]
             .as_i64()
             .ok_or("missing id")?;
+        sqlx::query("DROP TRIGGER timeline_answer")
+            .execute(&db.pool)
+            .await?;
+        sqlx::query("DROP TRIGGER timeline_dismiss")
+            .execute(&db.pool)
+            .await?;
         sqlx::query("DROP TRIGGER timeline_decision")
             .execute(&db.pool)
             .await?;

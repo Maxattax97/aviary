@@ -13,6 +13,7 @@ impl Storage {
         kind: HistoryKind,
         id: i64,
         offset: usize,
+        include_transitions: bool,
     ) -> Result<Value> {
         if id <= 0 {
             return Err(AppError::InvalidRequest);
@@ -35,7 +36,7 @@ impl Storage {
             .and_then(Value::as_str)
             .filter(|s| !s.is_empty());
         // Match the same direct links as the existing history sections, even without activity.
-        let mut rows = sqlx::query_as::<_, (i64, Option<i64>, String, i64, String, Option<String>, Option<i64>, Option<String>, Option<i64>)>(r#"
+        let mut rows = sqlx::query_as::<_, (i64, Option<i64>, String, i64, String, Option<String>, Option<i64>, Option<String>, Option<i64>, String, Option<String>)>(r#"
 WITH exchange_root AS (
  SELECT CASE WHEN ?1='message' THEN COALESCE(
    (SELECT root_id FROM peer_followups WHERE message_id=?2),
@@ -44,13 +45,13 @@ WITH exchange_root AS (
    ?2) END AS id
 )
 SELECT * FROM (
-SELECT t.sequence,t.recorded_at,t.kind,t.record_id,r.payload,r.answer,NULL,NULL,NULL
+SELECT t.sequence,t.recorded_at,t.kind,t.record_id,r.payload,r.answer,NULL,NULL,NULL,t.event_type,t.event_payload
 FROM timeline_records t JOIN requests r ON t.kind='decision' AND t.record_id=r.id
 WHERE (t.kind=?1 AND r.id=?2)
    OR (?1='message' AND r.id=(SELECT source_id FROM message_followups WHERE message_id=?2 AND source_kind='decision'))
    OR (?3 IS NOT NULL AND json_extract(r.payload,'$.activity')=?3)
 UNION ALL
-SELECT t.sequence,t.recorded_at,t.kind,t.record_id,m.payload,NULL,COALESCE(r.request_id,h.message_id),f.source_kind,f.source_id
+SELECT t.sequence,t.recorded_at,t.kind,t.record_id,m.payload,NULL,COALESCE(r.request_id,h.message_id),f.source_kind,f.source_id,t.event_type,t.event_payload
 FROM timeline_records t JOIN messages m ON t.kind='message' AND t.record_id=m.id
 LEFT JOIN message_responses r ON r.response_id=m.id LEFT JOIN message_handlings h ON h.reply_id=m.id LEFT JOIN message_followups f ON f.message_id=m.id
 WHERE (t.kind=?1 AND m.id=?2)
@@ -65,13 +66,13 @@ WHERE (t.kind=?1 AND m.id=?2)
    ))
    OR (?3 IS NOT NULL AND json_extract(m.payload,'$.activity')=?3)
 UNION ALL
-SELECT t.sequence,t.recorded_at,t.kind,t.record_id,n.payload,CAST(n.dismissed AS TEXT),NULL,NULL,NULL
+SELECT t.sequence,t.recorded_at,t.kind,t.record_id,n.payload,CAST(n.dismissed AS TEXT),NULL,NULL,NULL,t.event_type,t.event_payload
 FROM timeline_records t JOIN completion_notices n ON t.kind='notice' AND t.record_id=n.id
 WHERE (t.kind=?1 AND n.id=?2)
    OR (?1='message' AND n.id=(SELECT source_id FROM message_followups WHERE message_id=?2 AND source_kind='notice'))
    OR (?3 IS NOT NULL AND json_extract(n.payload,'$.activity')=?3)
-) ORDER BY recorded_at IS NOT NULL, recorded_at, sequence LIMIT 101 OFFSET ?4
-"#).bind(root_kind).bind(id).bind(activity).bind(offset).fetch(&mut *tx);
+) WHERE (?5 OR event_type='created') ORDER BY recorded_at IS NOT NULL, recorded_at, sequence LIMIT 101 OFFSET ?4
+"#).bind(root_kind).bind(id).bind(activity).bind(offset).bind(include_transitions).fetch(&mut *tx);
         let mut page =
             PageBuilder::new(usize::try_from(offset).map_err(|_| AppError::InvalidRequest)?);
         let mut count = 0;
@@ -86,25 +87,42 @@ WHERE (t.kind=?1 AND n.id=?2)
             reply_to,
             source_kind,
             source_id,
+            event_type,
+            event_payload,
         )) = rows.try_next().await?
         {
             if count == 100 {
                 more = true;
                 break;
             }
-            let record = match item_kind.as_str() {
-                "decision" => {
-                    json!({"id":record_id,"request":serde_json::from_str::<Value>(&payload)?,"answer":extra.map(|v| serde_json::from_str::<Value>(&v)).transpose()?})
+            let record = if matches!(event_type.as_str(), "answered" | "superseded")
+                && item_kind == "decision"
+            {
+                let answer: Value =
+                    serde_json::from_str(&event_payload.ok_or(AppError::InvalidFrame)?)?;
+                json!({"id":record_id,"answer":answer})
+            } else if event_type == "dismissed" && item_kind == "notice" {
+                json!({"id":record_id,"dismissed":true})
+            } else if event_type == "created" {
+                match item_kind.as_str() {
+                    "decision" => {
+                        json!({"id":record_id,"request":serde_json::from_str::<Value>(&payload)?,"answer":extra.map(|v| serde_json::from_str::<Value>(&v)).transpose()?})
+                    }
+                    "message" => {
+                        history_message(record_id, &payload, reply_to, source_kind, source_id)?
+                    }
+                    "notice" => {
+                        json!({"id":record_id,"notice":serde_json::from_str::<Value>(&payload)?,"dismissed":extra.as_deref()==Some("1")})
+                    }
+                    _ => return Err(AppError::InvalidFrame),
                 }
-                "message" => {
-                    history_message(record_id, &payload, reply_to, source_kind, source_id)?
-                }
-                "notice" => {
-                    json!({"id":record_id,"notice":serde_json::from_str::<Value>(&payload)?,"dismissed":extra.as_deref()==Some("1")})
-                }
-                _ => return Err(AppError::InvalidFrame),
+            } else {
+                return Err(AppError::InvalidFrame);
             };
-            let item = json!({"sequence":sequence,"recorded_at":recorded_at,"kind":item_kind,"record":record});
+            let mut item = json!({"sequence":sequence,"recorded_at":recorded_at,"kind":item_kind,"record":record});
+            if include_transitions {
+                item["event_type"] = json!(event_type);
+            }
             if !page.push(item)? {
                 more = true;
                 break;
@@ -117,6 +135,9 @@ WHERE (t.kind=?1 AND n.id=?2)
         let object = result.as_object_mut().ok_or(AppError::InvalidFrame)?;
         object.insert("id".into(), json!(id));
         object.insert("kind".into(), json!(root_kind));
+        if include_transitions {
+            object.insert("includes_transitions".into(), json!(true));
+        }
         Ok(result)
     }
 }

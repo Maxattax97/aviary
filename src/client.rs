@@ -544,7 +544,12 @@ async fn fetch_history(
     if section == 5 {
         let response = network::call_with_timeout(
             address,
-            &Operation::ActivityTimelinePage { kind, id, offset },
+            &Operation::ActivityTimelinePage {
+                kind,
+                id,
+                offset,
+                include_transitions: true,
+            },
             READ_TIMEOUT_MS,
         )
         .await?;
@@ -557,6 +562,15 @@ async fn fetch_history(
             || response.get("kind").and_then(serde_json::Value::as_str) != Some(expected_kind)
         {
             return Err(crate::error::AppError::InvalidFrame);
+        }
+        if response
+            .get("includes_transitions")
+            .and_then(serde_json::Value::as_bool)
+            != Some(true)
+        {
+            return Err(crate::error::AppError::Task(
+                "Timeline outcomes unavailable; upgrade the service".into(),
+            ));
         }
         let items = response
             .get("items")
@@ -582,11 +596,48 @@ async fn fetch_history(
                     Some("decision" | "message" | "notice")
                 );
                 let record = item.get("record");
-                let key = match item.get("kind").and_then(serde_json::Value::as_str) {
-                    Some("decision") => "request",
-                    Some("message") => "message",
-                    Some("notice") => "notice",
-                    _ => "",
+                let kind_name = item.get("kind").and_then(serde_json::Value::as_str);
+                let valid_record = match (
+                    item.get("event_type").and_then(serde_json::Value::as_str),
+                    kind_name,
+                ) {
+                    (Some("created"), Some("decision")) => record
+                        .and_then(|r| r.get("request"))
+                        .is_some_and(serde_json::Value::is_object),
+                    (Some("created"), Some("message")) => record
+                        .and_then(|r| r.get("message"))
+                        .is_some_and(serde_json::Value::is_object),
+                    (Some("created"), Some("notice")) => record
+                        .and_then(|r| r.get("notice"))
+                        .is_some_and(serde_json::Value::is_object),
+                    (Some("answered"), Some("decision")) => {
+                        record.and_then(|r| r.get("answer")).is_some_and(|answer| {
+                            matches!(
+                                answer.get("type").and_then(serde_json::Value::as_str),
+                                Some("suggested" | "custom")
+                            ) && answer
+                                .get("value")
+                                .and_then(serde_json::Value::as_str)
+                                .is_some()
+                        })
+                    }
+                    (Some("superseded"), Some("decision")) => {
+                        record.and_then(|r| r.get("answer")).is_some_and(|answer| {
+                            answer.get("type").and_then(serde_json::Value::as_str)
+                                == Some("superseded")
+                                && answer
+                                    .get("message_id")
+                                    .and_then(serde_json::Value::as_i64)
+                                    .is_some_and(|id| id > 0)
+                        })
+                    }
+                    (Some("dismissed"), Some("notice")) => {
+                        record
+                            .and_then(|r| r.get("dismissed"))
+                            .and_then(serde_json::Value::as_bool)
+                            == Some(true)
+                    }
+                    _ => false,
                 };
                 !valid_time
                     || !valid_kind
@@ -598,9 +649,7 @@ async fn fetch_history(
                         .and_then(|r| r.get("id"))
                         .and_then(serde_json::Value::as_i64)
                         .is_none_or(|n| n <= 0)
-                    || record
-                        .and_then(|r| r.get(key))
-                        .is_none_or(|payload| !payload.is_object())
+                    || !valid_record
             })
         {
             return Err(crate::error::AppError::InvalidFrame);
@@ -7866,10 +7915,45 @@ Ctrl-G opens help anywhere; Ctrl-C quits", view.keybindings.label("inbox"), view
                             || "Legacy order and time unknown".to_owned(),
                             |time| format!("Service receipt time: {time} (Unix seconds)"),
                         );
-                    format!(
-                        "{time}\n{}",
-                        history_record_text(&item["record"], kind, history.id)
-                    )
+                    let record = &item["record"];
+                    match item.get("event_type").and_then(serde_json::Value::as_str) {
+                        Some("answered" | "superseded") => {
+                            let id = record
+                                .get("id")
+                                .and_then(serde_json::Value::as_i64)
+                                .unwrap_or(history.id);
+                            let answer = &record["answer"];
+                            if answer.get("type").and_then(serde_json::Value::as_str)
+                                == Some("superseded")
+                            {
+                                let value = answer
+                                    .get("message_id")
+                                    .and_then(serde_json::Value::as_i64)
+                                    .map_or_else(
+                                        || "message unavailable".to_owned(),
+                                        |id| format!("message #{id}"),
+                                    );
+                                format!("{time}\nDecision #{id} superseded by {value}")
+                            } else {
+                                let value = answer
+                                    .get("value")
+                                    .and_then(serde_json::Value::as_str)
+                                    .map_or_else(|| "unavailable".to_owned(), safe_multiline);
+                                format!("{time}\nDecision #{id} answered: {value}")
+                            }
+                        }
+                        Some("dismissed") => format!(
+                            "{time}\nNotice #{} dismissed",
+                            record
+                                .get("id")
+                                .and_then(serde_json::Value::as_i64)
+                                .unwrap_or(history.id)
+                        ),
+                        _ => format!(
+                            "{time}\n{}\n(Current outcome state shown above.)",
+                            history_record_text(record, kind, history.id)
+                        ),
+                    }
                 } else if history.section == 3 && history.kind == HistoryKind::Decision {
                     correction_history_text(item)
                 } else if history.section == 3 {

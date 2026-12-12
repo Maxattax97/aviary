@@ -150,7 +150,7 @@ impl Storage {
     }
 
     async fn migrate(pool: &SqlitePool) -> Result<()> {
-        const CURRENT_SCHEMA_VERSION: i64 = 21;
+        const CURRENT_SCHEMA_VERSION: i64 = 22;
         let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
         let version: i64 = sqlx::query_scalar("PRAGMA user_version")
             .fetch_one(&mut *tx)
@@ -389,6 +389,33 @@ impl Storage {
                 .execute(&mut *tx)
                 .await?;
         }
+        if version < 22 {
+            for name in ["timeline_decision", "timeline_message", "timeline_notice"] {
+                sqlx::query(&format!("DROP TRIGGER {name}"))
+                    .execute(&mut *tx)
+                    .await?;
+            }
+            sqlx::query("ALTER TABLE timeline_records RENAME TO timeline_records_v21")
+                .execute(&mut *tx)
+                .await?;
+            sqlx::query("CREATE TABLE timeline_records (sequence INTEGER PRIMARY KEY, kind TEXT NOT NULL CHECK(kind IN ('decision','message','notice')), record_id INTEGER NOT NULL, recorded_at INTEGER, event_type TEXT NOT NULL CHECK(event_type IN ('created','answered','superseded','dismissed')), event_payload TEXT, UNIQUE(kind,record_id,event_type))").execute(&mut *tx).await?;
+            sqlx::query("INSERT INTO timeline_records(sequence,kind,record_id,recorded_at,event_type) SELECT sequence,kind,record_id,recorded_at,'created' FROM timeline_records_v21").execute(&mut *tx).await?;
+            sqlx::query("DROP TABLE timeline_records_v21")
+                .execute(&mut *tx)
+                .await?;
+            for (name, table, kind) in [
+                ("timeline_decision", "requests", "decision"),
+                ("timeline_message", "messages", "message"),
+                ("timeline_notice", "completion_notices", "notice"),
+            ] {
+                sqlx::query(&format!("CREATE TRIGGER {name} AFTER INSERT ON {table} BEGIN INSERT INTO timeline_records(kind,record_id,recorded_at,event_type) VALUES ('{kind}',NEW.id,unixepoch(),'created'); END")).execute(&mut *tx).await?;
+            }
+            sqlx::query("CREATE TRIGGER timeline_answer AFTER UPDATE OF answer ON requests WHEN OLD.answer IS NULL AND NEW.answer IS NOT NULL BEGIN INSERT INTO timeline_records(kind,record_id,recorded_at,event_type,event_payload) VALUES ('decision',NEW.id,unixepoch(),CASE WHEN json_extract(NEW.answer,'$.type')='superseded' THEN 'superseded' ELSE 'answered' END,NEW.answer); END").execute(&mut *tx).await?;
+            sqlx::query("CREATE TRIGGER timeline_dismiss AFTER UPDATE OF dismissed ON completion_notices WHEN OLD.dismissed=0 AND NEW.dismissed=1 BEGIN INSERT INTO timeline_records(kind,record_id,recorded_at,event_type) VALUES ('notice',NEW.id,unixepoch(),'dismissed'); END").execute(&mut *tx).await?;
+            sqlx::query("PRAGMA user_version = 22")
+                .execute(&mut *tx)
+                .await?;
+        }
         tx.commit().await?;
         Ok(())
     }
@@ -422,8 +449,14 @@ impl Storage {
             Operation::ReportDeliveryRejection { report } => {
                 self.report_delivery_rejection(report).await
             }
-            Operation::ActivityTimelinePage { kind, id, offset } => {
-                self.activity_timeline_page(kind, id, offset).await
+            Operation::ActivityTimelinePage {
+                kind,
+                id,
+                offset,
+                include_transitions,
+            } => {
+                self.activity_timeline_page(kind, id, offset, include_transitions)
+                    .await
             }
             Operation::UnansweredMessagesPage { offset } => {
                 self.unanswered_messages_page(offset).await
@@ -4487,7 +4520,7 @@ mod tests {
         )
         .fetch_one(&second.pool)
         .await?;
-        assert_eq!(version, 21);
+        assert_eq!(version, 22);
         assert_eq!(keys, 1);
         assert_eq!(positions, 1);
         first.pool.close().await;
