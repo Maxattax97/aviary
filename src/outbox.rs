@@ -3,7 +3,7 @@
 use crate::{
     error::{AppError, Result},
     network,
-    protocol::{Operation, Target, MAX_MESSAGE_BYTES},
+    protocol::{HistoryKind, Operation, Target, MAX_MESSAGE_BYTES},
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -46,6 +46,66 @@ fn validate(entry: &Entry) -> Result<()> {
                 || notice.work.is_empty()
                 || notice.result.is_empty()
                 || notice.priority.is_some_and(|p| p > 5)
+            {
+                return Err(AppError::InvalidRequest);
+            }
+        }
+        Operation::SendFollowup {
+            identity,
+            kind,
+            source_id,
+            recipient,
+            body,
+            ..
+        } => {
+            if identity.trim().is_empty()
+                || *kind == HistoryKind::Message
+                || *source_id <= 0
+                || recipient.trim().is_empty()
+                || body.trim().is_empty()
+            {
+                return Err(AppError::InvalidRequest);
+            }
+        }
+        Operation::SupersedeDecision {
+            identity,
+            decision_id,
+            recipient,
+            body,
+            ..
+        } => {
+            if identity.trim().is_empty()
+                || *decision_id <= 0
+                || recipient.trim().is_empty()
+                || body.trim().is_empty()
+            {
+                return Err(AppError::InvalidRequest);
+            }
+        }
+        Operation::SendPeerFollowup {
+            identity,
+            parent_id,
+            sender,
+            body,
+            ..
+        } => {
+            if identity.trim().is_empty()
+                || *parent_id <= 0
+                || sender.trim().is_empty()
+                || body.trim().is_empty()
+            {
+                return Err(AppError::InvalidRequest);
+            }
+        }
+        Operation::SubmitCorrection {
+            identity,
+            decision_id,
+            text,
+        } => {
+            if identity.trim().is_empty()
+                || identity.len() > 256
+                || *decision_id <= 0
+                || text.trim().is_empty()
             {
                 return Err(AppError::InvalidRequest);
             }
@@ -121,8 +181,24 @@ pub async fn send(path: PathBuf) -> Result<Value> {
     validate(&entry)?;
     let receipt = network::call(&entry.address, &entry.operation).await?;
     let valid = match &entry.operation {
-        Operation::SendMessage { .. } | Operation::DelegateWork { .. } => {
+        Operation::SendMessage { .. }
+        | Operation::DelegateWork { .. }
+        | Operation::SendFollowup { .. }
+        | Operation::SupersedeDecision { .. } => crate::protocol::valid_message_ack(&receipt),
+        Operation::SendPeerFollowup { parent_id, .. } => {
             crate::protocol::valid_message_ack(&receipt)
+                && receipt.get("parent_id").and_then(Value::as_i64) == Some(*parent_id)
+                && receipt
+                    .get("root_id")
+                    .and_then(Value::as_i64)
+                    .is_some_and(|id| id > 0)
+        }
+        Operation::SubmitCorrection { decision_id, .. } => {
+            receipt
+                .get("id")
+                .and_then(Value::as_i64)
+                .is_some_and(|id| id > 0)
+                && receipt.get("decision_id").and_then(Value::as_i64) == Some(*decision_id)
         }
         Operation::RespondDelegation { response, .. } => {
             crate::protocol::valid_message_ack(&receipt)

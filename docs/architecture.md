@@ -191,3 +191,5 @@ Source activity can open a bounded, exact-label record list across retained deci
 The primary objective is an explicit project selection. Related decisions are those explicitly associated with that project; their inherited importance receives one point, capped at five, while per-decision overrides remain authoritative. The selection and its revision are durable, and priority-based queue operations use the same weighted importance.
 
 The per-user function-key configuration also covers filtering, retained-record search and resurfacing in the applicable queue views. Text editors and contextual inbox reply keep their own keys.
+
+The explicit local outbox can retain linked operator and peer follow-ups, superseding messages and decision corrections across service unavailability. It validates their receipts to the extent their operations expose correlation and leaves unknown outcomes for unchanged retry.

@@ -2874,3 +2874,7 @@ An intermittent correction-terminal exit was reproduced as a panic when an earli
 ### Queue tool keybindings (local verification)
 
 `keybindings_terminal.py` exercised saved filtering, search and resurfacing function keys across terminal restarts, dynamic help, a conflicting new binding, text-entry isolation and inbox reply while resurfacing was remapped. `primary_navigation.py`, `terminal_pty.py`, `skill_smoke.py`, and `cargo test --locked -- --test-threads=1` passed. Broader configurable actions, terminal compatibility and representative operator acceptance remain open.
+
+### Linked communication outbox (local verification)
+
+`outbox_linked.py` staged decision and notice follow-ups, a superseding message, a peer follow-up and a correction while the service was stopped; unchanged retries after restart returned the same receipts and retained source links. `outbox_peer_receipt.py` and `outbox_correction_receipt.py` injected mismatched correlation fields after commit and verified unknown outcomes followed by singular retry recovery. Existing reply and delegation receipt checks, `terminal_pty.py`, `skill_smoke.py`, and `cargo test --locked -- --test-threads=1` passed. Remote, other platform and representative acceptance remain open.
