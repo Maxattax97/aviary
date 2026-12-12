@@ -7,6 +7,7 @@ mod peer_exchange;
 mod queue;
 mod seen;
 mod source_attention;
+mod timeline;
 
 use std::time::Duration;
 
@@ -149,7 +150,7 @@ impl Storage {
     }
 
     async fn migrate(pool: &SqlitePool) -> Result<()> {
-        const CURRENT_SCHEMA_VERSION: i64 = 20;
+        const CURRENT_SCHEMA_VERSION: i64 = 21;
         let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
         let version: i64 = sqlx::query_scalar("PRAGMA user_version")
             .fetch_one(&mut *tx)
@@ -374,6 +375,20 @@ impl Storage {
                 .execute(&mut *tx)
                 .await?;
         }
+        if version < 21 {
+            sqlx::query("CREATE TABLE timeline_records (sequence INTEGER PRIMARY KEY, kind TEXT NOT NULL CHECK(kind IN ('decision','message','notice')), record_id INTEGER NOT NULL, recorded_at INTEGER, UNIQUE(kind,record_id))").execute(&mut *tx).await?;
+            sqlx::query("INSERT INTO timeline_records(kind,record_id,recorded_at) SELECT kind,id,NULL FROM (SELECT 'decision' AS kind,id FROM requests UNION ALL SELECT 'message',id FROM messages UNION ALL SELECT 'notice',id FROM completion_notices) ORDER BY kind,id").execute(&mut *tx).await?;
+            for (name, table, kind) in [
+                ("timeline_decision", "requests", "decision"),
+                ("timeline_message", "messages", "message"),
+                ("timeline_notice", "completion_notices", "notice"),
+            ] {
+                sqlx::query(&format!("CREATE TRIGGER {name} AFTER INSERT ON {table} BEGIN INSERT INTO timeline_records(kind,record_id,recorded_at) VALUES ('{kind}',NEW.id,unixepoch()); END")).execute(&mut *tx).await?;
+            }
+            sqlx::query("PRAGMA user_version = 21")
+                .execute(&mut *tx)
+                .await?;
+        }
         tx.commit().await?;
         Ok(())
     }
@@ -406,6 +421,9 @@ impl Storage {
             Operation::SourceAttentionPage { offset } => self.source_attention_page(offset).await,
             Operation::ReportDeliveryRejection { report } => {
                 self.report_delivery_rejection(report).await
+            }
+            Operation::ActivityTimelinePage { kind, id, offset } => {
+                self.activity_timeline_page(kind, id, offset).await
             }
             Operation::UnansweredMessagesPage { offset } => {
                 self.unanswered_messages_page(offset).await
@@ -4469,7 +4487,7 @@ mod tests {
         )
         .fetch_one(&second.pool)
         .await?;
-        assert_eq!(version, 20);
+        assert_eq!(version, 21);
         assert_eq!(keys, 1);
         assert_eq!(positions, 1);
         first.pool.close().await;

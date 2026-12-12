@@ -127,6 +127,10 @@ def main():
         service.call({"op": "dismiss_notice", "id": ids[0]})
         stop(service)
         with sqlite3.connect(Path(service.directory.name) / "state.sqlite") as db:
+            db.execute("DROP TRIGGER timeline_decision")
+            db.execute("DROP TRIGGER timeline_message")
+            db.execute("DROP TRIGGER timeline_notice")
+            db.execute("DROP TABLE timeline_records")
             db.execute("DROP TABLE source_feedback")
             db.execute("DROP TABLE capability_reports")
             db.execute("DROP TRIGGER notice_order_insert")

@@ -173,3 +173,7 @@ and report operations. See SYS-145–155.
 ### Alternative operator client reference
 
 `examples/operator_client.py` independently speaks the documented version-2 DEALER envelope using Python and system libzmq. It reads a bounded decision queue page, locates a pending decision with its context, and explicitly submits a suggested or custom answer. It exercises the operator boundary without depending on the Rust CLI, while retaining the same trusted-network and provisional compatibility constraints. Queue traversal is not an atomic snapshot; an uncertain answer must be checked rather than blindly retried. A small Tk graphical reference uses the same independent client to page through decisions, inspect context and explicitly answer. It refreshes manually and does not implement all terminal workflows or establish a long-term versioning policy.
+
+### Cross-session activity timeline
+
+New decisions, messages and notices acquire a service receipt time and durable sequence in their insertion transaction. The activity timeline groups records sharing a supplied activity string and orders known receipt times with sequence as a stable tie-breaker. Existing records migrated from earlier schemas have unknown timeline order; the service does not reconstruct a chronology from unrelated record IDs. Current answers and dismissals are shown as current state rather than timed events. Pages are bounded but independent, and clock changes can affect timestamp order.

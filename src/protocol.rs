@@ -94,6 +94,12 @@ pub enum Operation {
     ReportDeliveryRejection {
         report: DeliveryRejectionReport,
     },
+    ActivityTimelinePage {
+        kind: HistoryKind,
+        id: i64,
+        #[serde(default)]
+        offset: usize,
+    },
     UnansweredMessagesPage {
         #[serde(default)]
         offset: usize,

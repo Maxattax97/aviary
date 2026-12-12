@@ -1,0 +1,102 @@
+//! Bounded cross-kind timeline using durable service receipt timestamps.
+use super::{history_message, PageBuilder, Storage};
+use crate::{
+    error::{AppError, Result},
+    protocol::HistoryKind,
+};
+use futures_util::TryStreamExt;
+use serde_json::{json, Value};
+
+impl Storage {
+    pub(super) async fn activity_timeline_page(
+        &self,
+        kind: HistoryKind,
+        id: i64,
+        offset: usize,
+    ) -> Result<Value> {
+        if id <= 0 {
+            return Err(AppError::InvalidRequest);
+        }
+        let offset = i64::try_from(offset).map_err(|_| AppError::InvalidRequest)?;
+        let mut tx = self.pool.begin().await?;
+        let (table, root_kind) = match kind {
+            HistoryKind::Decision => ("requests", "decision"),
+            HistoryKind::Message => ("messages", "message"),
+            HistoryKind::Notice => ("completion_notices", "notice"),
+        };
+        let root: Option<String> =
+            sqlx::query_scalar(&format!("SELECT payload FROM {table} WHERE id=?"))
+                .bind(id)
+                .fetch_optional(&mut *tx)
+                .await?;
+        let root: Value = serde_json::from_str(&root.ok_or(AppError::RequestNotFound)?)?;
+        let activity = root
+            .get("activity")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty());
+        let mut rows = sqlx::query_as::<_, (i64, Option<i64>, String, i64, String, Option<String>, Option<i64>, Option<String>, Option<i64>)>(r#"
+SELECT * FROM (
+SELECT t.sequence,t.recorded_at,t.kind,t.record_id,r.payload,r.answer,NULL,NULL,NULL
+FROM timeline_records t JOIN requests r ON t.kind='decision' AND t.record_id=r.id
+WHERE (t.kind=? AND r.id=?) OR (? IS NOT NULL AND json_extract(r.payload,'$.activity')=?)
+UNION ALL
+SELECT t.sequence,t.recorded_at,t.kind,t.record_id,m.payload,NULL,COALESCE(r.request_id,h.message_id),f.source_kind,f.source_id
+FROM timeline_records t JOIN messages m ON t.kind='message' AND t.record_id=m.id
+LEFT JOIN message_responses r ON r.response_id=m.id LEFT JOIN message_handlings h ON h.reply_id=m.id LEFT JOIN message_followups f ON f.message_id=m.id
+WHERE (t.kind=? AND m.id=?) OR (? IS NOT NULL AND json_extract(m.payload,'$.activity')=?)
+UNION ALL
+SELECT t.sequence,t.recorded_at,t.kind,t.record_id,n.payload,CAST(n.dismissed AS TEXT),NULL,NULL,NULL
+FROM timeline_records t JOIN completion_notices n ON t.kind='notice' AND t.record_id=n.id
+WHERE (t.kind=? AND n.id=?) OR (? IS NOT NULL AND json_extract(n.payload,'$.activity')=?)
+) ORDER BY recorded_at IS NOT NULL, recorded_at, sequence LIMIT 101 OFFSET ?
+"#).bind(root_kind).bind(id).bind(activity).bind(activity)
+    .bind(root_kind).bind(id).bind(activity).bind(activity)
+    .bind(root_kind).bind(id).bind(activity).bind(activity).bind(offset).fetch(&mut *tx);
+        let mut page =
+            PageBuilder::new(usize::try_from(offset).map_err(|_| AppError::InvalidRequest)?);
+        let mut count = 0;
+        let mut more = false;
+        while let Some((
+            sequence,
+            recorded_at,
+            item_kind,
+            record_id,
+            payload,
+            extra,
+            reply_to,
+            source_kind,
+            source_id,
+        )) = rows.try_next().await?
+        {
+            if count == 100 {
+                more = true;
+                break;
+            }
+            let record = match item_kind.as_str() {
+                "decision" => {
+                    json!({"id":record_id,"request":serde_json::from_str::<Value>(&payload)?,"answer":extra.map(|v| serde_json::from_str::<Value>(&v)).transpose()?})
+                }
+                "message" => {
+                    history_message(record_id, &payload, reply_to, source_kind, source_id)?
+                }
+                "notice" => {
+                    json!({"id":record_id,"notice":serde_json::from_str::<Value>(&payload)?,"dismissed":extra.as_deref()==Some("1")})
+                }
+                _ => return Err(AppError::InvalidFrame),
+            };
+            let item = json!({"sequence":sequence,"recorded_at":recorded_at,"kind":item_kind,"record":record});
+            if !page.push(item)? {
+                more = true;
+                break;
+            }
+            count += 1;
+        }
+        drop(rows);
+        tx.commit().await?;
+        let mut result = page.finish("items", more);
+        let object = result.as_object_mut().ok_or(AppError::InvalidFrame)?;
+        object.insert("id".into(), json!(id));
+        object.insert("kind".into(), json!(root_kind));
+        Ok(result)
+    }
+}

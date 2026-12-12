@@ -541,6 +541,77 @@ async fn fetch_history(
     offset: usize,
     root_first: bool,
 ) -> Result<HistoryResult> {
+    if section == 5 {
+        let response = network::call_with_timeout(
+            address,
+            &Operation::ActivityTimelinePage { kind, id, offset },
+            READ_TIMEOUT_MS,
+        )
+        .await?;
+        let expected_kind = match kind {
+            HistoryKind::Decision => "decision",
+            HistoryKind::Message => "message",
+            HistoryKind::Notice => "notice",
+        };
+        if response.get("id").and_then(serde_json::Value::as_i64) != Some(id)
+            || response.get("kind").and_then(serde_json::Value::as_str) != Some(expected_kind)
+        {
+            return Err(crate::error::AppError::InvalidFrame);
+        }
+        let items = response
+            .get("items")
+            .and_then(serde_json::Value::as_array)
+            .cloned()
+            .ok_or(crate::error::AppError::InvalidFrame)?;
+        let next_offset: Option<usize> = serde_json::from_value(
+            response
+                .get("next_offset")
+                .cloned()
+                .ok_or(crate::error::AppError::InvalidFrame)?,
+        )?;
+        if items.len() > 100
+            || next_offset.is_some_and(|next| {
+                items.is_empty() || offset.checked_add(items.len()) != Some(next)
+            })
+            || items.iter().any(|item| {
+                let valid_time = item
+                    .get("recorded_at")
+                    .is_some_and(|time| time.is_null() || time.as_i64().is_some());
+                let valid_kind = matches!(
+                    item.get("kind").and_then(serde_json::Value::as_str),
+                    Some("decision" | "message" | "notice")
+                );
+                let record = item.get("record");
+                let key = match item.get("kind").and_then(serde_json::Value::as_str) {
+                    Some("decision") => "request",
+                    Some("message") => "message",
+                    Some("notice") => "notice",
+                    _ => "",
+                };
+                !valid_time
+                    || !valid_kind
+                    || item
+                        .get("sequence")
+                        .and_then(serde_json::Value::as_i64)
+                        .is_none_or(|n| n <= 0)
+                    || record
+                        .and_then(|r| r.get("id"))
+                        .and_then(serde_json::Value::as_i64)
+                        .is_none_or(|n| n <= 0)
+                    || record
+                        .and_then(|r| r.get(key))
+                        .is_none_or(|payload| !payload.is_object())
+            })
+        {
+            return Err(crate::error::AppError::InvalidFrame);
+        }
+        return Ok(HistoryResult {
+            items,
+            next_offset,
+            audience_size: None,
+            operator_seen: None,
+        });
+    }
     if section == 4 {
         let response = network::call_with_timeout(
             address,
@@ -4121,6 +4192,12 @@ impl View {
                     history.reload();
                     return Action::LoadHistory;
                 }
+                KeyCode::Char('5') => {
+                    history.section = 5;
+                    history.previous.clear();
+                    history.reload();
+                    return Action::LoadHistory;
+                }
                 KeyCode::Char('4')
                     if matches!(history.kind, HistoryKind::Message | HistoryKind::Decision) =>
                 {
@@ -7474,7 +7551,7 @@ Independent work: reported work outside projects and the shared queue
 / search retained records
 Inbox: Tab focus; arrows move; S mark seen; r reply; H history
 Notices: Tab focus; arrows move; S mark seen; d dismiss; f Reply
-History: H selected; g lookup; 1-3 sections; 4 recipients/corrections; V record; S seen
+History: H selected; g lookup; 1-3 sections; 4 recipients/corrections; 5 timeline; V record; S seen
 Decision history: C corrects the original answer without undoing it
 ↑↓ scroll; PgUp/PgDn; R retries failed reads; q returns
 Instruction: Enter sends; Ctrl-N newline; Shift-arrows select
@@ -7759,7 +7836,9 @@ Ctrl-G opens help anywhere; Ctrl-C quits", view.keybindings.label("inbox"), view
         return render_with_cursor(screen, view, &output, cursor, selection);
     }
     if let Some(history) = &view.history {
-        let section = if history.section == 4 {
+        let section = if history.section == 5 {
+            "timeline"
+        } else if history.section == 4 {
             "record"
         } else if history.section == 3 {
             if history.kind == HistoryKind::Decision {
@@ -7774,7 +7853,24 @@ Ctrl-G opens help anywhere; Ctrl-C quits", view.keybindings.label("inbox"), view
             .items
             .iter()
             .map(|item| {
-                if history.section == 3 && history.kind == HistoryKind::Decision {
+                if history.section == 5 {
+                    let kind = match item.get("kind").and_then(serde_json::Value::as_str) {
+                        Some("decision") => HistoryKind::Decision,
+                        Some("message") => HistoryKind::Message,
+                        _ => HistoryKind::Notice,
+                    };
+                    let time = item
+                        .get("recorded_at")
+                        .and_then(serde_json::Value::as_i64)
+                        .map_or_else(
+                            || "Legacy order and time unknown".to_owned(),
+                            |time| format!("Service receipt time: {time} (Unix seconds)"),
+                        );
+                    format!(
+                        "{time}\n{}",
+                        history_record_text(&item["record"], kind, history.id)
+                    )
+                } else if history.section == 3 && history.kind == HistoryKind::Decision {
                     correction_history_text(item)
                 } else if history.section == 3 {
                     format!(
@@ -7904,11 +8000,11 @@ Ctrl-G opens help anywhere; Ctrl-C quits", view.keybindings.label("inbox"), view
                 } else if let Some(error) = &history.correction_error {
                     format!("{} · C retry · q", safe(error))
                 } else if history.kind == HistoryKind::Decision {
-                    "↑↓ scroll · 1-4 sections · V record · C · q".into()
+                    "↑↓ scroll · 1-4 sections · 5 timeline · V record · C · q".into()
                 } else if history.kind == HistoryKind::Message {
-                    "↑↓ scroll · 1-4 sections · V record · q".into()
+                    "↑↓ scroll · 1-4 sections · 5 timeline · V record · q".into()
                 } else {
-                    "↑↓ scroll · 1-3 sections · V record · q".into()
+                    "↑↓ scroll · 1-3 sections · 5 timeline · V record · q".into()
                 };
                 frame.render_widget(Paragraph::new(footer), regions[2]);
             },
