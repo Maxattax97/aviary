@@ -902,3 +902,11 @@ The overview and terminal help explain the three work categories by their
 coordination semantics: managed projects have status and priority, shared work
 is claimable from a queue, and independent reports cover work outside both.
 Ownership can include multiple contributors and does not define the category.
+
+For SYS-145, `active_projects_page` returns only active projects, ordered by
+priority descending then ID, in count- and byte-bounded pages. The terminal
+collects these pages for its existing scrolling and selection behavior, sorts
+and deduplicates them, and reports an error after 1,000 pages. Pages are
+independent snapshots: concurrent changes can move or omit a record until a
+later refresh. The legacy unpaged `list_projects` operation is unchanged. The
+new terminal requires a service supporting the paged operation.

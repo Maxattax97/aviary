@@ -392,6 +392,7 @@ impl Storage {
                     .await
             }
             Operation::ListProjects => self.list_projects().await,
+            Operation::ActiveProjectsPage { offset } => self.active_projects_page(offset).await,
             Operation::ReportProjectWork {
                 identity,
                 project_id,
@@ -902,6 +903,36 @@ impl Storage {
             Ok(json!({"id":id,"description":description,"status":status,"priority":priority,"decision_count":decision_count,"updated_at":updated_at,"owners":owners,"latest_update":update,"reported_at":reported_at,"pending_decision":pending_decision}))
         }).collect::<Result<_>>()?;
         Ok(json!({"projects":projects}))
+    }
+
+    async fn active_projects_page(&self, offset: usize) -> Result<Value> {
+        let sql_offset = i64::try_from(offset).map_err(|_| AppError::InvalidRequest)?;
+        let mut rows = sqlx::query_as::<_, (String, String, String, i64, i64, i64, Option<String>, Option<String>, Option<i64>, Option<i64>)>("SELECT p.id,p.description,p.status,p.priority,(SELECT COUNT(*) FROM decision_projects WHERE project_id=p.id),p.updated_at,w.owners,w.update_text,w.reported_at,(SELECT MIN(dp.request_id) FROM decision_projects dp JOIN requests r ON r.id=dp.request_id WHERE dp.project_id=p.id AND r.answer IS NULL) FROM projects p LEFT JOIN project_work_reports w ON w.id=(SELECT id FROM project_work_reports WHERE project_id=p.id ORDER BY id DESC LIMIT 1) WHERE p.status!='completed' ORDER BY p.priority DESC,p.id LIMIT 101 OFFSET ?")
+            .bind(sql_offset).fetch(&self.pool);
+        let mut page = PageBuilder::new(offset);
+        let mut count = 0;
+        while let Some((
+            id,
+            description,
+            status,
+            priority,
+            decision_count,
+            updated_at,
+            owners,
+            update,
+            reported_at,
+            pending_decision,
+        )) = rows.try_next().await?
+        {
+            let owners = owners
+                .map(|value| serde_json::from_str::<Vec<String>>(&value))
+                .transpose()?;
+            if count == 100 || !page.push(json!({"id":id,"description":description,"status":status,"priority":priority,"decision_count":decision_count,"updated_at":updated_at,"owners":owners,"latest_update":update,"reported_at":reported_at,"pending_decision":pending_decision}))? {
+                return Ok(page.finish("projects", true));
+            }
+            count += 1;
+        }
+        Ok(page.finish("projects", false))
     }
 
     async fn associate_decision(&self, id: i64, project_id: Option<String>) -> Result<Value> {

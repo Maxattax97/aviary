@@ -6,8 +6,8 @@ from terminal_reconnect import restart, stop
 
 def main():
     with Service() as service:
-        for name, state in [("blocked", "blocked"), ("active", "in_progress"), ("finished", "completed"), ("unknown", "in_progress")]:
-            service.call({"op": "create_project", "id": name, "description": f"Work {name}", "status": state, "priority": 3})
+        for name, state, priority in [("blocked", "blocked", 3), ("active", "in_progress", 2), ("finished", "completed", 3), ("unknown", "in_progress", 1)]:
+            service.call({"op": "create_project", "id": name, "description": f"Work {name}", "status": state, "priority": priority})
         decision = service.call({"op": "submit", "request": {"identity": "work-decision", "agent": "alpha", "question": "Choose", "options": []}})["id"]
         service.call({"op": "associate_decision", "id": decision, "project_id": "blocked"})
         first = {"op": "report_project_work", "identity": "work-report-1", "project_id": "blocked",
@@ -43,7 +43,7 @@ def main():
             screen = terminal.expect("a-before — blocked")
             assert b"> blocked" in screen and b"Owners: alpha, beta" in screen
             terminal.expect(f"Pending decision: #{decision}")
-            screen = terminal.expect("active — in_progress")
+            screen = terminal.expect("active — in progress")
             assert b"finished" not in screen
             terminal.send("j")
             terminal.expect("Owners: alpha")
@@ -59,7 +59,7 @@ def main():
             service.call({"op": "update_project", "id": "active", "description": "Work active", "status": "completed", "priority": 3})
             service.call(dict(first, identity="work-report-completion", update="Completion observed"))
             screen = terminal.expect("Latest update: Completion observed")
-            assert b"active \xe2\x80\x94 in_progress" not in screen
+            assert b"active \xe2\x80\x94 in progress" not in screen
             terminal.send("q")
             terminal.expect("No decisions")
             terminal.quit()

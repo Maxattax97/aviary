@@ -2506,3 +2506,17 @@ and `tests/skill_smoke.py` passed. The first full test run exposed a missing
 notice decision count from the prior reply footer; restoring it made the full
 suite pass. A first-time operator's interpretation remains untested; T-157
 remains OPEN.
+
+## Active project ordering and paging (SYS-145, 2026-12-12)
+
+`tests/project_priority_page.py` passed against a local service with 104 active
+projects, mixed statuses, ties and a completed project. It traversed two service
+pages and selected a project from the second page in an 80-column PTY; the
+page order, ties, exclusion and visible description were checked. The existing
+`tests/project_work.py` passed for updates, linked decision navigation and
+selection through a refresh. `cargo test --locked`, `tests/terminal_pty.py`,
+`tests/skill_smoke.py` and `tests/terminal_partial_refresh.py` passed locally.
+The pages are independent snapshots, not a consistent concurrent scan. The
+terminal currently loads the full paged result (up to 1,000 pages) before
+display. Narrow monochrome layout, long identifiers, all freshness cases and
+representative operator acceptance remain to be checked; T-154 remains OPEN.

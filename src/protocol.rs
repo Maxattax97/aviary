@@ -107,6 +107,10 @@ pub enum Operation {
         priority: u8,
     },
     ListProjects,
+    ActiveProjectsPage {
+        #[serde(default)]
+        offset: usize,
+    },
     ReportProjectWork {
         identity: String,
         project_id: String,

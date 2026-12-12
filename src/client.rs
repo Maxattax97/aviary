@@ -969,8 +969,38 @@ fn project_detail_lines(project: &ProjectRecord, width: usize) -> Vec<String> {
 }
 
 #[derive(serde::Deserialize)]
-struct ProjectList {
+struct ActiveProjectsPage {
     projects: Vec<ProjectRecord>,
+    next_offset: Option<usize>,
+}
+
+async fn fetch_active_projects(address: &str) -> Result<Vec<ProjectRecord>> {
+    let mut projects = Vec::new();
+    let mut offset = 0;
+    for _ in 0..1000 {
+        let page: ActiveProjectsPage = serde_json::from_value(
+            network::call_with_timeout(
+                address,
+                &Operation::ActiveProjectsPage { offset },
+                READ_TIMEOUT_MS,
+            )
+            .await?,
+        )?;
+        projects.extend(page.projects);
+        match page.next_offset {
+            Some(next) if next > offset => offset = next,
+            Some(_) => return Err(crate::error::AppError::InvalidFrame),
+            None => {
+                // Pages are independent snapshots; retain only one copy if an
+                // insertion moves a project across an offset while reading.
+                projects.sort_by(|a, b| b.priority.cmp(&a.priority).then_with(|| a.id.cmp(&b.id)));
+                let mut seen = std::collections::HashSet::new();
+                projects.retain(|project| seen.insert(project.id.clone()));
+                return Ok(projects);
+            }
+        }
+    }
+    Err(crate::error::AppError::InvalidFrame)
 }
 
 #[derive(serde::Deserialize)]
@@ -1670,7 +1700,7 @@ async fn fetch_overview(
         async {
             tokio::try_join!(
                 network::call_with_timeout(address, &Operation::Overview, READ_TIMEOUT_MS),
-                network::call_with_timeout(address, &Operation::ListProjects, READ_TIMEOUT_MS),
+                fetch_active_projects(address),
                 network::call_with_timeout(address, &agent_operation, READ_TIMEOUT_MS),
             )
         },
@@ -1679,12 +1709,11 @@ async fn fetch_overview(
     );
     let base = base.and_then(|(counts, projects, agents)| {
         let counts = serde_json::from_value(counts)?;
-        let projects: ProjectList = serde_json::from_value(projects)?;
         let agents: AgentStatusPage = serde_json::from_value(agents)?;
         if agents.next_offset.is_some_and(|next| next <= agent_offset) {
             return Err(crate::error::AppError::InvalidFrame);
         }
-        Ok((counts, projects.projects, agents))
+        Ok((counts, projects, agents))
     });
     let shared = shared.and_then(|value| decode_work_page(value, independent, shared_offset));
     let identity = identity.ok().and_then(|info| {
@@ -7181,6 +7210,11 @@ Ctrl-G opens help anywhere; Ctrl-C quits";
                             WorkFreshness::Stale => "stale",
                             WorkFreshness::Unknown => "unknown",
                         };
+                        let status = match project.status.as_str() {
+                            "in_progress" => "in progress",
+                            "blocked" => "blocked",
+                            other => other,
+                        };
                         println!(
                             "{}{} — {} · {} · priority {}",
                             if absolute == overview.project_selected {
@@ -7189,10 +7223,11 @@ Ctrl-G opens help anywhere; Ctrl-C quits";
                                 "  "
                             },
                             safe(&project.id),
-                            safe(&project.status),
+                            safe(status),
                             freshness,
                             project.priority
                         );
+                        println!("  {}", preview(&project.description));
                     }
                     if let Some(project) = active.get(overview.project_selected) {
                         println!("");

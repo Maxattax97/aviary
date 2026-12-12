@@ -168,6 +168,8 @@ Further project documents: [requirements](docs/requirements.md), [architecture](
 
 Projects are managed labels independent of agents and workspaces. Create and list projects with `create_project` and `list_projects`; update status and default priority with `update_project`. Status is `in_progress`, `blocked` or `completed`; priority is 0–5. Associate an existing decision using `associate_decision` and `project_id` (pass `null` to remove the association). Unoverridden decisions inherit project priority; explicit `set_importance` overrides continue to win when the project default changes. Use `clear_importance` to remove a decision override and return it to inherited priority.
 
+The overview reads active projects using `active_projects_page`, in descending priority and ID order. Upgrade the service before the terminal; older services do not support this operation. Pages are independent snapshots and may shift while projects change.
+
 Agents can report owners and a meaningful update for a project with `report_project_work`. The in-flight project view displays the latest report and a linked pending decision, and shows missing reports as unknown. It currently covers managed projects, not all work in the service; see the [CLI reference](docs/cli.md) for the retry contract.
 
 The project view labels the age of each report fresh, stale or unknown alongside the project's state. The provisional stale threshold is one hour; set `aviary tui --stale-after SECONDS` to change it. The label compares service and terminal wall clocks, and a recent report does not establish health.
