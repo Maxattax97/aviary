@@ -2938,3 +2938,7 @@ An intermittent correction-terminal exit was reproduced as a panic when an earli
 ### Terminal smoke PTY backpressure (2026-12-12)
 
 After two timeouts at the notice-dismissal assertion, `tests/terminal_pty.py` was changed to consume the terminal redraw before polling the service for the same dismissal. It passed twice locally with both the resulting selection and server state checked. The result is consistent with PTY output backpressure during the original service-only wait; it does not establish broader terminal or operator acceptance.
+
+### Source activity in the graphical reference (SYS-129, 2026-12-12)
+
+`xvfb-run -a python3 tests/source_attention_gui.py` passed for recent and lifetime counts, missing recent fields, explicit feedback and lost-receipt retry. `tests/source_attention.py` passed locally. These checks do not establish remote or representative operator acceptance.

@@ -32,6 +32,16 @@ def main():
             app.listbox.selection_set(0)
             app.select()
             assert "Messages: 1" in app.detail.get("1.0", "end")
+            assert "Last 24 hours: 1" in app.detail.get("1.0", "end")
+            assert "Time unknown or in future: 0" in app.detail.get("1.0", "end")
+            assert "1 in 24h" in app.listbox.get(0)
+            recent = app.items[0].pop("recent_24h")
+            unknown = app.items[0].pop("unknown_time")
+            app.select()
+            assert "Last 24 hours: unavailable" in app.detail.get("1.0", "end")
+            assert "Time unknown or in future: unavailable" in app.detail.get("1.0", "end")
+            app.items[0].update(recent_24h=recent, unknown_time=unknown)
+            app.select()
             assert app.mark_button.winfo_ismapped(), "feedback controls must be visible"
             app.feedback_note.insert(0, "Repeated requests")
             original_client = operator_gui.Client

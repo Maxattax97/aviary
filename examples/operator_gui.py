@@ -157,7 +157,7 @@ class OperatorApp:
             self.options.delete(0, "end")
             self.custom.delete(0, "end")
             self.show_detail("")
-            self.list_title.set({"decisions": "Pending decisions", "waiting": "Awaiting responses (not delivery failures)", "notices": "Open notices", "sources": "Source activity (lifetime counts)"}[mode])
+            self.list_title.set({"decisions": "Pending decisions", "waiting": "Awaiting responses (not delivery failures)", "notices": "Open notices", "sources": "Source activity"}[mode])
             self.update_controls()
         self.load_page(0)
 
@@ -167,7 +167,7 @@ class OperatorApp:
             self.next_offset = result["next_offset"]
             field = {"decisions": "requests", "waiting": "messages", "notices": "notices", "sources": "sources"}[self.mode]
             self.items = result[field]
-            self.list_title.set({"decisions": "Pending decisions", "waiting": "Awaiting responses (not delivery failures)", "notices": "Open notices", "sources": "Source activity (lifetime counts)"}[self.mode])
+            self.list_title.set({"decisions": "Pending decisions", "waiting": "Awaiting responses (not delivery failures)", "notices": "Open notices", "sources": "Source activity"}[self.mode])
             self.current = None
             self.source_current = None
             self.listbox.delete(0, "end")
@@ -177,7 +177,8 @@ class OperatorApp:
             for item in self.items:
                 text = (item["request"]["question"] if self.mode == "decisions" else
                         item["message"]["body"] if self.mode == "waiting" else item["notice"]["work"] if self.mode == "notices" else item["source"])
-                self.listbox.insert("end", f'{item["id"]}: {text}' if self.mode != "sources" else f'{text}: {item["messages"]} messages')
+                recent = item.get("recent_24h")
+                self.listbox.insert("end", f'{item["id"]}: {text}' if self.mode != "sources" else f'{text}: {recent if recent is not None else "unavailable"} in 24h')
             self.status.set(f'{len(self.items)} records on this page; pages can change')
         op = {"decisions": "decision_queue", "waiting": "unanswered_messages_page", "notices": "notices_page", "sources": "source_attention_page"}[self.mode]
         self.submit({"op": op, "offset": offset}, loaded)
@@ -216,10 +217,12 @@ class OperatorApp:
                 self.source_current = selected_item["source"]
                 self.feedback_note.delete(0, "end")
                 feedback = selected_item["feedback"]
-                detail = (f'Source: {self.source_current}\n\nLifetime retained records:\nMessages: {selected_item["messages"]}\nDecisions: {selected_item["decisions"]}\nNotices: {selected_item["notices"]}\n\n'
+                recent = selected_item.get("recent_24h")
+                unknown = selected_item.get("unknown_time")
+                detail = (f'Source: {self.source_current}\n\nLast 24 hours: {recent if recent is not None else "unavailable"}\nTime unknown or in future: {unknown if unknown is not None else "unavailable"}\n\nLifetime retained records:\nMessages: {selected_item["messages"]}\nDecisions: {selected_item["decisions"]}\nNotices: {selected_item["notices"]}\n\n'
                           + (f'Operator feedback: {"unhelpful" if feedback["unhelpful"] else "cleared"}\nNote: {feedback["note"]}' if feedback else 'Operator feedback: none'))
                 self.show_detail(detail)
-                self.status.set("Counts are retained records, not a rate or automatic quality judgment")
+                self.status.set("Counts are retained records, not automatic quality judgments")
             else:
                 notice = selected_item["notice"]
                 self.show_detail(f'Notice from: {notice["agent"]}\n\nWork:\n{notice["work"]}\n\nResult:\n{notice["result"]}')
