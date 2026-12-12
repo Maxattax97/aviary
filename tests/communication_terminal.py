@@ -11,7 +11,12 @@ def main():
             return service.call({"op": "send_message", "message": {"identity": identity, "channel": "team", "sender": "a", "target": {"kind": "participant", "name": "b"}, "body": body, "context": context, "expects_reply": True}})["id"]
         first = send("waiting-one", "Inspect artifact", "work-41")
         second = send("waiting-two", "Review change", "work-42")
-        service.call({"op": "submit_notice", "notice": {"identity": "failure-notice", "agent": "a", "work": "Delivery failure work-43", "result": "Explicit rejection at destination"}})
+        rejected = {"op": "send_message", "message": {"identity": "failed-send", "channel": "missing", "sender": "a", "target": {"kind": "participant", "name": "b"}, "body": "Deliver work-43"}}
+        assert service.run(rejected).returncode != 0
+        report = {"op": "report_delivery_rejection", "report": {"identity": "failure-notice", "sender": "a", "recipient": "b", "submission_identity": "failed-send", "context": "work-43", "reason": "Service rejected missing channel"}}
+        receipt = service.call(report)
+        assert service.call(report) == receipt
+        assert service.run({"op": "report_delivery_rejection", "report": dict(report["report"], reason="changed")}).returncode != 0
         with Terminal(service) as terminal:
             terminal.expect("Decisions")
             terminal.send("v")
@@ -31,12 +36,14 @@ def main():
             terminal.send("q")
             terminal.expect("Decisions")
             terminal.send("n")
-            terminal.expect("Delivery failure work-43")
-            terminal.expect("Explicit rejection")
+            terminal.expect("Reported delivery rejection")
+            terminal.expect("Service rejected missing channel")
+            terminal.expect("work-43")
             terminal.send("q")
             terminal.expect("Decisions")
             terminal.quit()
         assert service.call({"op": "unanswered_messages_page"})["messages"][0]["id"] == first
+        assert service.call(report) == receipt
     with Service() as service:
         service.call({"op": "create_channel", "channel": {"name": "team", "members": ["a", "b"]}})
         for i in range(101):

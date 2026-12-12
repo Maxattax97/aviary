@@ -70,9 +70,10 @@ An answer may later receive a linked correction. Keep a separate last-processed 
 
 Operators can inspect `unanswered_messages_page` for direct messages awaiting
 a response. Absence of a response is not evidence of delivery failure. When a
-sender has a concrete known rejection, it can use `submit_notice` to report
-it to the operator with sender, recipient, work context and the observed
-reason; identify it as a reported delivery failure. Do not label a timeout or
+sender has a concrete known rejection, it can use `report_delivery_rejection`
+to report the sender, recipient, original submission identity, work context
+and observed reason as an operator notice. Use a fresh report identity and
+retry an uncertain report unchanged. Do not label a timeout or
 lost acknowledgment as a confirmed rejection: retain and retry the original
 identity. A notice is a participant's report, not independent proof. A report
 can be submitted only when the service is reachable.

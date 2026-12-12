@@ -19,9 +19,9 @@ use sqlx::{
 use crate::{
     error::{AppError, Result},
     protocol::{
-        AnswerType, Channel, CompletionNotice, CustomAnswer, DecisionRequest, HistoryKind,
-        HistorySection, Message, MessageReply, Operation, PendingRequest, SearchCursor,
-        SuggestedAnswer, Target,
+        AnswerType, Channel, CompletionNotice, CustomAnswer, DecisionRequest,
+        DeliveryRejectionReport, HistoryKind, HistorySection, Message, MessageReply, Operation,
+        PendingRequest, SearchCursor, SuggestedAnswer, Target,
     },
 };
 
@@ -371,6 +371,9 @@ impl Storage {
             }
             Operation::DiscoverCapabilities { capability, offset } => {
                 self.discover_capabilities(capability, offset).await
+            }
+            Operation::ReportDeliveryRejection { report } => {
+                self.report_delivery_rejection(report).await
             }
             Operation::UnansweredMessagesPage { offset } => {
                 self.unanswered_messages_page(offset).await
@@ -1109,6 +1112,37 @@ impl Storage {
             return Err(AppError::IdentityConflict);
         }
         id.ok_or(AppError::IdentityConflict)
+    }
+
+    async fn report_delivery_rejection(&self, report: DeliveryRejectionReport) -> Result<Value> {
+        let valid = |value: &str, max: usize| !value.trim().is_empty() && value.len() <= max;
+        if !valid(&report.identity, 256)
+            || !valid(&report.sender, 256)
+            || !valid(&report.recipient, 256)
+            || !valid(&report.submission_identity, 256)
+            || report.identity == report.submission_identity
+            || !valid(&report.context, 4096)
+            || !valid(&report.reason, 4096)
+        {
+            return Err(AppError::InvalidRequest);
+        }
+        // JSON string quoting preserves each supplied field unambiguously and keeps controls safe.
+        let result = format!(
+            "Recipient: {}\nSubmission identity: {}\nContext: {}\nReported rejection: {}",
+            serde_json::to_string(&report.recipient)?,
+            serde_json::to_string(&report.submission_identity)?,
+            serde_json::to_string(&report.context)?,
+            serde_json::to_string(&report.reason)?,
+        );
+        self.submit_notice(CompletionNotice {
+            identity: report.identity,
+            agent: report.sender,
+            work: "Reported delivery rejection".into(),
+            result,
+            priority: None,
+            activity: None,
+        })
+        .await
     }
 
     async fn submit_notice(&self, notice: CompletionNotice) -> Result<Value> {

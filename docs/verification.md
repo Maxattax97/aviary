@@ -2734,3 +2734,7 @@ L-10.1 remains OPEN.
 ### Terminal communication visibility (2026-12-12)
 
 `python3 tests/communication_terminal.py` passed local terminal navigation from Overview to unanswered direct messages, origin/context display, a separate participant-reported failure notice, live removal on reply, service restart and navigation across 101 records. The first test attempt used the wrong notice shortcut and the second exited from the notice view without returning to Decisions; the corrected workflow passed. `tests/overview_terminal.py`, `cargo test --locked -- --test-threads=1`, `tests/terminal_pty.py` and `tests/skill_smoke.py` passed. Reports remain participant claims; structured failure lifecycle, remote and representative operator acceptance remain open. L-09.2 / T-141 are not certified.
+
+### Structured delivery rejection reports (2026-12-12)
+
+`python3 tests/communication_terminal.py` exercised an actual missing-channel rejection and a separate report alongside an unanswered direct message; the operator inspected both states and the report retained its context after restart. `tests/delivery_rejection.py` checked invalid input, discarded report receipt, identical retry, conflicting reuse and restart. `xvfb-run -a python3 tests/communication_visibility.py`, `cargo test --locked -- --test-threads=1`, `tests/terminal_pty.py` and `tests/skill_smoke.py` passed locally. Reports are unauthenticated participant claims; timeout is not rejection, and remote and representative operator acceptance remain open. L-09.2 / T-141 are not certified.

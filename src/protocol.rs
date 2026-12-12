@@ -81,6 +81,9 @@ pub enum Operation {
         #[serde(default)]
         offset: usize,
     },
+    ReportDeliveryRejection {
+        report: DeliveryRejectionReport,
+    },
     UnansweredMessagesPage {
         #[serde(default)]
         offset: usize,
@@ -606,6 +609,17 @@ pub struct MessageReply {
     pub request_id: i64,
     pub sender: String,
     pub body: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DeliveryRejectionReport {
+    pub identity: String,
+    pub sender: String,
+    pub recipient: String,
+    pub submission_identity: String,
+    pub context: String,
+    pub reason: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]

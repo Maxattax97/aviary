@@ -30,7 +30,7 @@ def main():
         completed = service.call(request("answered"))["id"]
         service.call(request("no-reply", False))
         service.call({"op": "reply_message", "reply": {"identity": "response", "request_id": completed, "sender": "b", "body": "Done"}})
-        failure = service.call({"op": "submit_notice", "notice": {"identity": "failure-report", "agent": "a", "work": "Delivery failure: work-43 to b", "result": "Explicit rejection: channel does not exist"}})["id"]
+        failure = service.call({"op": "report_delivery_rejection", "report": {"identity": "failure-report", "sender": "a", "recipient": "b", "submission_identity": "failed-work-43", "context": "work-43", "reason": "Channel does not exist"}})["id"]
         page = service.call({"op": "unanswered_messages_page"})
         assert [item["id"] for item in page["messages"]] == [pending]
         assert page["messages"][0]["state"] == "awaiting_response"
@@ -69,7 +69,7 @@ def with_gui(service, pending, failure):
         app.listbox.selection_set(0)
         app.select()
         detail = app.detail.get("1.0", "end")
-        assert "Delivery failure" in detail and "Explicit rejection" in detail
+        assert "Reported delivery rejection" in detail and "Channel does not exist" in detail
     finally:
         root.destroy()
 
