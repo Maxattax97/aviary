@@ -82,9 +82,11 @@ def main() -> None:
                  "first_version": entries[first]["version"], "second_version": entries[third]["version"],
                  "identity": "stale-priority"}
         assert "queue changed" in service.run(stale).stderr
+        service.call({"op": "set_importance", "id": low, "importance": 2})
         stop(service)
         restart(service)
         assert ids() == [high, first, third, second, low]
+        assert next(item for item in queue() if item["id"] == low)["importance"] == 2
         assert service.call(deferred) == result
         assert service.call({"op": "decision_events", "agent": "first-again"})["events"] == events
     with Service() as legacy:

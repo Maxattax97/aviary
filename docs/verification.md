@@ -2444,3 +2444,9 @@ current service migrates its populated store. P-08 prerequisites remain open.
 The [bounded queue record](evidence/p01-bounded-queue-2026-12-11.md) covers
 current local mixed-priority pagination, stale swaps, retries and races.
 P-01 remains open pending its prerequisite and full acceptance review.
+
+## Queue override restart check (P-01, 2026-12-12)
+
+`python3 tests/decision_queue.py` passed on the current local loopback
+checkout with the accompanying test update, including a changed operator
+importance override retained after service restart. P-01 remains open.
