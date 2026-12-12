@@ -48,24 +48,11 @@ fn rejection(error: &crate::error::AppError) -> bool {
         if matches!(message.as_str(), "invalid request" | "identity conflict" | "request not found" | "request already answered" | "invalid option"))
 }
 
-fn valid_message_ack(response: &serde_json::Value) -> bool {
-    response
-        .get("id")
-        .and_then(serde_json::Value::as_i64)
-        .is_some_and(|id| id > 0)
-        && response
-            .get("audience_size")
-            .is_none_or(|value| value.as_u64().is_some_and(|count| count > 0))
-        && response
-            .get("listener_presence")
-            .is_none_or(|value| value.as_str() == Some("unknown"))
-}
-
 async fn submit_checked(address: &str, operation: &Operation) -> Result<serde_json::Value> {
     let response = network::call(address, operation).await?;
     let id = response.get("id").and_then(serde_json::Value::as_i64);
     let valid = match operation {
-        Operation::SendMessage { .. } => valid_message_ack(&response),
+        Operation::SendMessage { .. } => crate::protocol::valid_message_ack(&response),
         Operation::SendFollowup { .. } | Operation::SupersedeDecision { .. } => {
             id.is_some_and(|id| id > 0)
         }
@@ -9477,15 +9464,17 @@ mod tests {
     #[test]
     fn message_ack_metadata_is_optional_but_validated() {
         use serde_json::json;
-        assert!(valid_message_ack(&json!({"id": 7})));
-        assert!(valid_message_ack(
+        assert!(crate::protocol::valid_message_ack(&json!({"id": 7})));
+        assert!(crate::protocol::valid_message_ack(
             &json!({"id": 7, "audience_size": 2, "listener_presence": "unknown"})
         ));
-        assert!(!valid_message_ack(&json!({"id": 7, "audience_size": 0})));
-        assert!(!valid_message_ack(
+        assert!(!crate::protocol::valid_message_ack(
+            &json!({"id": 7, "audience_size": 0})
+        ));
+        assert!(!crate::protocol::valid_message_ack(
             &json!({"id": 7, "listener_presence": "listening"})
         ));
-        assert!(!valid_message_ack(&json!({"id": 0})));
+        assert!(!crate::protocol::valid_message_ack(&json!({"id": 0})));
     }
 
     #[test]

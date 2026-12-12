@@ -95,5 +95,10 @@ pub async fn send(path: PathBuf) -> Result<Value> {
     let entry: Entry = serde_json::from_slice(&bytes)?;
     validate(&entry)?;
     let receipt = network::call(&entry.address, &entry.operation).await?;
+    if !crate::protocol::valid_message_ack(&receipt) {
+        return Err(AppError::Task(
+            "invalid message receipt; acceptance unknown, retry the unchanged outbox file".into(),
+        ));
+    }
     Ok(json!({"state":"accepted", "receipt":receipt}))
 }

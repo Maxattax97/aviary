@@ -2718,3 +2718,7 @@ L-10.1 remains OPEN.
 ### Graphical operator reference (2026-12-12)
 
 `xvfb-run -a python3 tests/operator_gui.py` passed against a local service: pending decision display, context inspection, no implicit answer, explicit suggested and custom answers, requester retrieval and manual refresh. The first run exposed a disabled-widget population error, which was fixed before the passing run. `python3 tests/operator_reference.py` also passed. Xvfb automation is not representative operator, remote, platform or full-interface acceptance; L-12 remains open.
+
+### Outbox receipt validation (2026-12-12)
+
+`python3 tests/outbox_receipt.py` forwarded a real committed message but replaced its receipt with an invalid ID; the outbox reported unknown acceptance, retained the file and recovered the original receipt on retry, with one message in the inbox. `python3 tests/outbox.py`, `cargo test --locked -- --test-threads=1`, `python3 tests/terminal_pty.py` and `python3 tests/skill_smoke.py` passed locally. L-11 remains open for broader remote and platform acceptance.

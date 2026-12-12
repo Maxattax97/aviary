@@ -2,6 +2,19 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::{AppError, Result};
 
+pub(crate) fn valid_message_ack(response: &serde_json::Value) -> bool {
+    response
+        .get("id")
+        .and_then(serde_json::Value::as_i64)
+        .is_some_and(|id| id > 0)
+        && response
+            .get("audience_size")
+            .is_none_or(|value| value.as_u64().is_some_and(|count| count > 0))
+        && response
+            .get("listener_presence")
+            .is_none_or(|value| value.as_str() == Some("unknown"))
+}
+
 pub const MAX_MESSAGE_BYTES: u64 = 1_048_576;
 pub const MAX_RESPONSE_BYTES: u64 = 3 * MAX_MESSAGE_BYTES;
 fn is_zero(value: &u8) -> bool {

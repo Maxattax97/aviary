@@ -1022,7 +1022,7 @@ Structured delegation uses existing durable direct messages and their single cor
 
 ### Explicit local outbound retention
 
-For SYS-133, a sender can stage one validated `send_message` and its service address in an owner-protected file, then explicitly send or retry that unchanged file. Publication never overwrites another file; the retained record remains after acceptance until the caller records the receipt and removes it. An error or interruption may leave acceptance unknown; service retry identities resolve that ambiguity when the same database is available. Staging is not delivery, a receipt is not a read, and this initial workflow does not schedule retries or provide an operator failure dashboard. Local files need appropriate protection and are not a substitute for replicated storage.
+For SYS-133, a sender can stage one validated `send_message` and its service address in an owner-protected file, then explicitly send or retry that unchanged file. Publication never overwrites another file; the retained record remains after acceptance until the caller records the receipt and removes it. An error, interruption or malformed acknowledgment may leave acceptance unknown; the outbox validates the message ID and optional audience metadata before reporting acceptance. Service retry identities resolve that ambiguity when the same database is available. Staging is not delivery, a receipt is not a read, and this initial workflow does not schedule retries or provide an operator failure dashboard. Local files need appropriate protection and are not a substitute for replicated storage.
 
 ### Independent operator client reference
 
