@@ -34,24 +34,44 @@ impl Storage {
             .get("activity")
             .and_then(Value::as_str)
             .filter(|s| !s.is_empty());
+        // Match the same direct links as the existing history sections, even without activity.
         let mut rows = sqlx::query_as::<_, (i64, Option<i64>, String, i64, String, Option<String>, Option<i64>, Option<String>, Option<i64>)>(r#"
+WITH exchange_root AS (
+ SELECT CASE WHEN ?1='message' THEN COALESCE(
+   (SELECT root_id FROM peer_followups WHERE message_id=?2),
+   (SELECT f.root_id FROM message_responses x JOIN peer_followups f ON f.message_id=x.request_id WHERE x.response_id=?2),
+   (SELECT request_id FROM message_responses WHERE response_id=?2),
+   ?2) END AS id
+)
 SELECT * FROM (
 SELECT t.sequence,t.recorded_at,t.kind,t.record_id,r.payload,r.answer,NULL,NULL,NULL
 FROM timeline_records t JOIN requests r ON t.kind='decision' AND t.record_id=r.id
-WHERE (t.kind=? AND r.id=?) OR (? IS NOT NULL AND json_extract(r.payload,'$.activity')=?)
+WHERE (t.kind=?1 AND r.id=?2)
+   OR (?1='message' AND r.id=(SELECT source_id FROM message_followups WHERE message_id=?2 AND source_kind='decision'))
+   OR (?3 IS NOT NULL AND json_extract(r.payload,'$.activity')=?3)
 UNION ALL
 SELECT t.sequence,t.recorded_at,t.kind,t.record_id,m.payload,NULL,COALESCE(r.request_id,h.message_id),f.source_kind,f.source_id
 FROM timeline_records t JOIN messages m ON t.kind='message' AND t.record_id=m.id
 LEFT JOIN message_responses r ON r.response_id=m.id LEFT JOIN message_handlings h ON h.reply_id=m.id LEFT JOIN message_followups f ON f.message_id=m.id
-WHERE (t.kind=? AND m.id=?) OR (? IS NOT NULL AND json_extract(m.payload,'$.activity')=?)
+WHERE (t.kind=?1 AND m.id=?2)
+   OR (?1='message' AND COALESCE(r.request_id,h.message_id)=?2)
+   OR (?1='message' AND m.id=COALESCE((SELECT request_id FROM message_responses WHERE response_id=?2),(SELECT message_id FROM message_handlings WHERE reply_id=?2)))
+   OR m.id IN (SELECT message_id FROM message_followups WHERE source_kind=?1 AND source_id=?2)
+   OR (?1='message' AND (
+        m.id=(SELECT id FROM exchange_root)
+        OR m.id IN (SELECT message_id FROM peer_followups WHERE root_id=(SELECT id FROM exchange_root))
+        OR m.id IN (SELECT response_id FROM message_responses WHERE request_id=(SELECT id FROM exchange_root)
+                    OR request_id IN (SELECT message_id FROM peer_followups WHERE root_id=(SELECT id FROM exchange_root)))
+   ))
+   OR (?3 IS NOT NULL AND json_extract(m.payload,'$.activity')=?3)
 UNION ALL
 SELECT t.sequence,t.recorded_at,t.kind,t.record_id,n.payload,CAST(n.dismissed AS TEXT),NULL,NULL,NULL
 FROM timeline_records t JOIN completion_notices n ON t.kind='notice' AND t.record_id=n.id
-WHERE (t.kind=? AND n.id=?) OR (? IS NOT NULL AND json_extract(n.payload,'$.activity')=?)
-) ORDER BY recorded_at IS NOT NULL, recorded_at, sequence LIMIT 101 OFFSET ?
-"#).bind(root_kind).bind(id).bind(activity).bind(activity)
-    .bind(root_kind).bind(id).bind(activity).bind(activity)
-    .bind(root_kind).bind(id).bind(activity).bind(activity).bind(offset).fetch(&mut *tx);
+WHERE (t.kind=?1 AND n.id=?2)
+   OR (?1='message' AND n.id=(SELECT source_id FROM message_followups WHERE message_id=?2 AND source_kind='notice'))
+   OR (?3 IS NOT NULL AND json_extract(n.payload,'$.activity')=?3)
+) ORDER BY recorded_at IS NOT NULL, recorded_at, sequence LIMIT 101 OFFSET ?4
+"#).bind(root_kind).bind(id).bind(activity).bind(offset).fetch(&mut *tx);
         let mut page =
             PageBuilder::new(usize::try_from(offset).map_err(|_| AppError::InvalidRequest)?);
         let mut count = 0;
