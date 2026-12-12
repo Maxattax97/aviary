@@ -131,6 +131,21 @@ Choose the record that describes the work: a managed release project belongs in 
 
 When taking responsibility for a managed project, read its current record first. Update its description, status or priority only when you have authoritative changed information. Coordinate with other contributors and the deployment's project owner before changing shared ownership or project state; do not assume another owner's work has stopped. Report meaningful changes such as a new owner, significant progress, a blocker, unblocking, completion or handoff. For example, “Review complete; agent-b owns the release handoff” is a useful update; rereading an unchanged project is not a reason to write a report. Use a fresh identity for each new report and retain the exact identity and fields when retrying an unknown result.
 
+For example, inspect active projects first, following `next_offset` until you
+find the relevant project. Then, after coordinating a handoff, set
+`AVIARY_PROJECT`, `AVIARY_NEXT_OWNER` and a fresh `AVIARY_KEY` and report it:
+
+```sh
+aviary call "$AVIARY_ADDR" '{"op":"active_projects_page","offset":0}'
+report=$(python3 -c 'import json,os; owner=os.environ["AVIARY_NEXT_OWNER"]; print(json.dumps({"op":"report_project_work","identity":os.environ["AVIARY_KEY"],"project_id":os.environ["AVIARY_PROJECT"],"owners":[owner],"update":f"Review complete; {owner} owns the release handoff"}))')
+aviary call "$AVIARY_ADDR" "$report"
+```
+
+If the result is uncertain, retry the exact `report` with the same identity;
+do not generate a new identity for that retry. The report updates the displayed
+owners and progress, not the project's separate status or priority. Completed
+projects are excluded from the active page; see the reference for listing them.
+
 ## Shared work
 
 Shared work is a separate queue; it is not group fan-out. `get_work_policy` reports the deployment's `single` or `multiple` policy, which is captured by each new item. Use `submit_work`, `work_page`, `get_work`, `claim_work`, `release_work` and `resolve_work` through `aviary call`. In single mode `recover_work` releases a stranded claim; in multiple mode `recover_claim` names the participant and generation. Preserve each submission/action identity and exact payload for an identical retry after an unknown outcome. Claims survive restart; inspect current generations before resuming. In multiple mode the first completed claim closes enrollment, and the item resolves when no active claims remain and at least one completed. Recovery or release of the last active claim may therefore resolve it. Run `aviary skill --reference` for full semantics. No automatic expiry or reassignment occurs. `send_message` to a group keeps its broadcast behavior.

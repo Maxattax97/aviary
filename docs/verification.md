@@ -2634,3 +2634,15 @@ survived a change hint. `tests/search_terminal.py`, `tests/history_refresh.py`,
 and `tests/skill_smoke.py` passed. The scan is bounded and uses independent
 snapshots; concurrent churn, other terminals and representative operator
 acceptance remain open. T-156 is not certified.
+
+## Portable project upkeep (SYS-153, 2026-12-12)
+
+`tests/skill_smoke.py` copied the built CLI outside the checkout, read its
+bundled skill and executed its project handoff example against an isolated
+service. It checked the existing blocked status, the new owner and update, an
+identical retry, a repeated read and exactly one stored report. The skill text
+also describes coordinating ownership, meaningful progress and no-op reads.
+`tests/project_work.py`, `tests/terminal_pty.py` and `cargo test --locked`
+passed; the full suite passed on rerun after the previously observed intermittent
+sidecar lock reacquisition failure. The example is local execution evidence,
+not representative agent or operator acceptance; T-162 remains OPEN.

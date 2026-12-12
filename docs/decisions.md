@@ -973,3 +973,8 @@ found, the view reports uncertainty and offers retry rather than silently
 selecting another record. Query editing remains local and is not interrupted by
 refreshes. Search pages are independent snapshots, so changes during a scan can
 still make the selected result temporarily unavailable.
+
+For SYS-153, the bundled skill includes a runnable project handoff report after
+an active-project read, using caller-provided project, owner and retry identity.
+It distinguishes a project report from a status or priority update and
+instructs the caller to reuse the exact report after an uncertain result.

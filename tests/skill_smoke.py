@@ -5,6 +5,7 @@ import json
 import os
 import re
 import shutil
+import sqlite3
 import subprocess
 import tempfile
 from pathlib import Path
@@ -22,8 +23,8 @@ def main() -> None:
 
 def run_examples(directory: str, skill: str) -> None:
     blocks = re.findall(r"```sh\n(.*?)\n```", skill, re.DOTALL)
-    if len(blocks) != 5:
-        raise AssertionError(f"Expected five executable examples, found {len(blocks)}")
+    if len(blocks) != 6:
+        raise AssertionError(f"Expected six executable examples, found {len(blocks)}")
 
     with Service() as service:
         service.call(
@@ -107,9 +108,22 @@ def run_examples(directory: str, skill: str) -> None:
         exchange = installed_call({"op": "peer_exchange_page", "id": accepted["id"]})
         assert exchange["root_id"] == root
         assert [item["kind"] for item in exchange["messages"]] == ["root", "response", "followup", "response"]
+        installed_call({"op": "create_project", "id": "release", "description": "Release", "status": "blocked", "priority": 3})
+        env["AVIARY_PROJECT"] = "release"
+        env["AVIARY_NEXT_OWNER"] = "agent-b"
+        handoff = run_example(5, "skill-project-handoff")
+        assert handoff[0]["projects"][0]["status"] == "blocked"
+        assert handoff[1]["owners"] == ["agent-b"]
+        assert run_example(5, "skill-project-handoff")[1] == handoff[1]
+        current = installed_call({"op": "active_projects_page"})["projects"][0]
+        assert current["status"] == "blocked" and current["owners"] == ["agent-b"]
+        assert current["latest_update"] == "Review complete; agent-b owns the release handoff"
+        assert installed_call({"op": "active_projects_page"})["projects"][0] == current
+        with sqlite3.connect(Path(service.directory.name) / "state.sqlite") as db:
+            assert db.execute("SELECT COUNT(*) FROM project_work_reports WHERE identity=?", ("skill-project-handoff",)).fetchone()[0] == 1
         failure = service.run({"op": "get", "id": 999999})
         assert failure.returncode != 0 and "request not found" in failure.stderr
-    print("Skill examples: decision, notice, message, peer exchange, retrieval and error status passed")
+    print("Skill examples: decision, notice, message, peer exchange and project handoff passed")
 
 
 if __name__ == "__main__":
