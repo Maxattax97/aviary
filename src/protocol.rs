@@ -57,6 +57,17 @@ impl DecisionRequest {
 pub enum Operation {
     SubscribeChanges,
     ServiceInfo,
+    PublishCapabilities {
+        identity: String,
+        kind: CapabilityKind,
+        name: String,
+        capabilities: Vec<String>,
+    },
+    DiscoverCapabilities {
+        capability: String,
+        #[serde(default)]
+        offset: usize,
+    },
     OperatorSeenState {
         kind: HistoryKind,
         id: i64,
@@ -502,6 +513,13 @@ pub struct CustomAnswer {
 pub struct Channel {
     pub name: String,
     pub members: Vec<String>,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum CapabilityKind {
+    Participant,
+    Group,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]

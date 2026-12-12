@@ -1,3 +1,4 @@
+mod capabilities;
 mod corrections;
 mod multi;
 mod notice_order;
@@ -134,7 +135,7 @@ impl Storage {
     }
 
     async fn migrate(pool: &SqlitePool) -> Result<()> {
-        const CURRENT_SCHEMA_VERSION: i64 = 18;
+        const CURRENT_SCHEMA_VERSION: i64 = 19;
         let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
         let version: i64 = sqlx::query_scalar("PRAGMA user_version")
             .fetch_one(&mut *tx)
@@ -339,6 +340,17 @@ impl Storage {
                 .execute(&mut *tx)
                 .await?;
         }
+        if version < 19 {
+            sqlx::query("CREATE TABLE capability_reports (id INTEGER PRIMARY KEY, identity TEXT NOT NULL UNIQUE, kind TEXT NOT NULL CHECK(kind IN ('participant','group')), name TEXT NOT NULL, capabilities TEXT NOT NULL, reported_at INTEGER NOT NULL DEFAULT (unixepoch()))").execute(&mut *tx).await?;
+            sqlx::query(
+                "CREATE INDEX capability_reports_latest ON capability_reports(kind,name,id DESC)",
+            )
+            .execute(&mut *tx)
+            .await?;
+            sqlx::query("PRAGMA user_version = 19")
+                .execute(&mut *tx)
+                .await?;
+        }
         tx.commit().await?;
         Ok(())
     }
@@ -347,6 +359,18 @@ impl Storage {
         match operation {
             Operation::SubscribeChanges => Err(AppError::InvalidRequest),
             Operation::ServiceInfo => Err(AppError::InvalidRequest),
+            Operation::PublishCapabilities {
+                identity,
+                kind,
+                name,
+                capabilities,
+            } => {
+                self.publish_capabilities(identity, kind, name, capabilities)
+                    .await
+            }
+            Operation::DiscoverCapabilities { capability, offset } => {
+                self.discover_capabilities(capability, offset).await
+            }
             Operation::OperatorSeenState { kind, id } => self.operator_seen_state(kind, id).await,
             Operation::OperatorRecordSnapshot { kind, id } => {
                 self.operator_record_snapshot(kind, id).await
@@ -4348,7 +4372,7 @@ mod tests {
         )
         .fetch_one(&second.pool)
         .await?;
-        assert_eq!(version, 18);
+        assert_eq!(version, 19);
         assert_eq!(keys, 1);
         assert_eq!(positions, 1);
         first.pool.close().await;

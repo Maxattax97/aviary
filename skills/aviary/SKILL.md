@@ -16,6 +16,14 @@ Aviary separates three kinds of work:
 - For unresolved shared work, `report_shared_work` can record an explicit owner list, `in_progress` or `blocked` state, meaningful update, and optional linked decision. Use a fresh stable identity for each report and retry an uncertain result with the same content. `shared_work_reports_page` lists latest reports; unreported fields are unknown.
 - Work outside a project or shared queue may be reported with `report_independent_work`: provide a stable `work_key`, description, meaningful update and a fresh report identity. Owners, `in_progress`/`blocked`/`completed` status and linked decision are optional. `independent_work_page` returns latest non-completed reports; absent owners or status are unknown.
 
+For capability discovery, `publish_capabilities` records a participant or
+existing channel group's self-reported capability snapshot; use a fresh
+identity for each changed snapshot and retry an uncertain report unchanged.
+`discover_capabilities` finds exact, case-sensitive matches across bounded
+pages. An empty snapshot withdraws earlier capabilities. Declarations do not
+prove presence, authority or successful delivery; availability is unknown.
+See `aviary skill --reference` for operation shapes and limits.
+
 A decision may include a nonempty `reason` as agent context even when it has no recommendation. If you provide a `recommendation`, also provide a nonempty `reason` explaining it; the index must identify an existing option. The operator can inspect standalone reason/context in full decision details.
 
 When authoring a decision, name the actor in the question and in each choice:

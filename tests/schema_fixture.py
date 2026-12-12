@@ -17,6 +17,7 @@ def main():
         db.execute("CREATE TABLE peer_followups(id INTEGER PRIMARY KEY)")
         db.execute("CREATE TABLE operator_record_revisions(id INTEGER PRIMARY KEY)")
         db.execute("CREATE TABLE notice_order(id INTEGER PRIMARY KEY)")
+        db.execute("CREATE TABLE capability_reports(id INTEGER PRIMARY KEY)")
         db.execute("CREATE TRIGGER notice_order_insert AFTER INSERT ON completion_notices BEGIN SELECT 1; END")
         db.execute("INSERT INTO requests VALUES(1, 'decision', 123)")
         db.execute("INSERT INTO completion_notices VALUES(2, 'notice', 456)")

@@ -1003,3 +1003,15 @@ answer or approval; upgraded `decision_status` and `aviary wait` return the
 linked message ID. Legacy get/status calls receive an explicit error instead
 of a false answer or indefinite pending state. Schema 18 rejects older services
 that cannot understand the outcome; upgrade clients and service together.
+
+## Capability declarations and discovery (SYS-130, 2026-12-12)
+
+Participants and existing channel groups may publish explicit capability
+snapshots using a fresh retry identity. The latest committed snapshot for each
+kind and name is discoverable by exact, case-sensitive capability; an empty
+snapshot withdraws it. A retry returns its original report and cannot replace a
+newer snapshot. The service bounds fields and returns count- and byte-bounded
+pages in kind/name order; separate pages are separate snapshots. A declaration
+is a self-report, not authentication, authority or presence, so availability
+is explicitly unknown. Schema 19 requires service upgrade before using this
+operation. Known presence and richer delegation remain open.

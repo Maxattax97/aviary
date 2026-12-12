@@ -135,7 +135,7 @@
 | SYS-127 | US-115 | V2 | T-136 | L-20.2 | Unknown presence locally reported; known-presence evidence remains open |
 | SYS-128 | US-116 | V2 | T-137 | L-20.3 | Notice-rooted dismissal lookup exercised locally after restart and reorder; representative agent and remote acceptance open |
 | SYS-129 | US-041 | V3 | T-138 | L-09.1 | Planned / not run |
-| SYS-130 | US-043 | V3 | T-139 | L-10.1 | Planned / not run |
+| SYS-130 | US-043 | V3 | T-139 | L-10.1 | Self-reported discovery exercised locally; availability and cross-runtime acceptance open |
 | SYS-131 | US-043 | V3 | T-140 | L-10.2 | Planned / not run |
 | SYS-132 | US-046 | V3 | T-141 | L-09.2 | Planned / not run |
 | SYS-133 | US-047 | V3 | T-142 | L-11 | Planned / not run |

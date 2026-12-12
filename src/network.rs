@@ -320,6 +320,7 @@ pub async fn serve(database_path: &str, address: &str, ready: bool) -> Result<()
         let mutation = matches!(
             &request.operation,
             Operation::Submit { .. }
+                | Operation::PublishCapabilities { .. }
                 | Operation::SetResurfacingPolicy { .. }
                 | Operation::AcknowledgeResurfacing { .. }
                 | Operation::SetImportance { .. }

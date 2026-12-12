@@ -2689,3 +2689,16 @@ L-21.1 remains OPEN.
 the repository's denied `indexing_slicing` lint reports many existing errors
 across the binary and tests, including `BasicColorWriter` and terminal layout.
 These lint failures were not corrected by this increment.
+
+## Capability discovery prototype (SYS-130, 2026-12-12)
+
+`tests/capability_discovery.py` passed through separate local CLI invocations
+for participant and channel-group declarations, exact matching, 108 results
+across pages, invalid group rollback, conflicting and concurrent retries,
+withdrawal, a discarded receipt, restart and migration from schema 18 with an
+existing decision. `tests/skill_smoke.py` also exercised the installed binary's
+publish and discovery operations. `cargo test --locked`,
+`tests/terminal_pty.py`, `tests/agent_status.py`, `tests/notice_order.py`,
+`tests/followup_terminal.py` and legacy fixture checks passed locally. This
+does not establish online presence, distinct agent runtimes or remote operation;
+L-10.1 remains OPEN.

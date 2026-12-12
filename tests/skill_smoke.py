@@ -108,6 +108,10 @@ def run_examples(directory: str, skill: str) -> None:
         exchange = installed_call({"op": "peer_exchange_page", "id": accepted["id"]})
         assert exchange["root_id"] == root
         assert [item["kind"] for item in exchange["messages"]] == ["root", "response", "followup", "response"]
+        capability = {"op": "publish_capabilities", "identity": "skill-capability", "kind": "participant", "name": "agent-b", "capabilities": ["review"]}
+        assert installed_call(capability) == installed_call(capability)
+        found = installed_call({"op": "discover_capabilities", "capability": "review"})["matches"]
+        assert len(found) == 1 and found[0]["name"] == "agent-b" and found[0]["availability"] == "unknown"
         installed_call({"op": "create_project", "id": "release", "description": "Release", "status": "blocked", "priority": 3})
         env["AVIARY_PROJECT"] = "release"
         env["AVIARY_NEXT_OWNER"] = "agent-b"
@@ -123,7 +127,7 @@ def run_examples(directory: str, skill: str) -> None:
             assert db.execute("SELECT COUNT(*) FROM project_work_reports WHERE identity=?", ("skill-project-handoff",)).fetchone()[0] == 1
         failure = service.run({"op": "get", "id": 999999})
         assert failure.returncode != 0 and "request not found" in failure.stderr
-    print("Skill examples: decision, notice, message, peer exchange and project handoff passed")
+    print("Skill examples: decision, notice, message, peer exchange, capability and project handoff passed")
 
 
 if __name__ == "__main__":

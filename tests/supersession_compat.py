@@ -50,7 +50,7 @@ def main(old: str, new: str):
             assert json.loads(result.stdout)["answer"]["value"] == "done"
         finally:
             process.terminate(); process.wait(timeout=5)
-    print("Legacy wait rejects supersession; upgraded wait handles old service; old service rejects schema 18")
+    print("Legacy wait rejects supersession; upgraded wait handles old service; old service rejects the upgraded schema")
 
 
 if __name__ == "__main__":
