@@ -549,6 +549,7 @@ async fn fetch_history(
                 id,
                 offset,
                 include_transitions: true,
+                include_corrections: true,
             },
             READ_TIMEOUT_MS,
         )
@@ -570,6 +571,15 @@ async fn fetch_history(
         {
             return Err(crate::error::AppError::Task(
                 "Timeline outcomes unavailable; upgrade the service".into(),
+            ));
+        }
+        if response
+            .get("includes_corrections")
+            .and_then(serde_json::Value::as_bool)
+            != Some(true)
+        {
+            return Err(crate::error::AppError::Task(
+                "Timeline corrections unavailable; upgrade the service".into(),
             ));
         }
         let items = response
@@ -631,6 +641,34 @@ async fn fetch_history(
                                     .is_some_and(|id| id > 0)
                         })
                     }
+                    (Some("correction_created"), Some("decision")) => record
+                        .and_then(|r| r.get("correction"))
+                        .is_some_and(|correction| {
+                            correction
+                                .get("correction_id")
+                                .and_then(serde_json::Value::as_i64)
+                                .is_some_and(|id| id > 0)
+                                && correction
+                                    .get("recipient")
+                                    .and_then(serde_json::Value::as_str)
+                                    .is_some_and(|v| !v.is_empty())
+                                && correction
+                                    .get("text")
+                                    .and_then(serde_json::Value::as_str)
+                                    .is_some_and(|v| !v.is_empty())
+                        }),
+                    (Some("correction_acknowledged"), Some("decision")) => record
+                        .and_then(|r| r.get("correction"))
+                        .is_some_and(|correction| {
+                            correction
+                                .get("correction_id")
+                                .and_then(serde_json::Value::as_i64)
+                                .is_some_and(|id| id > 0)
+                                && correction
+                                    .get("recipient")
+                                    .and_then(serde_json::Value::as_str)
+                                    .is_some_and(|v| !v.is_empty())
+                        }),
                     (Some("dismissed"), Some("notice")) => {
                         record
                             .and_then(|r| r.get("dismissed"))
@@ -7941,6 +7979,14 @@ Ctrl-G opens help anywhere; Ctrl-C quits", view.keybindings.label("inbox"), view
                                     .map_or_else(|| "unavailable".to_owned(), safe_multiline);
                                 format!("{time}\nDecision #{id} answered: {value}")
                             }
+                        }
+                        Some("correction_created") => {
+                            let correction = &record["correction"];
+                            format!("{time}\nCorrection #{} to {}\nText: {}", correction["correction_id"].as_i64().expect("validated correction id"), safe(correction["recipient"].as_str().expect("validated correction recipient")), safe_multiline(correction["text"].as_str().expect("validated correction text")))
+                        }
+                        Some("correction_acknowledged") => {
+                            let correction = &record["correction"];
+                            format!("{time}\nCorrection #{} acknowledged by {}\nAcknowledgment is a participant claim; action or rollback is not established.", correction["correction_id"].as_i64().expect("validated correction id"), safe(correction["recipient"].as_str().expect("validated correction recipient")))
                         }
                         Some("dismissed") => format!(
                             "{time}\nNotice #{} dismissed",

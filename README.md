@@ -62,7 +62,7 @@ The interface presents a recommendation first and preselects it, marks that choi
 
 An answered decision can receive a separate linked correction through the [CLI operations](docs/cli.md) or from decision history in the terminal: press `C`, inspect the original and recipient, enter the correction and press Enter to send. Section `4` of decision history shows corrections and recorded receipt states. If sending is unconfirmed, Enter retries the unchanged draft and identity; Esc offers to discard it. The requester can discover retained corrections with `wait-correction` and explicitly acknowledge them; the original answer is unchanged. An acknowledgment is a client claim and does not establish that an earlier action was prevented or reversed. The terminal workflow still needs live verification.
 
-In history, `5` opens a related-activity timeline. New decisions, messages, notices, answers, supersessions and dismissals have service timestamps and stable sequence ordering; outcomes recorded before schema 22 have no reconstructed event time. Direct links and shared activity bring records together, and answer or dismissal state on a creation record is current state.
+In history, `5` opens a related-activity timeline. New decisions, messages, notices, answers, supersessions, dismissals and correction events have service timestamps and stable sequence ordering; earlier outcomes or corrections have no reconstructed event time. Direct links and shared activity bring records together, and answer or dismissal state on a creation record is current state.
 
 | Key | Action |
 | --- | --- |
@@ -106,7 +106,7 @@ An instruction defaults to the `all` group. In its composer, Ctrl-T opens the re
 
 From a decision or completion notice, `f` composes a follow-up to its originating agent. The composer displays the agent and source before Enter sends. Both `operator` and the originating label must be members of `all`; an unavailable route is rejected. The retained source link is available through history and `get_followup`.
 
-From a pending decision, `X` composes a linked message that explicitly supersedes it; the composer states that Enter sends the message and resolves the decision. The message and distinct supersession outcome commit together. A normal `f` follow-up leaves the decision pending. Upgrade service and clients together: schema 22 prevents older services from opening the upgraded database, and older wait or get calls receive an explicit error for superseded decisions.
+From a pending decision, `X` composes a linked message that explicitly supersedes it; the composer states that Enter sends the message and resolves the decision. The message and distinct supersession outcome commit together. A normal `f` follow-up leaves the decision pending. Upgrade service and clients together: schema 23 prevents older services from opening the upgraded database, and older wait or get calls receive an explicit error for superseded decisions.
 
 ## Messages and notices
 

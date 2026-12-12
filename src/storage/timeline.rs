@@ -14,8 +14,9 @@ impl Storage {
         id: i64,
         offset: usize,
         include_transitions: bool,
+        include_corrections: bool,
     ) -> Result<Value> {
-        if id <= 0 {
+        if id <= 0 || (include_corrections && !include_transitions) {
             return Err(AppError::InvalidRequest);
         }
         let offset = i64::try_from(offset).map_err(|_| AppError::InvalidRequest)?;
@@ -71,8 +72,8 @@ FROM timeline_records t JOIN completion_notices n ON t.kind='notice' AND t.recor
 WHERE (t.kind=?1 AND n.id=?2)
    OR (?1='message' AND n.id=(SELECT source_id FROM message_followups WHERE message_id=?2 AND source_kind='notice'))
    OR (?3 IS NOT NULL AND json_extract(n.payload,'$.activity')=?3)
-) WHERE (?5 OR event_type='created') ORDER BY recorded_at IS NOT NULL, recorded_at, sequence LIMIT 101 OFFSET ?4
-"#).bind(root_kind).bind(id).bind(activity).bind(offset).bind(include_transitions).fetch(&mut *tx);
+) WHERE (?5 OR event_type='created') AND (?6 OR event_type NOT IN ('correction_created','correction_acknowledged')) ORDER BY recorded_at IS NOT NULL, recorded_at, sequence LIMIT 101 OFFSET ?4
+"#).bind(root_kind).bind(id).bind(activity).bind(offset).bind(include_transitions).bind(include_corrections).fetch(&mut *tx);
         let mut page =
             PageBuilder::new(usize::try_from(offset).map_err(|_| AppError::InvalidRequest)?);
         let mut count = 0;
@@ -95,7 +96,15 @@ WHERE (t.kind=?1 AND n.id=?2)
                 more = true;
                 break;
             }
-            let record = if matches!(event_type.as_str(), "answered" | "superseded")
+            let record = if matches!(
+                event_type.as_str(),
+                "correction_created" | "correction_acknowledged"
+            ) && item_kind == "decision"
+            {
+                let correction: Value =
+                    serde_json::from_str(&event_payload.ok_or(AppError::InvalidFrame)?)?;
+                json!({"id":record_id,"correction":correction})
+            } else if matches!(event_type.as_str(), "answered" | "superseded")
                 && item_kind == "decision"
             {
                 let answer: Value =
@@ -137,6 +146,9 @@ WHERE (t.kind=?1 AND n.id=?2)
         object.insert("kind".into(), json!(root_kind));
         if include_transitions {
             object.insert("includes_transitions".into(), json!(true));
+        }
+        if include_corrections {
+            object.insert("includes_corrections".into(), json!(true));
         }
         Ok(result)
     }

@@ -101,6 +101,8 @@ pub enum Operation {
         offset: usize,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         include_transitions: bool,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        include_corrections: bool,
     },
     UnansweredMessagesPage {
         #[serde(default)]

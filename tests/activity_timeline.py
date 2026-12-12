@@ -48,7 +48,7 @@ def main():
         root = service.call({"op": "submit", "request": {"identity": "old", "agent": "a", "question": "Old", "options": [], "activity": "legacy"}})["id"]
         stop(service)
         with sqlite3.connect(Path(service.directory.name) / "state.sqlite") as db:
-            for trigger in ("timeline_decision", "timeline_message", "timeline_notice", "timeline_answer", "timeline_dismiss"):
+            for trigger in ("timeline_decision", "timeline_message", "timeline_notice", "timeline_answer", "timeline_dismiss", "timeline_correction", "timeline_correction_ack"):
                 db.execute(f"DROP TRIGGER {trigger}")
             db.execute("DROP TABLE timeline_records")
             db.execute("PRAGMA user_version=20")
