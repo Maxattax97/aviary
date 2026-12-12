@@ -401,6 +401,9 @@ def exercise_large_queues(service: Service, request_id: int) -> None:
         terminal.expect("notices 3")
         terminal.expect(f"Notice #{notice_ids[-1]}")
         terminal.send("d")
+        # Drain the PTY while awaiting the redraw so output backpressure does
+        # not prevent the terminal from processing the dismissal.
+        terminal.expect("Notice 7")
         service.wait_for(
             lambda: notice_ids[-1]
             not in [
@@ -408,7 +411,6 @@ def exercise_large_queues(service: Service, request_id: int) -> None:
             ],
             "notice dismissal after page shift",
         )
-        terminal.expect("Notice 7")
         terminal.send("q")
         terminal.expect("Queue item 9")
         for earlier_id in request_ids[:7]:

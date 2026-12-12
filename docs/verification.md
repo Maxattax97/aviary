@@ -2934,3 +2934,7 @@ An intermittent correction-terminal exit was reproduced as a panic when an earli
 ### Recent source activity (SYS-129, 2026-12-12)
 
 `tests/source_attention.py` passed recent-versus-old ordering, missing and future timestamps, feedback, restart and legacy upgrade. `tests/source_attention_terminal.py`, `tests/source_records_terminal.py`, `tests/source_records_compat.py`, `tests/skill_smoke.py` and the serialized locked Rust suite passed. `tests/terminal_pty.py` timed out twice waiting for notice dismissal after a page shift; its cause is unresolved. Remote and representative operator acceptance remain open under T-138.
+
+### Terminal smoke PTY backpressure (2026-12-12)
+
+After two timeouts at the notice-dismissal assertion, `tests/terminal_pty.py` was changed to consume the terminal redraw before polling the service for the same dismissal. It passed twice locally with both the resulting selection and server state checked. The result is consistent with PTY output backpressure during the original service-only wait; it does not establish broader terminal or operator acceptance.
