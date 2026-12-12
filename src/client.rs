@@ -493,18 +493,6 @@ fn seen_label(seen: Option<&crate::protocol::OperatorSeen>, unavailable: bool) -
     })
 }
 
-fn seen_compact_label(
-    seen: Option<&crate::protocol::OperatorSeen>,
-    unavailable: bool,
-) -> &'static str {
-    match seen_label(seen, unavailable) {
-        "unseen" => "U",
-        "seen" => "S",
-        "changed" => "C",
-        _ => "?",
-    }
-}
-
 struct HistoryResult {
     items: Vec<serde_json::Value>,
     next_offset: Option<usize>,
@@ -6697,7 +6685,6 @@ v overview; p projects; s shared work; i independent work; a agent status
 Inbox: Tab focus; arrows move; S mark seen; r reply; H history
 Notices: Tab focus; arrows move; S mark seen; d dismiss; f follow-up
 History: H selected; g lookup; 1-3 sections; 4 recipients/corrections; V record; S seen
-Decision list: U unseen · S seen · C changed · ? unavailable
 Decision history: C corrects the original answer without undoing it
 ↑↓ scroll; PgUp/PgDn; R refresh; q returns
 Instruction: Enter sends; Ctrl-N newline; Shift-arrows select
@@ -6977,7 +6964,7 @@ Ctrl-G opens help anywhere; Ctrl-C quits";
                 } else {
                     "end"
                 };
-                let heading = if history.section == 4 {
+                let heading = if history.section == 4 && history.kind == HistoryKind::Message {
                     format!(
                         "History | record | {} | {state}",
                         seen_label(
@@ -7080,8 +7067,7 @@ Ctrl-G opens help anywhere; Ctrl-C quits";
                 };
                 let marker = if index == group.selected { ">" } else { " " };
                 println!(
-                    "{marker} [{}] #{} {} · {state}",
-                    seen_label(member.operator_seen.as_ref(), false),
+                    "{marker} #{} {} · {state}",
                     member.id,
                     preview(&member.request.agent)
                 );
@@ -7686,11 +7672,7 @@ fn display_queue_at<B: Backend>(
             .iter()
             .map(|item| {
                 format!(
-                    "[{}] #{} [priority {}] {}",
-                    seen_label(
-                        item.operator_seen.as_ref(),
-                        view.connection_unavailable || view.poll_error.is_some()
-                    ),
+                    "#{} [priority {}] {}",
                     item.id,
                     item.notice
                         .priority
@@ -7743,12 +7725,8 @@ fn display_queue_at<B: Backend>(
             .iter()
             .map(|item| {
                 format!(
-                    "[{}] [{}] {}{}",
+                    "[{}] {}{}",
                     receipt_labels(item.received_at, now).1,
-                    seen_compact_label(
-                        item.operator_seen.as_ref(),
-                        view.connection_unavailable || view.poll_error.is_some()
-                    ),
                     safe(&item.request.question),
                     item.total_count
                         .filter(|count| *count > 1)
@@ -9447,6 +9425,53 @@ mod tests {
     }
 
     #[test]
+    fn decision_and_notice_queues_omit_seen_badges() -> Result<()> {
+        for width in [40, 100] {
+            for seen_revision in [None, Some(1), Some(2)] {
+                for unavailable in [false, true] {
+                    let mut view = View::new();
+                    let mut item = request(None, 1);
+                    item.operator_seen = Some(crate::protocol::OperatorSeen {
+                        revision: 2,
+                        seen_revision,
+                    });
+                    view.update(vec![item]);
+                    view.request_loaded = true;
+                    view.connection_unavailable = unavailable;
+                    let mut screen = Terminal::new(ratatui::backend::TestBackend::new(width, 24))?;
+                    display_queue_at(&mut screen, &mut view, Some(100))?;
+                    let rendered = screen
+                        .backend()
+                        .buffer()
+                        .content
+                        .iter()
+                        .map(|c| c.symbol())
+                        .collect::<String>();
+                    for badge in ["[U]", "[S]", "[C]", "[?]"] {
+                        assert!(!rendered.contains(badge), "{rendered}");
+                    }
+                    view.notice_view = true;
+                    view.notice_loaded = true;
+                    view.notices.push(serde_json::from_value(serde_json::json!({"id":5,"notice":{"identity":"n","agent":"a","work":"work","result":"done"},"dismissed":false,"operator_seen":{"revision":2,"seen_revision":seen_revision}}))?);
+                    display_queue_at(&mut screen, &mut view, Some(100))?;
+                    let rendered = screen
+                        .backend()
+                        .buffer()
+                        .content
+                        .iter()
+                        .map(|c| c.symbol())
+                        .collect::<String>();
+                    for badge in ["[unseen]", "[seen]", "[changed]", "[?]"] {
+                        assert!(!rendered.contains(badge), "{rendered}");
+                    }
+                    assert!(rendered.contains("#5"), "{rendered}");
+                }
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
     fn inbox_and_notice_mark_only_selected_snapshot() -> Result<()> {
         let mut view = View::new();
         view.inbox_view = true;
@@ -10525,7 +10550,7 @@ mod tests {
         };
         display_queue_at(&mut screen, &mut view, Some(105))?;
         let before = rendered(&screen);
-        assert!(before.contains("[5s] [C] First decision"));
+        assert!(before.contains("[5s] First decision"));
         assert!(before.contains(&format!(
             "Received: {}",
             format_receipt_time(100).expect("timestamp")
@@ -10534,7 +10559,7 @@ mod tests {
         assert!(before.contains("Action details (escaped): echo hi\\nnext"));
         display_queue_at(&mut screen, &mut view, Some(112))?;
         let after = rendered(&screen);
-        assert!(after.contains("[12s] [C] First decision"));
+        assert!(after.contains("[12s] First decision"));
         assert!(after.contains("Age: 12s"));
         assert!(after.find("First decision") < after.find("Second decision"));
         assert_eq!(

@@ -157,7 +157,7 @@
 | SYS-147 | US-030 | V1 | T-156 | P-17.3 | Planned |
 | SYS-148 | US-118 | V1 | T-157 | P-17.4 | Planned |
 | SYS-149 | US-118 | V1 | T-158 | P-17.5 | Planned |
-| SYS-150 | US-126 | V1 | T-159 | P-17.6 | Planned |
+| SYS-150 | US-126 | V1 | T-159 | P-17.6 | Queue and grouped requester badges removed; offline rendering exercised, live and persistence acceptance open |
 | SYS-151 | US-107 | V1 | T-160 | P-17.7 | Planned |
 | SYS-152 | US-123 | V1 | T-161 | P-17.8 | Planned |
 | SYS-153 | US-127 | V1 | T-162 | P-17.9 | Planned |

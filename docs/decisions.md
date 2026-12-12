@@ -885,3 +885,10 @@ maintainer will settle dirty-tree labeling and release provenance for P-17.8
 using builds from known commits plus a dirty checkout and an exported source
 tree. Project upkeep follows the deployment's designated owner and the
 existing portable skill guidance.
+
+## Decision and notice seen-state presentation (2026-12-12)
+
+For SYS-150, omit seen-state badges from decision and notice queues and the
+grouped requester list. Retain seen revisions and marking operations, and keep
+the existing inbox presentation. The V2 presentation for new and changed items
+remains a separate open decision; badge removal does not erase retained state.

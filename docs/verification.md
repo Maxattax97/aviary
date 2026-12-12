@@ -2481,3 +2481,7 @@ P-01 remains open pending its prerequisite and full acceptance review.
 `python3 tests/decision_queue.py` passed on the current local loopback
 checkout with the accompanying test update, including a changed operator
 importance override retained after service restart. P-01 remains open.
+
+### Seen badge removal (SYS-150 / T-159, 2026-12-12)
+
+Decision and notice queues, grouped requesters, and decision/notice record-history headings omit seen badges while seen metadata and marking operations remain. The TestBackend regression covers unseen, seen, changed and unavailable queue states at 40 and 100 columns; the 125 binary tests passed. `cargo test --locked --offline -- --test-threads=1` could not complete: network integration tests failed and libzmq aborted after socket creation was denied. The build passed, while `tests/terminal_pty.py` and `tests/skill_smoke.py` stopped at socket creation with EPERM. T-159 remains OPEN pending live list/detail, refresh and restart checks and the separately agreed V2 presentation.

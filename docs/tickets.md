@@ -214,7 +214,7 @@ Independent V1 follow-up tickets. The [verification plan](verification.md#planne
 | P-17.3 | P2 | V1-13 | V1 | Automatic terminal refresh and recovery | SYS-147 / T-156 | OPEN |
 | P-17.4 | P2 | P-13.2 | V1 | Explain overview work categories | SYS-148 / T-157 | OPEN |
 | P-17.5 | P1 | P-08 | V1 | Show project context in decision details | SYS-149 / T-158 | OPEN |
-| P-17.6 | P2 | V1-24 | V1 | Remove seen badges from decision and notice rows and details | SYS-150 / T-159 | OPEN |
+| P-17.6 | P2 | V1-24 | V1 | Remove seen badges from decision and notice rows and details | SYS-150 / T-159 | Queue and grouped requester badges removed; offline rendering exercised. Live terminal and metadata persistence acceptance remain OPEN. |
 | P-17.7 | P1 | P-11.3 | V1 | Make linked replies discoverable | SYS-151 / T-160 | OPEN |
 | P-17.8 | P2 | P-16.6 | V1 | Supply build revision through normal builds | SYS-152 / T-161 | OPEN |
 | P-17.9 | P2 | P-13.2 | V1 | Verify portable project upkeep guidance | SYS-153 / T-162 | OPEN |
