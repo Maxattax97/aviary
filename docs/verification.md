@@ -2778,3 +2778,7 @@ Schema 23 records correction creation and acknowledgment in the same transaction
 ### History response race (local verification)
 
 An intermittent correction-terminal exit was reproduced as a panic when an earlier decision-history response arrived after switching to corrections. The terminal now discards a response if the active history request changed or a newer reload is pending. After rebuilding, `correction_terminal.py` passed 15 consecutive runs; `timeline_corrections.py`, `history_terminal.py`, `terminal_pty.py`, `skill_smoke.py`, and `cargo test --locked -- --test-threads=1` passed. Repetition does not force every scheduling interleaving; broader operator acceptance remains open.
+
+### Configurable history navigation (local verification)
+
+`tests/keybindings_terminal.py` exercised saved F5/F6 bindings for selected decision and inbox-message history and lookup across restarts, checked help and the inbox hint, verified replaced keys and editor isolation, and rejected conflicting settings. `history_terminal.py`, `terminal_pty.py`, `skill_smoke.py`, and `cargo test --locked -- --test-threads=1` passed locally. Other actions and representative terminal/operator acceptance remain open; L-05.1 is not certified.

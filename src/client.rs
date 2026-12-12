@@ -7641,16 +7641,16 @@ Projects: managed records with status and priority, possibly linked to decisions
 Shared work: claimable queue items; multiple agents may contribute
 Independent work: reported work outside projects and the shared queue
 / search retained records
-Inbox: Tab focus; arrows move; S mark seen; r reply; H history
+Inbox: Tab focus; arrows move; S mark seen; r reply
 Notices: Tab focus; arrows move; S mark seen; d dismiss; f Reply
-History: H selected; g lookup; 1-3 sections; 4 recipients/corrections; 5 timeline; V record; S seen
+History: {} selected; {} lookup; 1-3 sections; 4 recipients/corrections; 5 timeline; V record; S seen
 Decision history: C corrects the original answer without undoing it
 ↑↓ scroll; PgUp/PgDn; R retries failed reads; q returns
 Instruction: Enter sends; Ctrl-N newline; Shift-arrows select
 Reply: Enter continues/confirms; Esc cancels
 Custom: Enter submits; Shift-arrows select; Ctrl-O suspends/resumes
 ? opens help outside text entry
-Ctrl-G opens help anywhere; Ctrl-C quits", view.keybindings.label("inbox"), view.keybindings.label("notices"), view.keybindings.label("compose"), view.keybindings.label("overview"));
+Ctrl-G opens help anywhere; Ctrl-C quits", view.keybindings.label("inbox"), view.keybindings.label("notices"), view.keybindings.label("compose"), view.keybindings.label("overview"), view.keybindings.label("history"), view.keybindings.label("lookup"));
         view.rendered = Some(draw_with_selection(
             screen,
             view.mouse_selection.clone(),
@@ -8875,7 +8875,7 @@ fn display_queue_at<B: Backend>(
                 let reply = if view.suspended_instruction.is_none() && item.message.expects_reply
                     && matches!(&item.message.target, Target::Participant { name } if name == "operator") { "r reply · " } else { "" };
                 format!(
-                    "From: {}\nWork: {}\nMessage: {}\nActivity: {}\n\n{reply}H history",
+                    "From: {}\nWork: {}\nMessage: {}\nActivity: {}\n\n{reply}{} history",
                     safe(&item.message.sender),
                     safe(item.message.context.as_deref().unwrap_or("(none supplied)")),
                     safe(&item.message.body),
@@ -8884,7 +8884,8 @@ fn display_queue_at<B: Backend>(
                             .activity
                             .as_deref()
                             .unwrap_or("(none supplied)")
-                    )
+                    ),
+                    view.keybindings.label("history")
                 )
             })
             .unwrap_or_else(|| "No messages".into());

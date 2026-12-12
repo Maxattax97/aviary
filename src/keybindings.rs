@@ -11,6 +11,8 @@ pub struct KeyBindings {
     notices: Option<String>,
     compose: Option<String>,
     overview: Option<String>,
+    history: Option<String>,
+    lookup: Option<String>,
 }
 
 impl KeyBindings {
@@ -66,12 +68,14 @@ impl KeyBindings {
         Ok(config)
     }
 
-    fn entries(&self) -> [(&'static str, Option<&String>); 4] {
+    fn entries(&self) -> [(&'static str, Option<&String>); 6] {
         [
             ("inbox", self.inbox.as_ref()),
             ("notices", self.notices.as_ref()),
             ("compose", self.compose.as_ref()),
             ("overview", self.overview.as_ref()),
+            ("history", self.history.as_ref()),
+            ("lookup", self.lookup.as_ref()),
         ]
     }
 
@@ -81,6 +85,8 @@ impl KeyBindings {
             "notices" => self.notices.as_deref().unwrap_or("n"),
             "compose" => self.compose.as_deref().unwrap_or("m"),
             "overview" => self.overview.as_deref().unwrap_or("v"),
+            "history" => self.history.as_deref().unwrap_or("H"),
+            "lookup" => self.lookup.as_deref().unwrap_or("g"),
             _ => "?",
         }
     }
@@ -95,6 +101,8 @@ impl KeyBindings {
                 "notices" => 'n',
                 "compose" => 'm',
                 "overview" => 'v',
+                "history" => 'H',
+                "lookup" => 'g',
                 _ => continue,
             };
             if let Some(binding) = binding {
