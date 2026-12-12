@@ -2882,3 +2882,7 @@ An intermittent correction-terminal exit was reproduced as a panic when an earli
 ### Help and search wheel navigation (local verification)
 
 `mouse_wheel_views.py` exercised help scrolling, search selection, both boundaries and inert headers without activating records in a direct PTY. `mouse_wheel.py`, `search_records.py`, `terminal_pty.py`, `skill_smoke.py`, and `cargo test --locked -- --test-threads=1` passed. The existing wheel fixture initially assumed details opened at the top; it now moves to the top before checking boundaries because the selected answer can initially be kept in view. The added views have not been exercised through tmux or physical terminals; overview wheel support, operator acceptance and approval of the proposed baseline remain open.
+
+### Overview wheel navigation (local verification)
+
+`mouse_wheel_overview.py` exercised project and shared/independent work list selection, selection boundaries, work details, source and awaiting-message details, agent status and an inert header in a direct PTY. `mouse_wheel_views.py`, `overview_terminal.py`, `shared_work_overview.py`, `terminal_pty.py`, `skill_smoke.py`, and `cargo test --locked -- --test-threads=1` passed. The added overview handling has not been tested through tmux or physical terminals; broader boundary, operator and proposed-baseline acceptance remain open.

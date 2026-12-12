@@ -1483,6 +1483,11 @@ fn display_shared_work<B: Backend>(
     if !detail_lines.is_empty() {
         let capacity = (area.height.saturating_sub(10) / 2).max(1);
         let detail_height = area.height.saturating_sub(3).saturating_sub(capacity);
+        overview.shared_wheel_max.set(
+            detail_lines
+                .len()
+                .saturating_sub(usize::from(detail_height)),
+        );
         let width = usize::from(area.width).max(1);
         let (old_width, anchor, old_scroll) = overview.shared_detail_anchor;
         let moved = overview.shared_detail_scroll != old_scroll;
@@ -1681,6 +1686,7 @@ struct OverviewView {
     waiting_previous: Vec<usize>,
     waiting_selected: usize,
     waiting_scroll: usize,
+    waiting_wheel_max: Cell<usize>,
     waiting: Option<WaitingPage>,
     waiting_error: Option<String>,
     independent_mode: bool,
@@ -1689,6 +1695,7 @@ struct OverviewView {
     shared_selected: usize,
     shared_scroll: usize,
     shared_detail_scroll: usize,
+    shared_wheel_max: Cell<usize>,
     shared_detail_anchor: (usize, usize, usize),
     shared: Option<SharedWorkReportPage>,
     shared_error: Option<String>,
@@ -3552,6 +3559,158 @@ impl View {
             return Action::Redraw;
         }
 
+        if self.busy
+            || self.composer.is_some()
+            || self.suspended_instruction.is_some()
+            || self.editing
+            || self.priority_edit
+            || self.filter_edit
+            || self.history_lookup.is_some()
+            || self.group.is_some()
+        {
+            return Action::None;
+        }
+        if let Some(overview) = &mut self.overview {
+            if self.connection_unavailable
+                || overview.loading
+                || overview.dirty
+                || overview.build_mode
+                || mouse.row < if overview.shared_mode { 1 } else { 2 }
+                || mouse.row >= height.saturating_sub(2)
+            {
+                return Action::None;
+            }
+            let advance = |current: usize, max: usize| {
+                if down {
+                    current.saturating_add(SCROLL_STEP).min(max)
+                } else {
+                    current.min(max).saturating_sub(SCROLL_STEP)
+                }
+            };
+            let waiting_item = if overview.sources_mode {
+                overview
+                    .sources
+                    .as_ref()
+                    .and_then(|page| page.sources.get(overview.waiting_selected))
+                    .is_some()
+            } else {
+                overview
+                    .waiting
+                    .as_ref()
+                    .and_then(|page| page.messages.get(overview.waiting_selected))
+                    .is_some()
+            };
+            let changed =
+                if overview.waiting_mode && overview.waiting_error.is_none() && waiting_item {
+                    let next = advance(overview.waiting_scroll, overview.waiting_wheel_max.get());
+                    let changed = next != overview.waiting_scroll;
+                    overview.waiting_scroll = next;
+                    changed
+                } else if overview.agent_mode && overview.agent_error.is_none() {
+                    let capacity = usize::from(height.saturating_sub(8)).max(1);
+                    let max = overview.agents.as_ref().map_or(0, |page| {
+                        agent_status_lines(page, usize::from(width))
+                            .len()
+                            .saturating_sub(capacity)
+                    });
+                    let next = advance(overview.agent_scroll, max);
+                    let changed = next != overview.agent_scroll;
+                    overview.agent_scroll = next;
+                    changed
+                } else if overview.shared_mode
+                    && overview.shared_error.is_none()
+                    && overview.shared_wrap_scan.is_none()
+                    && overview.shared_selection_scan.is_none()
+                {
+                    let capacity = usize::from(height.saturating_sub(10) / 2).max(1);
+                    if usize::from(mouse.row) < capacity + 1 {
+                        let count = overview.shared.as_ref().map_or(0, |page| page.items.len());
+                        if count == 0 {
+                            false
+                        } else {
+                            let next = advance(overview.shared_selected, count - 1);
+                            let changed = next != overview.shared_selected;
+                            if changed {
+                                overview.shared_selected = next;
+                                overview.shared_detail_scroll = 0;
+                                overview.shared_detail_anchor = (0, 0, 0);
+                                overview.shared_scroll = overview
+                                    .shared_scroll
+                                    .min(next)
+                                    .max(next.saturating_sub(capacity.saturating_sub(1)));
+                            }
+                            changed
+                        }
+                    } else if overview
+                        .shared
+                        .as_ref()
+                        .and_then(|page| page.items.get(overview.shared_selected))
+                        .is_some()
+                    {
+                        let next = advance(
+                            overview.shared_detail_scroll,
+                            overview.shared_wheel_max.get(),
+                        );
+                        let changed = next != overview.shared_detail_scroll;
+                        overview.shared_detail_scroll = next;
+                        changed
+                    } else {
+                        false
+                    }
+                } else if overview.project_mode && overview.error.is_none() {
+                    let active: Vec<_> =
+                        overview
+                            .projects
+                            .as_ref()
+                            .map_or_else(Vec::new, |projects| {
+                                projects
+                                    .iter()
+                                    .filter(|p| p.status != "completed")
+                                    .collect()
+                            });
+                    let capacity = usize::from(height.saturating_sub(12) / 2).max(1);
+                    let shown = active
+                        .len()
+                        .saturating_sub(overview.project_scroll)
+                        .min(capacity);
+                    if usize::from(mouse.row) < 2 + shown * 2 {
+                        if active.is_empty() {
+                            false
+                        } else {
+                            let next = advance(overview.project_selected, active.len() - 1);
+                            let changed = next != overview.project_selected;
+                            if changed {
+                                overview.project_selected = next;
+                                overview.project_detail_scroll = 0;
+                                overview.project_scroll = overview
+                                    .project_scroll
+                                    .min(next)
+                                    .max(next.saturating_sub(capacity.saturating_sub(1)));
+                            }
+                            changed
+                        }
+                    } else if let Some(project) = active.get(overview.project_selected) {
+                        let max = project_detail_lines(project, usize::from(width))
+                            .len()
+                            .saturating_sub(capacity);
+                        let next = advance(overview.project_detail_scroll, max);
+                        let changed = next != overview.project_detail_scroll;
+                        overview.project_detail_scroll = next;
+                        changed
+                    } else {
+                        false
+                    }
+                } else {
+                    false
+                };
+            return if changed {
+                self.mouse_start = None;
+                self.mouse_selection = None;
+                Action::Redraw
+            } else {
+                Action::None
+            };
+        }
         if self.busy
             || self.composer.is_some()
             || self.suspended_instruction.is_some()
@@ -8943,7 +9102,12 @@ Ctrl-G opens help anywhere; Ctrl-C quits", view.keybindings.label("filter"), vie
                             wrap_visible(line, width).into_iter().map(|(text, _)| text)
                         })
                         .collect::<Vec<_>>();
-                    let scroll = overview.waiting_scroll.min(lines.len().saturating_sub(1));
+                    overview
+                        .waiting_wheel_max
+                        .set(lines.len().saturating_sub(capacity));
+                    let scroll = overview
+                        .waiting_scroll
+                        .min(overview.waiting_wheel_max.get());
                     for line in lines.iter().skip(scroll).take(capacity) {
                         println!("{}", line);
                     }
@@ -9003,7 +9167,12 @@ Ctrl-G opens help anywhere; Ctrl-C quits", view.keybindings.label("filter"), vie
                             wrap_visible(line, width).into_iter().map(|(text, _)| text)
                         })
                         .collect::<Vec<_>>();
-                    let scroll = overview.waiting_scroll.min(lines.len().saturating_sub(1));
+                    overview
+                        .waiting_wheel_max
+                        .set(lines.len().saturating_sub(capacity));
+                    let scroll = overview
+                        .waiting_scroll
+                        .min(overview.waiting_wheel_max.get());
                     for line in lines.iter().skip(scroll).take(capacity) {
                         println!("{}", line);
                     }
