@@ -2930,3 +2930,7 @@ An intermittent correction-terminal exit was reproduced as a panic when an earli
 ### Reference recorder shutdown (SYS-122, 2026-12-12)
 
 `tests/transcription_signals.py` interrupted an active reference adapter with SIGINT and SIGTERM and observed its recorder stop, terminal settings restored and no submission. `tests/transcription_http.py` and `tests/transcription_terminal.py` passed after the change. This Linux process test uses a simulated recorder; real audio and external service acceptance remain open.
+
+### Recent source activity (SYS-129, 2026-12-12)
+
+`tests/source_attention.py` passed recent-versus-old ordering, missing and future timestamps, feedback, restart and legacy upgrade. `tests/source_attention_terminal.py`, `tests/source_records_terminal.py`, `tests/source_records_compat.py`, `tests/skill_smoke.py` and the serialized locked Rust suite passed. `tests/terminal_pty.py` timed out twice waiting for notice dismissal after a page shift; its cause is unresolved. Remote and representative operator acceptance remain open under T-138.

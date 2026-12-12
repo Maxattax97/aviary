@@ -17,6 +17,8 @@ def main():
             terminal.send("z")
             terminal.expect("Source: alpha")
             terminal.expect("Messages: 2")
+            terminal.expect("Last 24 hours: 2")
+            terminal.expect("Time unknown or in future: 0")
             terminal.expect("Enter records")
             terminal.send("\r")
             terminal.expect("Source records: alpha")

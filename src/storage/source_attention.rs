@@ -105,29 +105,40 @@ SELECT kind,id,body,context FROM (
 
     pub(super) async fn source_attention_page(&self, offset: usize) -> Result<Value> {
         let sql_offset = i64::try_from(offset).map_err(|_| AppError::InvalidRequest)?;
-        let mut rows = sqlx::query_as::<_, (String, i64, i64, i64, Option<bool>, Option<String>, Option<i64>)>(r#"
+        let mut rows = sqlx::query_as::<_, (String, i64, i64, i64, i64, i64, Option<bool>, Option<String>, Option<i64>)>(r#"
 WITH all_sources AS (
- SELECT json_extract(payload,'$.sender') AS source, 1 AS messages, 0 AS decisions, 0 AS notices FROM messages
- UNION ALL SELECT json_extract(payload,'$.agent'), 0, 1, 0 FROM requests
- UNION ALL SELECT json_extract(payload,'$.agent'), 0, 0, 1 FROM completion_notices
- UNION ALL SELECT source, 0, 0, 0 FROM source_feedback
+ SELECT json_extract(m.payload,'$.sender') AS source, 1 AS messages, 0 AS decisions, 0 AS notices, t.recorded_at AS recorded_at, 1 AS record FROM messages m LEFT JOIN timeline_records t ON t.kind='message' AND t.record_id=m.id AND t.event_type='created'
+ UNION ALL SELECT json_extract(r.payload,'$.agent'), 0, 1, 0, t.recorded_at, 1 FROM requests r LEFT JOIN timeline_records t ON t.kind='decision' AND t.record_id=r.id AND t.event_type='created'
+ UNION ALL SELECT json_extract(n.payload,'$.agent'), 0, 0, 1, t.recorded_at, 1 FROM completion_notices n LEFT JOIN timeline_records t ON t.kind='notice' AND t.record_id=n.id AND t.event_type='created'
+ UNION ALL SELECT source, 0, 0, 0, NULL, 0 FROM source_feedback
 ), counts AS (
- SELECT source, SUM(messages) AS messages, SUM(decisions) AS decisions, SUM(notices) AS notices
+ SELECT source, SUM(messages) AS messages, SUM(decisions) AS decisions, SUM(notices) AS notices,
+ SUM(CASE WHEN record=1 AND recorded_at BETWEEN unixepoch()-86400 AND unixepoch() THEN 1 ELSE 0 END) AS recent,
+ SUM(CASE WHEN record=1 AND (recorded_at IS NULL OR recorded_at > unixepoch()) THEN 1 ELSE 0 END) AS unknown_time
  FROM all_sources WHERE source IS NOT NULL AND source <> '' GROUP BY source
 )
-SELECT c.source,c.messages,c.decisions,c.notices,f.unhelpful,f.note,f.recorded_at
+SELECT c.source,c.messages,c.decisions,c.notices,c.recent,c.unknown_time,f.unhelpful,f.note,f.recorded_at
 FROM counts c LEFT JOIN source_feedback f ON f.id=(SELECT id FROM source_feedback WHERE source=c.source ORDER BY id DESC LIMIT 1)
-ORDER BY c.messages DESC,c.source LIMIT 101 OFFSET ?
+ORDER BY c.recent DESC,c.messages DESC,c.source LIMIT 101 OFFSET ?
 "#).bind(sql_offset).fetch(&self.pool);
         let mut page = PageBuilder::new(offset);
         let mut count = 0;
-        while let Some((source, messages, decisions, notices, unhelpful, note, recorded_at)) =
-            rows.try_next().await?
+        while let Some((
+            source,
+            messages,
+            decisions,
+            notices,
+            recent,
+            unknown_time,
+            unhelpful,
+            note,
+            recorded_at,
+        )) = rows.try_next().await?
         {
             let feedback = unhelpful.map(
                 |unhelpful| json!({"unhelpful":unhelpful,"note":note,"recorded_at":recorded_at}),
             );
-            if count == 100 || !page.push(json!({"source":source,"messages":messages,"decisions":decisions,"notices":notices,"feedback":feedback}))? {
+            if count == 100 || !page.push(json!({"source":source,"messages":messages,"decisions":decisions,"notices":notices,"recent_24h":recent,"unknown_time":unknown_time,"feedback":feedback}))? {
                 return Ok(page.finish("sources", true));
             }
             count += 1;

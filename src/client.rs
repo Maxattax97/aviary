@@ -2061,6 +2061,8 @@ struct SourceItem {
     messages: u64,
     decisions: u64,
     notices: u64,
+    recent_24h: Option<u64>,
+    unknown_time: Option<u64>,
     feedback: Option<SourceFeedback>,
 }
 
@@ -9829,7 +9831,7 @@ Ctrl-G opens help anywhere; Ctrl-C quits", view.keybindings.label("filter"), vie
             return render(screen, view, &output);
         }
         if overview.waiting_mode && overview.sources_mode {
-            println!("Source activity · lifetime retained records\r\n");
+            println!("Source activity · retained records\r\n");
             if view.connection_unavailable {
                 println!("Unavailable: live connection disconnected.");
             } else if overview.loading || overview.dirty {
@@ -9857,7 +9859,15 @@ Ctrl-G opens help anywhere; Ctrl-C quits", view.keybindings.label("filter"), vie
                             )
                         },
                     );
-                    let detail = format!("Source: {}\nMessages: {}\nDecisions: {}\nNotices: {}\n\nFeedback: {}\n\nCounts are not rates or quality judgments.", safe(&item.source), item.messages, item.decisions, item.notices, feedback);
+                    let recent = item.recent_24h.map_or_else(
+                        || "Unavailable on this service".to_owned(),
+                        |value| value.to_string(),
+                    );
+                    let unknown = item.unknown_time.map_or_else(
+                        || "Unavailable on this service".to_owned(),
+                        |value| value.to_string(),
+                    );
+                    let detail = format!("Source: {}\nMessages: {}\nDecisions: {}\nNotices: {}\nLast 24 hours: {}\nTime unknown or in future: {}\n\nFeedback: {}\n\nCounts are not quality judgments.", safe(&item.source), item.messages, item.decisions, item.notices, recent, unknown, feedback);
                     let width = usize::from(screen.size()?.width).max(1);
                     let capacity = usize::from(screen.size()?.height.saturating_sub(6)).max(1);
                     let lines = detail
