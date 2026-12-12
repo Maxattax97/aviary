@@ -2830,3 +2830,7 @@ An intermittent correction-terminal exit was reproduced as a panic when an earli
 ### Tmux workspace navigation (local verification)
 
 `workspace_tmux.py` used an isolated tmux server and attached clients to open the exact referenced pane, reject a stale pane process, reject a pane in another session, and refuse an ambiguous two-client case without switching. `workspace_unavailable.py` rejected a malformed reference and a request outside tmux. `terminal_pty.py`, `skill_smoke.py`, and `cargo test --locked -- --test-threads=1` passed. The reference is participant-supplied and unauthenticated; remote tmux, other workspace types, races beyond these checks and representative operator acceptance remain open.
+
+### Workspace context and waiting view (local verification)
+
+`workspace_tmux.py` exercised explicit pane navigation from Awaiting responses and the inbox with a reference alongside ordinary work context, including stale, other-session and ambiguous-client rejection. `workspace_unavailable.py` checked malformed, duplicate and unavailable references and feedback from both views. `communication_terminal.py`, `terminal_pty.py`, `skill_smoke.py`, and `cargo test --locked -- --test-threads=1` passed. References remain unauthenticated; remote workspaces and representative operator acceptance remain open.

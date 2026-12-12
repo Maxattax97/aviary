@@ -34,8 +34,8 @@ def main():
             other = tmux("display-message", "-p", "-t", "other:", "#{pane_id}").stdout.strip()
             other_reference = tmux("display-message", "-p", "-t", other, "tmux-pane:#{start_time}:#{pane_id}:#{pane_pid}").stdout.strip()
             service.call({"op": "create_channel", "channel": {"name": "workspace", "members": ["agent", "operator"]}})
-            for identity, context in (("Missing workspace", invalid), ("Other session", other_reference), ("Available workspace", reference)):
-                service.call({"op": "send_message", "message": {"identity": identity, "channel": "workspace", "sender": "agent", "target": {"kind": "participant", "name": "operator"}, "body": identity, "context": context}})
+            for identity, context in (("Missing workspace", invalid), ("Other session", other_reference), ("Available workspace", "work-42\naviary-workspace=" + reference)):
+                service.call({"op": "send_message", "message": {"identity": identity, "channel": "workspace", "sender": "agent", "target": {"kind": "participant", "name": "operator"}, "body": identity, "context": context, "expects_reply": identity == "Available workspace"}})
             aviary = tmux("new-window", "-P", "-F", "#{pane_id}", "-t", "aviary:", str(BINARY), "tui", service.address).stdout.strip()
             master, slave = pty.openpty()
             env = dict(os.environ, TERM="xterm-256color")
@@ -47,6 +47,16 @@ def main():
                 return tmux("capture-pane", "-p", "-t", aviary, check=False).stdout
             wait_for(lambda: active() == aviary, "client attaches to Aviary")
             wait_for(lambda: "No decisions" in screen(), "terminal starts")
+            tmux("send-keys", "-t", aviary, "v")
+            wait_for(lambda: "Awaiting responses" in screen(), "overview loads")
+            tmux("send-keys", "-t", aviary, "w")
+            wait_for(lambda: "work-42" in screen(), "awaiting response shows work context")
+            tmux("send-keys", "-t", aviary, "O")
+            wait_for(lambda: active() == target, "waiting view switches to target pane")
+            tmux("switch-client", "-t", aviary)
+            wait_for(lambda: active() == aviary, "return to Aviary")
+            tmux("send-keys", "-t", aviary, "q")
+            wait_for(lambda: "No decisions" in screen(), "return to queue")
             tmux("send-keys", "-t", aviary, "i")
             wait_for(lambda: "Missing workspace" in screen(), "inbox loads")
             tmux("send-keys", "-t", aviary, "O")

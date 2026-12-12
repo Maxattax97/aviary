@@ -2513,7 +2513,25 @@ async fn tmux_output(args: &[&str]) -> Result<String> {
     String::from_utf8(output.stdout).map_err(|_| crate::error::AppError::InvalidFrame)
 }
 
-async fn open_tmux_workspace(reference: &str) -> Result<()> {
+async fn open_tmux_workspace(context: &str) -> Result<()> {
+    let reference = if context.starts_with("tmux-pane:") {
+        context
+    } else {
+        let mut references = context
+            .lines()
+            .filter_map(|line| line.strip_prefix("aviary-workspace="));
+        let reference = references.next().ok_or_else(|| {
+            crate::error::AppError::Task(
+                "no supported workspace reference in message context".into(),
+            )
+        })?;
+        if references.next().is_some() {
+            return Err(crate::error::AppError::Task(
+                "multiple workspace references are ambiguous".into(),
+            ));
+        }
+        reference
+    };
     let mut fields = reference.split(':');
     let prefix = fields.next();
     let start = fields.next();
@@ -4741,6 +4759,22 @@ impl View {
         }
         if let Some(overview) = &mut self.overview {
             return match key.code {
+                KeyCode::Char('O')
+                    if overview.waiting_mode
+                        && !overview.sources_mode
+                        && !self.connection_unavailable
+                        && !overview.loading
+                        && !overview.dirty
+                        && overview.waiting_error.is_none() =>
+                {
+                    overview
+                        .waiting
+                        .as_ref()
+                        .and_then(|page| page.messages.get(overview.waiting_selected))
+                        .map_or(Action::None, |item| {
+                            Action::OpenWorkspace(item.message.context.clone().unwrap_or_default())
+                        })
+                }
                 KeyCode::Char('H')
                     if overview.waiting_mode
                         && !overview.sources_mode
@@ -8679,6 +8713,11 @@ Ctrl-G opens help anywhere; Ctrl-C quits", view.keybindings.label("inbox"), view
         }
         if overview.waiting_mode {
             println!("Awaiting responses\r\n");
+            if let Some(status) = view.status.as_deref().filter(|status| {
+                status.starts_with("Workspace ") || *status == "Opened tmux workspace"
+            }) {
+                println!("{}", safe(status));
+            }
             if view.connection_unavailable {
                 println!("Unavailable: live connection disconnected.");
             } else if overview.loading || overview.dirty {
@@ -8730,7 +8769,7 @@ Ctrl-G opens help anywhere; Ctrl-C quits", view.keybindings.label("inbox"), view
                 }
             }
             println!(
-                "\r\nj/k select · PgUp/Dn detail · n/b pages · H history · w returns · q closes"
+                "\r\nj/k select · PgUp/Dn detail · n/b pages · H history · O workspace · w returns · q closes"
             );
             return render(screen, view, &output);
         }
