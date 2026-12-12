@@ -7,7 +7,7 @@ use futures_util::StreamExt;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{
-    collections::HashSet,
+    collections::{HashMap, HashSet},
     ffi::OsString,
     fs::{self, File, OpenOptions},
     os::{
@@ -171,12 +171,26 @@ impl Drop for ChangeWatch {
 }
 
 pub fn watch_changes(address: &str) -> (ChangeWatch, watch::Receiver<ChangeState>) {
+    watch_changes_for(address, None)
+}
+
+pub fn watch_inbox_changes(
+    address: &str,
+    participant: &str,
+) -> (ChangeWatch, watch::Receiver<ChangeState>) {
+    watch_changes_for(address, Some(participant.to_owned()))
+}
+
+fn watch_changes_for(
+    address: &str,
+    participant: Option<String>,
+) -> (ChangeWatch, watch::Receiver<ChangeState>) {
     let address = address.to_owned();
     let (sender, receiver) = watch::channel(ChangeState::default());
     let task = tokio::spawn(async move {
         let mut reported_disconnected = false;
         loop {
-            if let Err(error) = watch_connection(&address, &sender).await {
+            if let Err(error) = watch_connection(&address, &sender, participant.as_deref()).await {
                 tracing::debug!(%error, "change subscription disconnected");
             }
             if sender.borrow().connected || !reported_disconnected {
@@ -190,7 +204,11 @@ pub fn watch_changes(address: &str) -> (ChangeWatch, watch::Receiver<ChangeState
     (ChangeWatch(task), receiver)
 }
 
-async fn watch_connection(address: &str, changes: &watch::Sender<ChangeState>) -> Result<()> {
+async fn watch_connection(
+    address: &str,
+    changes: &watch::Sender<ChangeState>,
+    participant: Option<&str>,
+) -> Result<()> {
     let mut options = SocketOptions::default();
     options.message_limits(
         MAX_RESPONSE_BYTES as usize,
@@ -206,7 +224,11 @@ async fn watch_connection(address: &str, changes: &watch::Sender<ChangeState>) -
     let request = serde_json::to_vec(&RequestEnvelope {
         version: VERSION,
         correlation: "subscribe".into(),
-        operation: Operation::SubscribeChanges,
+        operation: participant.map_or(Operation::SubscribeChanges, |participant| {
+            Operation::SubscribeInboxChanges {
+                participant: participant.to_owned(),
+            }
+        }),
     })?;
     tokio::time::timeout(timeout, socket.send(ZmqMessage::from(request)))
         .await
@@ -258,6 +280,7 @@ pub async fn serve(database_path: &str, address: &str, ready: bool) -> Result<()
     let mut socket = RouterSocket::with_options(options);
     let mut monitor = socket.monitor();
     let mut subscribers: HashSet<bytes::Bytes> = HashSet::new();
+    let mut inbox_subscribers: HashMap<bytes::Bytes, String> = HashMap::new();
     let mut used_peers: HashSet<bytes::Bytes> = HashSet::new();
     let mut saturated_subscribers: HashSet<bytes::Bytes> = HashSet::new();
     socket.bind(&format!("tcp://{address}")).await?;
@@ -282,6 +305,7 @@ pub async fn serve(database_path: &str, address: &str, ready: bool) -> Result<()
             event = monitor.next() => {
                 if let Some(SocketEvent::Disconnected(peer)) = event {
                     subscribers.retain(|identity| identity.as_ref() != peer.as_ref());
+                    inbox_subscribers.retain(|identity, _| identity.as_ref() != peer.as_ref());
                     used_peers.retain(|identity| identity.as_ref() != peer.as_ref());
                     saturated_subscribers.retain(|identity| identity.as_ref() != peer.as_ref());
                 }
@@ -316,7 +340,24 @@ pub async fn serve(database_path: &str, address: &str, ready: bool) -> Result<()
         let Ok(request) = serde_json::from_slice::<RequestEnvelope>(frame) else {
             continue;
         };
-        let subscribing = matches!(&request.operation, Operation::SubscribeChanges);
+        let listener_target = match &request.operation {
+            Operation::SendMessage {
+                message,
+                observe_listener: true,
+            } => Some(match &message.target {
+                crate::protocol::Target::Participant { name } => Some(name.clone()),
+                crate::protocol::Target::Group => None,
+            }),
+            _ => None,
+        };
+        let inbox_participant = match &request.operation {
+            Operation::SubscribeInboxChanges { participant } => Some(participant.clone()),
+            _ => None,
+        };
+        let subscribing = matches!(
+            &request.operation,
+            Operation::SubscribeChanges | Operation::SubscribeInboxChanges { .. }
+        );
         let mutation = matches!(
             &request.operation,
             Operation::Submit { .. }
@@ -373,12 +414,26 @@ pub async fn serve(database_path: &str, address: &str, ready: bool) -> Result<()
             Ok(
                 json!({"service":"aviary", "protocol":VERSION, "database":database, "pid":std::process::id(), "build":crate::build_info::current()}),
             )
+        } else if let Operation::ListenerPresence { participant } = &request.operation {
+            if participant.trim().is_empty() || participant.len() > 256 {
+                Err(AppError::InvalidRequest)
+            } else {
+                inbox_subscribers.retain(|peer, _| socket.has_peer(peer.as_ref()));
+                let observed = inbox_subscribers.values().any(|label| label == participant);
+                Ok(
+                    json!({"participant": participant, "presence": if observed { "observed" } else { "unknown" }}),
+                )
+            }
         } else if subscribing {
             if subscribers.len() >= MAX_SUBSCRIBERS {
                 subscribers.retain(|identity| socket.has_peer(identity.as_ref()));
                 saturated_subscribers.retain(|identity| subscribers.contains(identity));
+                inbox_subscribers.retain(|identity, _| subscribers.contains(identity));
             }
             if request.version != VERSION
+                || inbox_participant.as_ref().is_some_and(|participant| {
+                    participant.trim().is_empty() || participant.len() > 256
+                })
                 || !fresh
                 || (subscribers.len() >= MAX_SUBSCRIBERS && !subscribers.contains(identity))
             {
@@ -397,7 +452,21 @@ pub async fn serve(database_path: &str, address: &str, ready: bool) -> Result<()
         };
         let accepted = result.is_ok();
         let result = match result {
-            Ok(value) => value,
+            Ok(mut value) => {
+                if let Some(target) = listener_target {
+                    inbox_subscribers.retain(|peer, _| socket.has_peer(peer.as_ref()));
+                    let observed = target.as_ref().is_some_and(|target| {
+                        inbox_subscribers.values().any(|name| name == target)
+                    });
+                    if let Some(object) = value.as_object_mut() {
+                        object.insert(
+                            "listener_observation".into(),
+                            json!(if observed { "observed" } else { "unknown" }),
+                        );
+                    }
+                }
+                value
+            }
             Err(error) => {
                 if matches!(error, AppError::Database(_) | AppError::Io(_)) {
                     tracing::warn!(%error, "request failed");
@@ -435,6 +504,9 @@ pub async fn serve(database_path: &str, address: &str, ready: bool) -> Result<()
         }
         if subscribing && accepted && sent.is_ok() {
             subscribers.insert(identity.clone());
+            if let Some(participant) = inbox_participant {
+                inbox_subscribers.insert(identity.clone(), participant);
+            }
         }
         if mutation && accepted {
             let payload = serde_json::to_vec(&ResponseEnvelope {
@@ -462,6 +534,7 @@ pub async fn serve(database_path: &str, address: &str, ready: bool) -> Result<()
             }
             for subscriber in disconnected {
                 subscribers.remove(&subscriber);
+                inbox_subscribers.remove(&subscriber);
                 saturated_subscribers.remove(&subscriber);
             }
         }

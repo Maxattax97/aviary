@@ -69,6 +69,12 @@ impl DecisionRequest {
 #[serde(tag = "op", rename_all = "snake_case")]
 pub enum Operation {
     SubscribeChanges,
+    SubscribeInboxChanges {
+        participant: String,
+    },
+    ListenerPresence {
+        participant: String,
+    },
     ServiceInfo,
     PublishCapabilities {
         identity: String,
@@ -327,6 +333,8 @@ pub enum Operation {
     },
     SendMessage {
         message: Message,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        observe_listener: bool,
     },
     SendFollowup {
         identity: String,

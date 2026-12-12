@@ -457,7 +457,9 @@ impl Storage {
 
     pub async fn handle(&self, operation: Operation) -> Result<Value> {
         match operation {
-            Operation::SubscribeChanges => Err(AppError::InvalidRequest),
+            Operation::SubscribeChanges
+            | Operation::SubscribeInboxChanges { .. }
+            | Operation::ListenerPresence { .. } => Err(AppError::InvalidRequest),
             Operation::ServiceInfo => Err(AppError::InvalidRequest),
             Operation::PublishCapabilities {
                 identity,
@@ -724,7 +726,7 @@ impl Storage {
                 participant,
             } => self.acknowledge_correction(identity, id, participant).await,
             Operation::CreateChannel { channel } => self.create_channel(channel).await,
-            Operation::SendMessage { message } => self.send_message(message).await,
+            Operation::SendMessage { message, .. } => self.send_message(message).await,
             Operation::SubmitWork { work } => self.submit_work(work).await,
             Operation::ReportSharedWork {
                 identity,

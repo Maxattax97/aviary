@@ -26,7 +26,7 @@ fn validate(entry: &Entry) -> Result<()> {
         return Err(AppError::InvalidRequest);
     }
     match &entry.operation {
-        Operation::SendMessage { message } => {
+        Operation::SendMessage { message, .. } => {
             if message.identity.is_empty()
                 || message.channel.is_empty()
                 || message.sender.is_empty()

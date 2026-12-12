@@ -238,8 +238,17 @@ pub async fn wait_for_answer(address: &str, id: i64, after: i64) -> Result<()> {
     }
 }
 
-pub async fn wait_for_inbox(address: &str, participant: &str, after: i64) -> Result<()> {
-    let (_watch, mut changes) = network::watch_changes(address);
+pub async fn wait_for_inbox(
+    address: &str,
+    participant: &str,
+    after: i64,
+    announce_presence: bool,
+) -> Result<()> {
+    let (_watch, mut changes) = if announce_presence {
+        network::watch_inbox_changes(address, participant)
+    } else {
+        network::watch_changes(address)
+    };
     loop {
         let response = network::call(
             address,
@@ -6961,7 +6970,8 @@ pub async fn terminal(address: &str, stale_after: u64) -> Result<()> {
                             let label = if view.composer.as_ref().is_some_and(|composer| composer.handle_reply) { "Handling reply" } else if view.composer.as_ref().is_some_and(|composer| composer.source_feedback.is_some()) { "Source feedback" } else if view.composer.as_ref().is_some_and(|composer| composer.correction.is_some()) { "Correction" } else if view.composer.as_ref().is_some_and(|composer| composer.reply_to.is_some()) { "Reply" } else if view.composer.as_ref().is_some_and(|composer| composer.shared_work) { "Shared work" } else if view.composer.as_ref().is_some_and(|composer| composer.supersede) { "Superseding message" } else if view.composer.as_ref().is_some_and(|composer| composer.followup.is_some()) { "Follow-up" } else { "Instruction" };
                             let feedback = if matches!(label, "Instruction" | "Reply" | "Follow-up" | "Superseding message") {
                                 let audience = response.get("audience_size").and_then(serde_json::Value::as_u64).map_or_else(|| "unknown".to_owned(), |n| n.to_string());
-                                format!("{label} sent · audience {audience} · listener presence unknown")
+                                let listener = if label == "Instruction" && view.composer.as_ref().is_some_and(|composer| composer.fields.get(2).is_some_and(|recipient| !recipient.is_empty())) && response.get("listener_observation").and_then(serde_json::Value::as_str) == Some("observed") { "listener connection observed" } else { "listener presence unknown" };
+                                format!("{label} sent · audience {audience} · {listener}")
                             } else if label == "Handling reply" { "Message handled and reply sent".into() } else if label == "Correction" { "Correction recorded; check receipt status".into() } else { format!("{label} sent") };
                             view.composer = None;
                             if label == "Correction" { if let Some(history) = &mut view.history { history.section = 3; history.previous.clear(); history.reload(); } }
@@ -7237,7 +7247,7 @@ pub async fn terminal(address: &str, stale_after: u64) -> Result<()> {
                         display(&mut screen, &mut view)?;
                         let address = address.to_owned();
                         submission = Some(tokio::spawn(async move {
-                            (true, false, false, false, submit_checked(&address, &Operation::SendMessage { message }).await)
+                            (true, false, false, false, submit_checked(&address, &Operation::SendMessage { message, observe_listener: true }).await)
                         }));
                     },
                     Action::SendFollowup(operation) => {
@@ -9668,6 +9678,13 @@ fn display_queue_at<B: Backend>(
                 *status = status.replace(
                     " · listener presence unknown",
                     "\nListener presence: unknown",
+                );
+            } else if status.contains(" sent · audience ")
+                && status.contains(" · listener connection observed")
+            {
+                *status = status.replace(
+                    " · listener connection observed",
+                    "\nListener connection: observed",
                 );
             }
         }

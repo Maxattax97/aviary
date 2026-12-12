@@ -104,6 +104,9 @@ enum Command {
         participant: String,
         #[arg(long, default_value_t = 0)]
         after: i64,
+        /// Advertise a connection-scoped inbox listener on a compatible service.
+        #[arg(long)]
+        announce_presence: bool,
     },
     /// Wait for the next retained correction addressed to a participant.
     WaitCorrection {
@@ -225,7 +228,8 @@ impl Command {
                 address,
                 participant,
                 after,
-            } => client::wait_for_inbox(&address, &participant, after).await,
+                announce_presence,
+            } => client::wait_for_inbox(&address, &participant, after, announce_presence).await,
             Self::WaitCorrection {
                 address,
                 participant,
