@@ -132,7 +132,7 @@ P-10 is the first V1 slice. P-12 builds on the current single-claim shared-work 
 | P-13 | P1 | P-13.3 | V1 | Reported agent status and stale or blocked in-flight work | SYS-097, SYS-098, SYS-099 / T-106, T-107, T-108 | Planned |
 | P-14 | P1 | P-14.1, P-14.2, P-14.3, P-14.4, P-14.5 | V1 | Age, queue counts, navigation, notice priority and optional action details | SYS-100, SYS-101, SYS-102, SYS-103, SYS-107 / T-109, T-110, T-111, T-112, T-116 | Planned |
 | P-15 | P1 | P-15.1, P-15.2 | V1 | Stable local data paths, safe transition and installed skill | SYS-104, SYS-105, SYS-106 / T-113, T-114, T-115 | Planned |
-| L-19 | P3 | P-09.1, V1-30 | V2 | Optional draft transcription | SYS-122 / T-131 | Configured local transcription adapter inserts reviewable output into instruction, reply and custom-answer drafts; local success and failure exercised. Actual transcription service and representative acceptance remain open. |
+| L-19 | P3 | P-09.1, V1-30 | V2 | Optional draft transcription | SYS-122 / T-131 | Configured adapter inserts reviewable text into instruction, reply and custom-answer drafts; reference ALSA/HTTP adapter exercised against a local fake service. Actual microphone, transcription service and representative acceptance remain open. |
 | L-20 | P1 | L-20.1, L-20.2, L-20.3 | V2 | Operator receipts, recipient feedback and notice dismissal delivery | SYS-123, SYS-126, SYS-127, SYS-128 / T-132, T-135, T-136, T-137 | Planned |
 | L-21 | P2 | L-21.1, L-21.2 | V2 | Explicit decision supersession and standing approval policy | SYS-124, SYS-125 / T-133, T-134 | Planned |
 

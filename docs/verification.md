@@ -2922,3 +2922,7 @@ An intermittent correction-terminal exit was reproduced as a panic when an earli
 ### Draft transcription adapter (SYS-122, 2026-12-12)
 
 `tests/transcription_terminal.py` used a local test adapter in instruction and custom-answer drafts, verifying review before submission, nonzero exit and invalid or empty output preserving the existing draft. The existing external-editor test, locked serialized Rust suite, terminal PTY and skill smoke checks passed locally. No actual audio capture or transcription service was exercised; service integration and representative operator acceptance remain open under T-131.
+
+### Reference HTTP transcription adapter (SYS-122, 2026-12-12)
+
+`tests/transcription_http.py` exercised the terminal, reference adapter, simulated ALSA output and a local HTTP service: multipart model/audio and bearer token, insertion and explicit review in instruction and custom-answer drafts, service error preserving editable text, and rejection of an HTTP redirect. `tests/transcription_terminal.py` also passed. This does not test a microphone, speech recognition quality, an external service or representative operator acceptance; T-131 remains open.
