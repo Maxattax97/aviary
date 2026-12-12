@@ -2822,3 +2822,7 @@ An intermittent correction-terminal exit was reproduced as a panic when an earli
 ### Vim external editor in tmux (local verification)
 
 `external_editor_vim_tmux.py` used installed Vim in an isolated tmux server to edit and save an instruction draft, then exited a second edit with `:cq` and confirmed the prior draft was retained. The first test assertion confused the existing discard hint with discarded text; the corrected check passed. This resolves the earlier pseudo-terminal Vim attempt locally; other editor and terminal combinations, abrupt termination and representative operator acceptance remain open.
+
+### Awaiting-response history navigation (local verification)
+
+`communication_terminal.py` opened the selected awaiting-response message in history, returned to the same selection including on a later page, and verified reconciliation when a response arrived while history was open. Existing restart and separate failure-report checks also passed. `terminal_pty.py`, `skill_smoke.py`, and `cargo test --locked -- --test-threads=1` passed. Remote and representative operator acceptance remain open.

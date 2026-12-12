@@ -4663,7 +4663,26 @@ impl View {
         if let Some(overview) = &mut self.overview {
             return match key.code {
                 KeyCode::Char('H')
-                    if !self.connection_unavailable && !overview.loading && !overview.dirty =>
+                    if overview.waiting_mode
+                        && !overview.sources_mode
+                        && !self.connection_unavailable
+                        && !overview.loading
+                        && !overview.dirty
+                        && overview.waiting_error.is_none() =>
+                {
+                    overview
+                        .waiting
+                        .as_ref()
+                        .and_then(|page| page.messages.get(overview.waiting_selected))
+                        .map_or(Action::None, |item| {
+                            Action::OpenHistory(HistoryKind::Message, item.id)
+                        })
+                }
+                KeyCode::Char('H')
+                    if !overview.waiting_mode
+                        && !self.connection_unavailable
+                        && !overview.loading
+                        && !overview.dirty =>
                 {
                     let decision = if overview.shared_mode && overview.shared_error.is_none() {
                         overview
@@ -8600,7 +8619,9 @@ Ctrl-G opens help anywhere; Ctrl-C quits", view.keybindings.label("inbox"), view
                     println!("More messages available.");
                 }
             }
-            println!("\r\nj/k select · PgUp/Dn detail · n/b pages · w returns · q closes");
+            println!(
+                "\r\nj/k select · PgUp/Dn detail · n/b pages · H history · w returns · q closes"
+            );
             return render(screen, view, &output);
         }
         if overview.shared_mode {
