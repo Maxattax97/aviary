@@ -2974,3 +2974,7 @@ The Rust selection test exercises an emptied notice page, preserves a non-last s
 ### Capability listener observation (SYS-130, 2026-12-12)
 
 `tests/capability_presence.py` exercised opt-in participant listener observations, unknown group and absent-listener states, default response compatibility, disconnect, restart and the independent Python client. `tests/capability_discovery.py`, `tests/listener_presence.py`, the serialized locked Rust suite, `tests/terminal_pty.py` and `tests/skill_smoke.py` passed locally. Observations are unauthenticated connection evidence, not verified availability; remote and representative acceptance remain open.
+
+### Retained capability declarations (SYS-130, SYS-133, 2026-12-12)
+
+`tests/outbox_capabilities.py` passed local offline staging and recovery of participant and group declarations, withdrawal, and an older accepted retry that did not restore the withdrawn snapshot. `tests/outbox_receipt.py` rejected a mismatched committed capability receipt and recovered the original on unchanged retry. Capability discovery and listener tests, the serialized locked Rust suite, `tests/terminal_pty.py` and `tests/skill_smoke.py` passed locally. Remote and representative acceptance remain open; previously unaccepted snapshots take effect in acceptance order.

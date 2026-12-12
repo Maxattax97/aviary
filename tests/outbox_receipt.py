@@ -49,6 +49,8 @@ def main(kind="message"):
                             response["result"]["status"] = "wrong"  # committed, but mismatched receipt
                         elif kind == "handling":
                             response["result"]["participant"] = "wrong"
+                        elif kind == "capability":
+                            response["result"]["capabilities"] = ["wrong"]
                         else:
                             response["result"] = {"id": 0}  # service really committed
                     payload = json.dumps(response).encode()
@@ -77,6 +79,8 @@ def main(kind="message"):
             operation = {"op": "report_agent_status", "identity": "status-retry", "agent": "a", "status": "busy"}
         elif kind == "handling":
             operation = {"op": "handle_message", "identity": "handling-retry", "id": message, "participant": "a", "reply": "Done"}
+        elif kind == "capability":
+            operation = {"op": "publish_capabilities", "identity": "capability-retry", "kind": "participant", "name": "a", "capabilities": ["review"]}
         else:
             operation = {"op": "send_message", "message": {"identity": "receipt-retry", "channel": "team", "sender": "a", "target": {"kind": "participant", "name": "b"}, "body": "One delivery"}}
         assert command("outbox-stage", path, address, json.dumps(operation)).returncode == 0
@@ -90,7 +94,10 @@ def main(kind="message"):
         assert receipt["state"] == "accepted" and receipt["receipt"]["id"] > 0
         thread.join(10)
         assert not thread.is_alive() and not errors, errors
-        if kind == "handling":
+        if kind == "capability":
+            matches = service.call({"op": "discover_capabilities", "capability": "review"})["matches"]
+            assert len(matches) == 1 and matches[0]["name"] == "a"
+        elif kind == "handling":
             response = service.call({"op": "get_message_response", "id": message})["response"]
             assert response["id"] == receipt["receipt"]["reply_id"] and response["message"]["body"] == "Done"
         elif kind == "status":
@@ -114,3 +121,4 @@ if __name__ == "__main__":
     main(kind="claim")
     main(kind="status")
     main(kind="handling")
+    main(kind="capability")

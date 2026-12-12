@@ -27,6 +27,10 @@ participant `listener_observation` of `observed` or `unknown`. An observation
 is an unauthenticated, potentially stale inbox subscription, not proof of
 availability, delivery or action; groups remain unknown. Older services reject
 the opt-in field, so omit it when using them.
+Capability publications and withdrawals may be retained with `outbox-stage`.
+Send previously unaccepted snapshots for the same label in intended order;
+the last accepted snapshot is discoverable. A retry of an already accepted
+identity returns its old receipt without restoring an older snapshot.
 See `aviary skill --reference` for operation shapes and limits.
 
 To delegate work directly, use `delegate_work` with the channel, sender,

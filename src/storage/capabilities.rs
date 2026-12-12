@@ -7,7 +7,6 @@ use crate::{
 };
 use futures_util::TryStreamExt;
 use serde_json::{json, Value};
-use std::collections::HashSet;
 
 impl Storage {
     pub(super) async fn publish_capabilities(
@@ -17,18 +16,7 @@ impl Storage {
         name: String,
         capabilities: Vec<String>,
     ) -> Result<Value> {
-        if identity.trim().is_empty()
-            || identity.len() > 256
-            || name.trim().is_empty()
-            || name.len() > 256
-            || capabilities.len() > 64
-            || capabilities
-                .iter()
-                .any(|value| value.trim().is_empty() || value.len() > 128)
-            || capabilities.iter().collect::<HashSet<_>>().len() != capabilities.len()
-        {
-            return Err(AppError::InvalidRequest);
-        }
+        crate::protocol::validate_capability_report(&identity, &name, &capabilities)?;
         let kind_name = match kind {
             CapabilityKind::Participant => "participant",
             CapabilityKind::Group => "group",

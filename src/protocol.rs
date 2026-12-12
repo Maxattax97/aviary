@@ -15,6 +15,30 @@ pub(crate) fn valid_message_ack(response: &serde_json::Value) -> bool {
             .is_none_or(|value| value.as_str() == Some("unknown"))
 }
 
+pub(crate) fn validate_capability_report(
+    identity: &str,
+    name: &str,
+    capabilities: &[String],
+) -> Result<()> {
+    if identity.trim().is_empty()
+        || identity.len() > 256
+        || name.trim().is_empty()
+        || name.len() > 256
+        || capabilities.len() > 64
+        || capabilities
+            .iter()
+            .any(|value| value.trim().is_empty() || value.len() > 128)
+        || capabilities
+            .iter()
+            .collect::<std::collections::HashSet<_>>()
+            .len()
+            != capabilities.len()
+    {
+        return Err(AppError::InvalidRequest);
+    }
+    Ok(())
+}
+
 pub const MAX_MESSAGE_BYTES: u64 = 1_048_576;
 pub const MAX_RESPONSE_BYTES: u64 = 3 * MAX_MESSAGE_BYTES;
 fn is_zero(value: &u8) -> bool {

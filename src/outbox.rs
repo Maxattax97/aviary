@@ -56,6 +56,14 @@ fn validate(entry: &Entry) -> Result<()> {
         Operation::DelegateWork { delegation, .. } => delegation.validate()?,
         Operation::RespondDelegation { response, .. } => response.validate()?,
         Operation::ReportDeliveryRejection { report } => report.validate()?,
+        Operation::PublishCapabilities {
+            identity,
+            name,
+            capabilities,
+            ..
+        } => {
+            crate::protocol::validate_capability_report(identity, name, capabilities)?;
+        }
         Operation::HandleMessage {
             identity,
             id,
@@ -356,6 +364,12 @@ pub async fn send(path: PathBuf) -> Result<Value> {
             })
     };
     let valid = match &entry.operation {
+        Operation::PublishCapabilities {
+            kind,
+            name,
+            capabilities,
+            ..
+        } => valid_report(json!({"kind":kind,"name":name,"capabilities":capabilities})),
         Operation::HandleMessage {
             id,
             participant,
