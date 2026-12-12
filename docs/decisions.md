@@ -1023,3 +1023,7 @@ Structured delegation uses existing durable direct messages and their single cor
 ### Explicit local outbound retention
 
 For SYS-133, a sender can stage one validated `send_message` and its service address in an owner-protected file, then explicitly send or retry that unchanged file. Publication never overwrites another file; the retained record remains after acceptance until the caller records the receipt and removes it. An error or interruption may leave acceptance unknown; service retry identities resolve that ambiguity when the same database is available. Staging is not delivery, a receipt is not a read, and this initial workflow does not schedule retries or provide an operator failure dashboard. Local files need appropriate protection and are not a substitute for replicated storage.
+
+### Independent operator client reference
+
+The first alternative operator reference uses the existing version-2 wire envelope through Python and system libzmq; it lists and inspects pending decisions and submits only explicit answers. It does not add a second server or imply authentication or a stable future protocol. Page traversal can miss concurrent shifts, and operator answers are not retry-identified. A complete alternative graphical interface and compatibility policy remain future work.

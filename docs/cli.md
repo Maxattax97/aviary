@@ -26,6 +26,8 @@ Successful `call` and completed `wait` commands write one JSON object to stdout 
 
 Decision, message, reply, and notice submissions each require a caller-supplied, deployment-wide unique `identity`. Retain the identity and exact content before sending. For an unknown outcome, retry the same operation and content with the same identity: the service returns its original ID for an identical retry and rejects a conflicting reuse. A successful application response follows the SQLite commit. This identity mechanism does **not** apply to operator answers: a second answer is rejected, so retrieve the request's answer before deciding what to do after an uncertain answer. IDs for different record kinds can overlap; use the right operation and history root kind.
 
+A small independently implemented Python/libzmq operator example is available at `examples/operator_client.py`. It lists one bounded pending queue page (`ADDRESS list --offset 0`), inspects a pending decision and its context (`ADDRESS inspect ID`), or explicitly answers (`ADDRESS answer ID INDEX` or `ADDRESS answer-custom ID TEXT`). Install system libzmq to run it; it does not invoke the Aviary CLI. Queue pages are independent snapshots and an inspection can miss a concurrently shifted or answered item. Answer commands are not retry-identified: after an interrupted or failed answer, retrieve its status with `get` before taking further action. The example is a reference for the provisional interface, not a full operator UI.
+
 ## ZeroMQ wire envelope
 
 The CLI is the recommended integration boundary. A direct client compatible with this provisional version connects a DEALER socket to `tcp://HOST:PORT` and sends exactly one UTF-8 JSON frame per operation:

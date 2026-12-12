@@ -169,3 +169,7 @@ identity. The build and packaging paths supply provenance for each binary,
 and the client displays its own identity and the identity reported by the
 running service. The portable skill documents how agents use existing project
 and report operations. See SYS-145–155.
+
+### Alternative operator client reference
+
+`examples/operator_client.py` independently speaks the documented version-2 DEALER envelope using Python and system libzmq. It reads a bounded decision queue page, locates a pending decision with its context, and explicitly submits a suggested or custom answer. It exercises the operator boundary without depending on the Rust CLI, while retaining the same trusted-network and provisional compatibility constraints. Queue traversal is not an atomic snapshot; an uncertain answer must be checked rather than blindly retried. This reference does not implement a web or graphical interface or establish a long-term versioning policy.

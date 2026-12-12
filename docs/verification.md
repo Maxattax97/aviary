@@ -2710,3 +2710,7 @@ L-10.1 remains OPEN.
 ### Local outbound retention verification (2026-12-12)
 
 `python3 tests/outbox.py` passed local staging while the service was down, failed send retention, non-overwrite, retry after restart, duplicate retry and one recipient inbox message. `cargo test --locked -- --test-threads=1` and `python3 tests/skill_smoke.py` passed. `python3 tests/terminal_pty.py` timed out waiting for a notice dismissal during the concurrent Rust suite; a subsequent isolated run passed. This does not establish remote, OS-crash, filesystem/platform or representative agent acceptance. L-11 / T-142 remain open.
+
+### Independent operator client reference (2026-12-12)
+
+`python3 tests/operator_reference.py` passed on local loopback with the standalone Python/system-libzmq client: list the pending queue, inspect the submitted context and options, explicitly answer, retrieve the answer from the requester, and reject a second answer. `python3 tests/zeromq_interop.py` also passed. This does not establish a graphical client, remote operation, representative operator acceptance, or a stable future compatibility policy. L-12 / T-143 remain open.
