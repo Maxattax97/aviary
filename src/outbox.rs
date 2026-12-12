@@ -50,7 +50,7 @@ fn validate(entry: &Entry) -> Result<()> {
                 return Err(AppError::InvalidRequest);
             }
         }
-        Operation::ReplyMessage { reply } => {
+        Operation::ReplyMessage { reply, .. } => {
             if reply.identity.is_empty()
                 || reply.request_id <= 0
                 || reply.sender.is_empty()
@@ -128,7 +128,7 @@ pub async fn send(path: PathBuf) -> Result<Value> {
             crate::protocol::valid_message_ack(&receipt)
                 && receipt.get("request_id").and_then(Value::as_i64) == Some(response.request_id)
         }
-        Operation::ReplyMessage { reply } => {
+        Operation::ReplyMessage { reply, .. } => {
             crate::protocol::valid_message_ack(&receipt)
                 && receipt.get("request_id").and_then(Value::as_i64) == Some(reply.request_id)
         }

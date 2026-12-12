@@ -548,6 +548,7 @@ impl Storage {
                 source_id,
                 recipient,
                 body,
+                ..
             } => {
                 self.send_followup(identity, kind, source_id, recipient, body, false)
                     .await
@@ -557,6 +558,7 @@ impl Storage {
                 decision_id,
                 recipient,
                 body,
+                ..
             } => {
                 self.send_followup(
                     identity,
@@ -574,6 +576,7 @@ impl Storage {
                 parent_id,
                 sender,
                 body,
+                ..
             } => {
                 self.send_peer_followup(identity, parent_id, sender, body)
                     .await
@@ -816,7 +819,7 @@ impl Storage {
             }
             Operation::SearchMessages { query, after } => self.search_messages(query, after).await,
             Operation::SearchRecords { query, after } => self.search_records(query, after).await,
-            Operation::ReplyMessage { reply } => self.reply_message(reply).await,
+            Operation::ReplyMessage { reply, .. } => self.reply_message(reply).await,
             Operation::GetMessageResponse { id } => self.get_message_response(id).await,
             Operation::SubmitNotice { notice } => self.submit_notice(notice).await,
             Operation::ListNotices { include_dismissed } => {
@@ -2250,6 +2253,29 @@ impl Storage {
             .await?;
         tx.commit().await?;
         Ok(json!({"id":id,"participant":participant,"state":"handled","reply_id":reply_id}))
+    }
+
+    pub(crate) async fn observed_recipient_count(
+        &self,
+        id: i64,
+        participants: &[String],
+    ) -> Result<i64> {
+        if participants.is_empty() {
+            return Ok(0);
+        }
+        let mut query = sqlx::QueryBuilder::<sqlx::Sqlite>::new(
+            "SELECT COUNT(*) FROM message_recipients WHERE message_id = ",
+        );
+        query.push_bind(id).push(" AND participant IN (");
+        let mut separated = query.separated(", ");
+        for participant in participants {
+            separated.push_bind(participant);
+        }
+        separated.push_unseparated(")");
+        Ok(query
+            .build_query_scalar::<i64>()
+            .fetch_one(&self.pool)
+            .await?)
     }
 
     async fn set_message_state(

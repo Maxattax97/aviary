@@ -340,16 +340,25 @@ pub async fn serve(database_path: &str, address: &str, ready: bool) -> Result<()
         let Ok(request) = serde_json::from_slice::<RequestEnvelope>(frame) else {
             continue;
         };
-        let listener_target = match &request.operation {
+        let observe_listener = matches!(
+            &request.operation,
             Operation::SendMessage {
-                message,
                 observe_listener: true,
-            } => Some(match &message.target {
-                crate::protocol::Target::Participant { name } => Some(name.clone()),
-                crate::protocol::Target::Group => None,
-            }),
-            _ => None,
-        };
+                ..
+            } | Operation::SendFollowup {
+                observe_listener: true,
+                ..
+            } | Operation::SupersedeDecision {
+                observe_listener: true,
+                ..
+            } | Operation::SendPeerFollowup {
+                observe_listener: true,
+                ..
+            } | Operation::ReplyMessage {
+                observe_listener: true,
+                ..
+            }
+        );
         let inbox_participant = match &request.operation {
             Operation::SubscribeInboxChanges { participant } => Some(participant.clone()),
             _ => None,
@@ -453,16 +462,47 @@ pub async fn serve(database_path: &str, address: &str, ready: bool) -> Result<()
         let accepted = result.is_ok();
         let result = match result {
             Ok(mut value) => {
-                if let Some(target) = listener_target {
+                if observe_listener {
                     inbox_subscribers.retain(|peer, _| socket.has_peer(peer.as_ref()));
-                    let observed = target.as_ref().is_some_and(|target| {
-                        inbox_subscribers.values().any(|name| name == target)
-                    });
+                    let labels: HashSet<String> = inbox_subscribers.values().cloned().collect();
+                    let labels: Vec<String> = labels.into_iter().collect();
+                    let id = value.get("id").and_then(Value::as_i64);
+                    let audience = value.get("audience_size").and_then(Value::as_u64);
+                    let count = if let (Some(id), Some(audience)) = (id, audience) {
+                        match tokio::time::timeout(
+                            Duration::from_millis(500),
+                            storage.observed_recipient_count(id, &labels),
+                        )
+                        .await
+                        {
+                            Ok(Ok(count)) if count >= 0 && (count as u64) <= audience => {
+                                Some(count)
+                            }
+                            Ok(Ok(_)) => None,
+                            Ok(Err(error)) => {
+                                tracing::warn!(%error, "listener observation unavailable after commit");
+                                None
+                            }
+                            Err(_) => {
+                                tracing::warn!("listener observation timed out after commit");
+                                None
+                            }
+                        }
+                    } else {
+                        None
+                    };
                     if let Some(object) = value.as_object_mut() {
                         object.insert(
                             "listener_observation".into(),
-                            json!(if observed { "observed" } else { "unknown" }),
+                            json!(if count.is_some_and(|n| n > 0) {
+                                "observed"
+                            } else {
+                                "unknown"
+                            }),
                         );
+                        if let Some(count) = count {
+                            object.insert("listener_observed_recipients".into(), json!(count));
+                        }
                     }
                 }
                 value

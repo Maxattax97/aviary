@@ -342,12 +342,16 @@ pub enum Operation {
         source_id: i64,
         recipient: String,
         body: String,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        observe_listener: bool,
     },
     SupersedeDecision {
         identity: String,
         decision_id: i64,
         recipient: String,
         body: String,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        observe_listener: bool,
     },
     GetFollowup {
         id: i64,
@@ -357,6 +361,8 @@ pub enum Operation {
         parent_id: i64,
         sender: String,
         body: String,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        observe_listener: bool,
     },
     PeerExchangePage {
         id: i64,
@@ -474,6 +480,8 @@ pub enum Operation {
     },
     ReplyMessage {
         reply: MessageReply,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        observe_listener: bool,
     },
     GetMessageResponse {
         id: i64,

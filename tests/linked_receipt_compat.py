@@ -44,6 +44,8 @@ def main():
                     if operation["op"] == "subscribe_changes":
                         response = {"version": 2, "correlation": request["correlation"], "result": {"watching": True}}
                     else:
+                        if operation["op"] == "send_followup":
+                            assert operation.pop("observe_listener") is True  # older service ignores this field
                         dealer.send(request["correlation"], operation, version=2)
                         response = dealer.receive(version=2)
                         if operation["op"] == "send_followup":

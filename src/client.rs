@@ -78,7 +78,7 @@ async fn submit_checked(address: &str, operation: &Operation) -> Result<serde_js
                     == Some(*unhelpful)
                 && response.get("note").and_then(serde_json::Value::as_str) == Some(note)
         }
-        Operation::ReplyMessage { reply } => {
+        Operation::ReplyMessage { reply, .. } => {
             crate::protocol::valid_message_ack(&response)
                 && response
                     .get("request_id")
@@ -2920,6 +2920,7 @@ impl Composer {
                 decision_id: source_id,
                 recipient: recipient.clone(),
                 body: body.clone(),
+                observe_listener: true,
             });
         }
         Some(Operation::SendFollowup {
@@ -2928,6 +2929,7 @@ impl Composer {
             source_id,
             recipient: recipient.clone(),
             body: body.clone(),
+            observe_listener: true,
         })
     }
     fn correction_operation(&self) -> Option<Operation> {
@@ -6970,7 +6972,11 @@ pub async fn terminal(address: &str, stale_after: u64) -> Result<()> {
                             let label = if view.composer.as_ref().is_some_and(|composer| composer.handle_reply) { "Handling reply" } else if view.composer.as_ref().is_some_and(|composer| composer.source_feedback.is_some()) { "Source feedback" } else if view.composer.as_ref().is_some_and(|composer| composer.correction.is_some()) { "Correction" } else if view.composer.as_ref().is_some_and(|composer| composer.reply_to.is_some()) { "Reply" } else if view.composer.as_ref().is_some_and(|composer| composer.shared_work) { "Shared work" } else if view.composer.as_ref().is_some_and(|composer| composer.supersede) { "Superseding message" } else if view.composer.as_ref().is_some_and(|composer| composer.followup.is_some()) { "Follow-up" } else { "Instruction" };
                             let feedback = if matches!(label, "Instruction" | "Reply" | "Follow-up" | "Superseding message") {
                                 let audience = response.get("audience_size").and_then(serde_json::Value::as_u64).map_or_else(|| "unknown".to_owned(), |n| n.to_string());
-                                let listener = if label == "Instruction" && view.composer.as_ref().is_some_and(|composer| composer.fields.get(2).is_some_and(|recipient| !recipient.is_empty())) && response.get("listener_observation").and_then(serde_json::Value::as_str) == Some("observed") { "listener connection observed" } else { "listener presence unknown" };
+                                let named = label != "Instruction" || view.composer.as_ref().is_some_and(|composer| composer.fields.get(2).is_some_and(|recipient| !recipient.is_empty()));
+                                let count = response.get("listener_observed_recipients").and_then(serde_json::Value::as_u64);
+                                let valid_count = count.zip(response.get("audience_size").and_then(serde_json::Value::as_u64)).is_some_and(|(count, audience)| count > 0 && count <= audience);
+                                let observed = response.get("listener_observation").and_then(serde_json::Value::as_str) == Some("observed");
+                                let listener = if observed && named && (valid_count || count.is_none()) { "listener connection observed".to_owned() } else if observed && !named && valid_count { format!("audience listener labels: {}", count.expect("validated listener count")) } else { "listener presence unknown".to_owned() };
                                 format!("{label} sent · audience {audience} · {listener}")
                             } else if label == "Handling reply" { "Message handled and reply sent".into() } else if label == "Correction" { "Correction recorded; check receipt status".into() } else { format!("{label} sent") };
                             view.composer = None;
@@ -7297,7 +7303,7 @@ pub async fn terminal(address: &str, stale_after: u64) -> Result<()> {
                         display(&mut screen, &mut view)?;
                         let address = address.to_owned();
                         submission = Some(tokio::spawn(async move {
-                            (true, false, false, false, submit_checked(&address, &Operation::ReplyMessage { reply }).await)
+                            (true, false, false, false, submit_checked(&address, &Operation::ReplyMessage { reply, observe_listener: true }).await)
                         }));
                     },
                     Action::Submit(operation) => {
@@ -9678,6 +9684,13 @@ fn display_queue_at<B: Backend>(
                 *status = status.replace(
                     " · listener presence unknown",
                     "\nListener presence: unknown",
+                );
+            } else if status.contains(" sent · audience ")
+                && status.contains(" · audience listener labels:")
+            {
+                *status = status.replace(
+                    " · audience listener labels:",
+                    "\nAudience listener labels:",
                 );
             } else if status.contains(" sent · audience ")
                 && status.contains(" · listener connection observed")

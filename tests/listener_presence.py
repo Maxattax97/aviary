@@ -37,7 +37,7 @@ def main():
                 listener.send("named", {"op": "subscribe_inbox_changes", "participant": "c"}, version=2)
                 assert listener.receive(version=2)["result"]["watching"] is True
                 group = service.call({"op": "send_message", "observe_listener": True, "message": {"identity": "presence-group", "channel": "team", "sender": "a", "target": {"kind": "group"}, "body": "Group"}})
-                assert group["listener_observation"] == "unknown"
+                assert group["listener_observation"] == "observed" and group["listener_observed_recipients"] == 1
             finally:
                 listener.close()
         finally:
