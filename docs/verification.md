@@ -2850,3 +2850,7 @@ An intermittent correction-terminal exit was reproduced as a panic when an earli
 ### Listener evidence for delegation and handling replies (local verification)
 
 `listener_audience.py` checked structured requests, responses, atomic handling replies and handling without a reply against their retained recipients. `listener_audience_terminal.py` and `listener_audience_narrow.py` exercised handling-reply feedback; `outbox_delegation.py` retained the opt-in across outages and retries. `inbox_handle_reply_terminal.py`, `inbox_handle_reply_lost_ack.py`, `outbox_delegation_receipt.py`, `listener_presence_legacy.py`, `linked_receipt_compat.py`, `terminal_pty.py`, `skill_smoke.py`, and `cargo test --locked -- --test-threads=1` passed. Listener evidence is unauthenticated and may be stale during partitions. Post-commit observation failure, remote partitions and representative operator acceptance remain open.
+
+### Seen state in the unhandled inbox (local verification)
+
+`inbox_pending_terminal.py` marked an unhandled message seen, confirmed recipient state was unchanged, checked legacy and opt-in page shapes, and verified persistence after restart. `inbox_pending_seen_legacy.py` confirmed missing metadata stays unknown, and `inbox_pending_seen_invalid.py` rejected malformed metadata. `inbox_pending_page_recovery.py`, `message_state.py`, `terminal_pty.py`, `skill_smoke.py`, and `cargo test --locked -- --test-threads=1` passed. Remote and representative operator acceptance remain open.

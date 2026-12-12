@@ -807,7 +807,11 @@ impl Storage {
             Operation::PendingInboxPage {
                 participant,
                 offset,
-            } => self.pending_inbox_page(participant, offset).await,
+                include_seen,
+            } => {
+                self.pending_inbox_page(participant, offset, include_seen)
+                    .await
+            }
             Operation::InboxNext { participant, after } => {
                 self.inbox_next(participant, after).await
             }
@@ -2377,16 +2381,28 @@ impl Storage {
         Ok(result)
     }
 
-    async fn pending_inbox_page(&self, participant: String, offset: usize) -> Result<Value> {
+    async fn pending_inbox_page(
+        &self,
+        participant: String,
+        offset: usize,
+        include_seen: bool,
+    ) -> Result<Value> {
         if participant.is_empty() {
             return Err(AppError::InvalidRequest);
         }
         let sql_offset = i64::try_from(offset).map_err(|_| AppError::InvalidRequest)?;
+        let show_seen = include_seen && participant == "operator";
         let mut page = PageBuilder::new(offset);
-        let mut rows = sqlx::query_as::<_, (i64,String,i64)>("SELECT m.id,m.payload,COALESCE(s.state,0) FROM messages m JOIN message_recipients r ON r.message_id=m.id LEFT JOIN message_recipient_state s ON s.message_id=r.message_id AND s.participant=r.participant WHERE r.participant=? AND COALESCE(s.state,0)<2 ORDER BY m.id LIMIT -1 OFFSET ?")
+        let mut rows = sqlx::query_as::<_, (i64, String, i64, Option<i64>, Option<i64>)>("SELECT m.id,m.payload,COALESCE(s.state,0),v.revision,v.seen_revision FROM messages m JOIN message_recipients r ON r.message_id=m.id LEFT JOIN message_recipient_state s ON s.message_id=r.message_id AND s.participant=r.participant LEFT JOIN operator_record_revisions v ON v.kind='message' AND v.record_id=m.id WHERE r.participant=? AND COALESCE(s.state,0)<2 ORDER BY m.id LIMIT -1 OFFSET ?")
             .bind(participant).bind(sql_offset).fetch(&self.pool);
-        while let Some((id, payload, state)) = rows.try_next().await? {
-            let item = json!({"id":id,"message":serde_json::from_str::<Message>(&payload)?,"state":if state == 1 { "read" } else { "unread" }});
+        while let Some((id, payload, state, revision, seen_revision)) = rows.try_next().await? {
+            let mut item = json!({"id":id,"message":serde_json::from_str::<Message>(&payload)?,"state":if state == 1 { "read" } else { "unread" }});
+            if show_seen {
+                if let Some(revision) = revision {
+                    item["operator_seen"] =
+                        json!({"revision":revision,"seen_revision":seen_revision});
+                }
+            }
             if !page.push(item)? {
                 return Ok(page.finish("messages", true));
             }

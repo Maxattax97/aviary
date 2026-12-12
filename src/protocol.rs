@@ -459,6 +459,8 @@ pub enum Operation {
         participant: String,
         #[serde(default)]
         offset: usize,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        include_seen: bool,
     },
     /// Return the first retained message for a participant after an exclusive ID.
     InboxNext {

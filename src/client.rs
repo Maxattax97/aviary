@@ -503,6 +503,7 @@ async fn fetch_operator_inbox(address: &str, offset: usize, pending: bool) -> Re
             &Operation::PendingInboxPage {
                 participant: "operator".into(),
                 offset,
+                include_seen: true,
             },
             READ_TIMEOUT_MS,
         )
@@ -524,7 +525,12 @@ async fn fetch_operator_inbox(address: &str, offset: usize, pending: bool) -> Re
             object.insert("recipient_state".into(), state);
         }
         let page: InboxPage = serde_json::from_value(response)?;
-        if page.next_offset.is_some_and(|next| next <= offset) {
+        if page.next_offset.is_some_and(|next| next <= offset)
+            || page
+                .messages
+                .iter()
+                .any(|item| !valid_operator_seen(item.operator_seen.as_ref()))
+        {
             return Err(crate::error::AppError::InvalidFrame);
         }
         return Ok(page);
@@ -9988,7 +9994,7 @@ fn display_queue_at<B: Backend>(
                     }
                 } else {
                     format!(
-                        "U {} · Decisions: {count} · Tab · ?",
+                        "U {} · S seen · Decisions: {count} · ?",
                         if view.inbox_pending {
                             "all"
                         } else {

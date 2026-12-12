@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Filter the operator inbox by recorded handling state."""
 from support import Service, Terminal
+from terminal_reconnect import stop, restart
 
 
 def main():
@@ -19,6 +20,13 @@ def main():
             terminal.expect("unhandled")
             screen = terminal.expect("Pending one")
             assert b"Already handled" not in screen
+            terminal.send("S")
+            service.wait_for(lambda: service.call({"op": "operator_seen_state", "kind": "message", "id": ids[1]})["state"] == "seen", "pending message seen")
+            terminal.expect("[seen]")
+            legacy = service.call({"op": "pending_inbox_page", "participant": "operator", "offset": 0})["messages"][0]
+            enriched = service.call({"op": "pending_inbox_page", "participant": "operator", "offset": 0, "include_seen": True})["messages"][0]
+            assert "operator_seen" not in legacy and enriched["operator_seen"]["seen_revision"] == enriched["operator_seen"]["revision"]
+            assert service.call({"op": "message_state", "id": ids[1], "participant": "operator"})["state"] == "unread"
             terminal.send("D")
             terminal.expect("Message recorded as handled")
             screen = terminal.expect("Pending two")
@@ -29,6 +37,9 @@ def main():
             terminal.send("q")
             terminal.expect("No decisions")
             terminal.quit()
+        stop(service)
+        restart(service)
+        assert service.call({"op": "operator_seen_state", "kind": "message", "id": ids[1]})["state"] == "seen"
         assert service.call({"op": "message_state", "id": ids[1], "participant": "operator"})["state"] == "handled"
         assert service.call({"op": "message_state", "id": ids[2], "participant": "operator"})["state"] == "read"
     print("Unhandled inbox filters recorded handled messages and refreshes after handling")

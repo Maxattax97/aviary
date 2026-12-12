@@ -23,6 +23,8 @@ def main():
         assert get("b") == "unread"
         assert service.run({"op": "set_message_state", "id": message, "participant": "sender", "state": "handled"}).returncode != 0
         assert service.call({"op": "pending_inbox_page", "participant": "a"})["messages"][0]["state"] == "read"
+        other = service.call({"op": "pending_inbox_page", "participant": "a", "include_seen": True})["messages"][0]
+        assert "operator_seen" not in other
         stop(service)
         restart(service)
         assert get("a") == "read" and get("b") == "unread"
