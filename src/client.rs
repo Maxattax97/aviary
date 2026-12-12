@@ -5626,12 +5626,10 @@ pub async fn terminal(address: &str, stale_after: u64) -> Result<()> {
                     if let Some(task) = search_task.take() { task.abort(); }
                 }
                 if let Some(history) = &mut view.history {
-                    if (history.kind == HistoryKind::Decision && history.section == 3) || history.section == 4 {
-                        generation = generation.wrapping_add(1);
-                        history.loading = state.connected;
-                        history.needs_load = state.connected;
-                        history.error = if state.connected { None } else { Some("Connection unavailable".into()) };
-                    }
+                    generation = generation.wrapping_add(1);
+                    history.loading = state.connected;
+                    history.needs_load = state.connected;
+                    history.error = if state.connected { None } else { Some("Connection unavailable".into()) };
                 }
                 if state.connected && view.resurfacing && !view.editing && !view.help && view.history.is_none() && view.group.is_none() && view.overview.is_none() && view.search.is_none() && view.composer.is_none() {
                     resurfacing_deadline = None;
@@ -6945,7 +6943,7 @@ Inbox: Tab focus; arrows move; S mark seen; r reply; H history
 Notices: Tab focus; arrows move; S mark seen; d dismiss; f Reply
 History: H selected; g lookup; 1-3 sections; 4 recipients/corrections; V record; S seen
 Decision history: C corrects the original answer without undoing it
-↑↓ scroll; PgUp/PgDn; R refresh; q returns
+↑↓ scroll; PgUp/PgDn; R retries failed reads; q returns
 Instruction: Enter sends; Ctrl-N newline; Shift-arrows select
 Reply: Enter continues/confirms; Esc cancels
 Custom: Enter submits; Shift-arrows select; Ctrl-O suspends/resumes

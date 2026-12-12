@@ -2612,3 +2612,14 @@ waiting for a notice dismissal following a page shift; a rerun passed and the
 cause of the first failure was not established. History and search refresh
 behavior and the full retry/draft acceptance remain to be assessed; T-156
 remains OPEN.
+
+## History refresh and reconnection (SYS-147, 2026-12-12)
+
+`tests/history_refresh.py` passed locally: a message linked by activity became
+visible in an already open history section without manual refresh, and the view
+reported disconnection then reloaded after a service restart. The existing
+history, resize and recipient workflows passed; the search fixture was updated
+for the labeled history output and both search terminal tests passed.
+`cargo test --locked`, `tests/terminal_pty.py` and `tests/skill_smoke.py` passed.
+Search result refresh and history position during concurrent shifts remain to
+be addressed; T-156 remains OPEN.

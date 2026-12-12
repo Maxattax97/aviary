@@ -959,3 +959,9 @@ retained through a failed read and a return to the project view. Normal
 overview footers no longer advertise routine refresh, while R remains available
 to retry a failed read. The parallel reads still finish as a group before the
 view updates.
+
+For SYS-147, an open history section is invalidated on durable change hints and
+reloaded on reconnect, with the current page and reading offset retained. A
+failed read displays an error and allows R to retry. Independent history pages
+can shift as records change; retained visual offsets do not guarantee the same
+record if content before them changes.

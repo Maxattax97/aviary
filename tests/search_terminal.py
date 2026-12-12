@@ -23,7 +23,7 @@ def main() -> None:
             terminal.send("j")
             terminal.expect("> Message alpha: needle-26")
             terminal.send("\r")
-            terminal.expect('"body":"needle-26"')
+            terminal.expect("Message: needle-26")
             terminal.send("q")
             terminal.expect("> Message alpha: needle-26")
             terminal.send("p")
