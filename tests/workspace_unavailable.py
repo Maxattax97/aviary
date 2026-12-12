@@ -41,6 +41,16 @@ def main():
             terminal.expect("Outside tmux")
             terminal.send("q")
             terminal.expect("No decisions")
+            decision = service.call({"op": "submit", "request": {"identity": "bad-workspace", "agent": "a", "question": "Malformed decision workspace", "options": ["Yes"], "context": "tmux-pane:1:%2:3;invalid"}})["id"]
+            terminal.expect("Malformed decision workspace")
+            terminal.send("O")
+            terminal.expect("unsupported workspace reference")
+            terminal.send("H")
+            terminal.expect("Identity: bad-workspace")
+            terminal.send("O")
+            terminal.expect("unsupported workspace reference")
+            assert service.call({"op": "get", "id": decision})["answer"] is None
+            terminal.send("q")
             terminal.quit()
     print("Malformed and unavailable workspace references were rejected")
 

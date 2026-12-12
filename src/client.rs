@@ -2767,9 +2767,7 @@ async fn open_tmux_workspace(context: &str) -> Result<()> {
             .lines()
             .filter_map(|line| line.strip_prefix("aviary-workspace="));
         let reference = references.next().ok_or_else(|| {
-            crate::error::AppError::Task(
-                "no supported workspace reference in message context".into(),
-            )
+            crate::error::AppError::Task("no supported workspace reference in context".into())
         })?;
         if references.next().is_some() {
             return Err(crate::error::AppError::Task(
@@ -5114,12 +5112,12 @@ impl View {
         if let Some(history) = &mut self.history {
             match key.code {
                 KeyCode::Char('O')
-                    if history.kind == HistoryKind::Message
+                    if matches!(history.kind, HistoryKind::Message | HistoryKind::Decision)
                         && !self.connection_unavailable
                         && !history.loading
                         && history.error.is_none() =>
                 {
-                    return Action::OpenHistoryWorkspace(history.id);
+                    return Action::OpenHistoryWorkspace(history.kind, history.id);
                 }
                 KeyCode::Char('q') | KeyCode::Esc | KeyCode::Char('H') => {
                     return Action::CloseHistory
@@ -6953,6 +6951,15 @@ impl View {
             }
             return Action::Redraw;
         }
+        if key.code == KeyCode::Char('O')
+            && self.request_loaded
+            && !self.connection_unavailable
+            && self.poll_error.is_none()
+        {
+            if let Some(request) = self.current() {
+                return Action::OpenWorkspace(request.request.context.clone().unwrap_or_default());
+            }
+        }
         if matches!(key.code, KeyCode::Char('f' | 'X' | 'C'))
             && self.suspended_instruction.is_none()
             && (!matches!(key.code, KeyCode::Char('X' | 'C'))
@@ -7257,7 +7264,7 @@ enum Action {
     CopySelection(String),
     ExternalEditor,
     OpenWorkspace(String),
-    OpenHistoryWorkspace(i64),
+    OpenHistoryWorkspace(HistoryKind, i64),
     Quit,
     ReloadRequests,
     ToggleResurfacing,
@@ -7899,16 +7906,20 @@ pub async fn terminal(address: &str, stale_after: u64) -> Result<()> {
                         }
                         display(&mut screen, &mut view)?;
                     },
-                    Action::OpenHistoryWorkspace(id) => {
+                    Action::OpenHistoryWorkspace(kind, id) => {
                         view.busy = true;
                         view.status = None;
                         let address = address.to_owned();
                         workspace_task = Some(tokio::spawn(async move {
-                            let page = fetch_history(&address, HistoryKind::Message, id, 1, 0, true).await?;
+                            let page = fetch_history(&address, kind, id, if kind == HistoryKind::Decision { 0 } else { 1 }, 0, true).await?;
                             let root = page.items.first().filter(|item| item.get("id").and_then(serde_json::Value::as_i64) == Some(id))
-                                .ok_or_else(|| crate::error::AppError::Task("root message unavailable; upgrade the service or retry".into()))?;
-                            let message: Message = serde_json::from_value(root.get("message").cloned().ok_or(crate::error::AppError::InvalidFrame)?)?;
-                            open_tmux_workspace(message.context.as_deref().unwrap_or("")).await
+                                .ok_or_else(|| crate::error::AppError::Task("root record unavailable; upgrade the service or retry".into()))?;
+                            let context = match kind {
+                                HistoryKind::Decision => serde_json::from_value::<crate::protocol::DecisionRequest>(root.get("request").cloned().ok_or(crate::error::AppError::InvalidFrame)?)?.context,
+                                HistoryKind::Message => serde_json::from_value::<Message>(root.get("message").cloned().ok_or(crate::error::AppError::InvalidFrame)?)?.context,
+                                HistoryKind::Notice => return Err(crate::error::AppError::InvalidFrame),
+                            };
+                            open_tmux_workspace(context.as_deref().unwrap_or("")).await
                         }));
                         display(&mut screen, &mut view)?;
                     },
@@ -8947,7 +8958,7 @@ fn display<B: Backend>(screen: &mut Terminal<B>, view: &mut View) -> Result<()> 
     }
     if view.help {
         let help = format!("Mouse: drag across text; release copies the selection
-Decisions: h/l request; j/k or 1-9 choose; Enter confirms; f Reply; C clarify; X supersede
+Decisions: h/l request; j/k or 1-9 choose; Enter confirms; f Reply; C clarify; X supersede; O workspace
 {} filter decisions by maximum importance; 0-5 applies, a clears
 G inspect grouped requesters; each answer targets only the displayed request
 d defer; U retry unconfirmed deferral; p importance; c context; o answer detail
@@ -9570,7 +9581,7 @@ Ctrl-G opens help anywhere; Ctrl-C quits", view.keybindings.label("filter"), vie
                 } else if let Some(error) = &history.correction_error {
                     format!("{} · C retry · q", safe(error))
                 } else if history.kind == HistoryKind::Decision {
-                    "↑↓ scroll · 1-4 sections · 5 timeline · V record · C · q".into()
+                    "↑↓ scroll · 1-4 sections · 5 timeline · V record · C · O workspace · q".into()
                 } else if history.kind == HistoryKind::Message {
                     "↑↓ scroll · 1-4 sections · 5 timeline · V record · O workspace · q".into()
                 } else {

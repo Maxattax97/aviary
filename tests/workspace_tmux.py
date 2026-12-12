@@ -89,6 +89,21 @@ def main():
             tmux("send-keys", "-t", aviary, "O")
             wait_for(lambda: active() == target, "client switches to exact target pane")
             assert active() == target
+            tmux("switch-client", "-t", aviary)
+            wait_for(lambda: active() == aviary, "return to inbox")
+            tmux("send-keys", "-t", aviary, "q")
+            wait_for(lambda: "No decisions" in screen(), "return to decision queue")
+            decision = service.call({"op": "submit", "request": {"identity": "workspace-decision", "agent": "agent", "question": "Workspace decision", "options": ["Yes"], "context": "work-42\naviary-workspace=" + reference}})["id"]
+            wait_for(lambda: "Workspace decision" in screen(), "decision loads")
+            tmux("send-keys", "-t", aviary, "O")
+            wait_for(lambda: active() == target, "decision queue switches to target pane")
+            tmux("switch-client", "-t", aviary)
+            wait_for(lambda: active() == aviary, "return to decision")
+            tmux("send-keys", "-t", aviary, "H")
+            wait_for(lambda: "Identity: workspace-decision" in screen(), "decision history loads")
+            tmux("send-keys", "-t", aviary, "O")
+            wait_for(lambda: active() == target, "decision history switches to root workspace")
+            assert service.call({"op": "get", "id": decision})["answer"] is None
         finally:
             if extra_client is not None and extra_client.poll() is None:
                 extra_client.terminate()
@@ -97,7 +112,11 @@ def main():
             if extra_slave is not None: os.close(extra_slave)
             if client is not None and client.poll() is None:
                 client.terminate()
-                client.wait(timeout=5)
+                try:
+                    client.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    client.kill()
+                    client.wait(timeout=5)
             if master is not None: os.close(master)
             if slave is not None: os.close(slave)
             tmux("kill-server", check=False)
