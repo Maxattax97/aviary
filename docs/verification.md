@@ -2810,3 +2810,7 @@ An intermittent correction-terminal exit was reproduced as a panic when an earli
 ### Retained structured delegation (local verification)
 
 `outbox_delegation.py` retained a delegation and its response across separate service outages, retried each with the same identity, checked one request and response and validated the correlated work key. `outbox_delegation_receipt.py` injected a mismatched response receipt after commit and verified unknown acceptance followed by a singular retry. `delegation.py`, `terminal_pty.py`, `skill_smoke.py`, and `cargo test --locked -- --test-threads=1` passed. Cross-runtime, remote and representative acceptance remain open.
+
+### External editor drafts (local verification)
+
+`external_editor_terminal.py` exercised an interactive editor handoff and return, nonzero cancellation and failure, invalid UTF-8, custom-answer submission, reply editing, and ordinary temporary-file cleanup. The first test exposed hidden editor feedback; the corrected interface and test passed. `terminal_pty.py`, `terminal_signals.py`, `skill_smoke.py`, and `cargo test --locked -- --test-threads=1` passed. Signal checks cover ordinary terminal use, not termination while an editor is running. Real editor/terminal combinations, abrupt termination cleanup, other platforms and representative operator acceptance remain open.

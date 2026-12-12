@@ -2479,11 +2479,13 @@ impl<W: Write> Write for BasicColorWriter<W> {
 
 // Restore the terminal and stop the input thread on every ordinary exit path.
 struct TerminalGuard {
-    input: tokio::task::JoinHandle<()>,
+    input: Option<tokio::task::JoinHandle<()>>,
 }
 impl Drop for TerminalGuard {
     fn drop(&mut self) {
-        self.input.abort();
+        if let Some(input) = &self.input {
+            input.abort();
+        }
         let _ = execute!(
             io::stdout(),
             DisableBracketedPaste,
@@ -2494,6 +2496,63 @@ impl Drop for TerminalGuard {
         );
         let _ = terminal::disable_raw_mode();
         let _ = io::stdout().flush();
+    }
+}
+
+fn spawn_terminal_input(sender: mpsc::Sender<io::Result<Event>>) -> tokio::task::JoinHandle<()> {
+    tokio::spawn(async move {
+        let mut events = EventStream::new();
+        while let Some(event) = events.next().await {
+            if sender.send(event).await.is_err() {
+                break;
+            }
+        }
+    })
+}
+
+fn edit_in_external_editor(draft: &str) -> io::Result<String> {
+    use std::os::unix::fs::OpenOptionsExt;
+    let editor = std::env::var_os("VISUAL")
+        .filter(|v| !v.is_empty())
+        .or_else(|| std::env::var_os("EDITOR").filter(|v| !v.is_empty()))
+        .ok_or_else(|| {
+            io::Error::new(
+                io::ErrorKind::NotFound,
+                "set VISUAL or EDITOR to an executable",
+            )
+        })?;
+    let mut random = [0u8; 16];
+    std::fs::File::open("/dev/urandom")?.read_exact(&mut random)?;
+    let name = random
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect::<String>();
+    let path = std::env::temp_dir().join(format!("aviary-draft-{name}"));
+    let mut file = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(&path)?;
+    let result = (|| {
+        file.write_all(draft.as_bytes())?;
+        drop(file);
+        let status = Command::new(editor).arg(&path).status()?;
+        if !status.success() {
+            return Err(io::Error::other("editor canceled or exited unsuccessfully"));
+        }
+        let mut bytes = Vec::new();
+        std::fs::File::open(&path)?
+            .take(crate::protocol::MAX_MESSAGE_BYTES + 1)
+            .read_to_end(&mut bytes)?;
+        if bytes.len() as u64 > crate::protocol::MAX_MESSAGE_BYTES {
+            return Err(io::Error::other("edited draft exceeds 1 MiB"));
+        }
+        String::from_utf8(bytes).map_err(|_| io::Error::other("edited draft is not UTF-8"))
+    })();
+    let cleanup = std::fs::remove_file(&path);
+    match (result, cleanup) {
+        (Ok(text), Ok(())) => Ok(text),
+        (Err(error), _) | (Ok(_), Err(error)) => Err(error),
     }
 }
 
@@ -4055,6 +4114,23 @@ impl View {
         if key.code == KeyCode::Char('c') && key.modifiers.contains(KeyModifiers::CONTROL) {
             return Action::Quit;
         }
+        if key.code == KeyCode::Char('x')
+            && key.modifiers.contains(KeyModifiers::CONTROL)
+            && !self.help
+        {
+            let composer_body = self.composer.as_ref().is_some_and(|composer| {
+                composer.error.is_none()
+                    && !composer.confirm_discard
+                    && composer.target_draft.is_none()
+                    && composer.destination_review.is_none()
+                    && !composer.routing_review
+                    && (composer.reply_to.is_none() || composer.stage == 1)
+            });
+            if composer_body || (self.editing && self.composer.is_none()) {
+                return Action::ExternalEditor;
+            }
+        }
+
         if let Some(action) = self.cancel_navigation_scan() {
             return action;
         }
@@ -6180,6 +6256,7 @@ enum Action {
     None,
     Redraw,
     CopySelection(String),
+    ExternalEditor,
     Quit,
     ReloadRequests,
     ToggleResurfacing,
@@ -6216,16 +6293,10 @@ pub async fn terminal(address: &str, stale_after: u64) -> Result<()> {
     let mut interrupt = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::interrupt())?;
     let mut terminate = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
     terminal::enable_raw_mode()?;
-    let mut events = EventStream::new();
     let (sender, mut receiver) = mpsc::channel(256);
-    let input = tokio::spawn(async move {
-        while let Some(event) = events.next().await {
-            if sender.send(event).await.is_err() {
-                break;
-            }
-        }
-    });
-    let _guard = TerminalGuard { input };
+    let mut guard = TerminalGuard {
+        input: Some(spawn_terminal_input(sender.clone())),
+    };
     let (clipboard_sender, mut clipboard_results) =
         mpsc::unbounded_channel::<io::Result<ClipboardResult>>();
     let (_watch, mut changes) = network::watch_changes(address);
@@ -6775,6 +6846,39 @@ pub async fn terminal(address: &str, stale_after: u64) -> Result<()> {
                             let address = address.to_owned();
                             seen_task = Some(tokio::spawn(async move { mark_seen_checked(&address, kind, id, revision).await }));
                         }
+                        display(&mut screen, &mut view)?;
+                    },
+                    Action::ExternalEditor => {
+                        let draft = if let Some(composer) = &view.composer {
+                            let field = if composer.reply_to.is_some() { 1 } else { 3 };
+                            composer.fields[field].clone()
+                        } else { view.custom.clone() };
+                        if let Some(input) = guard.input.take() { input.abort(); let _ = input.await; }
+                        while receiver.try_recv().is_ok() {}
+                        execute!(io::stdout(), DisableBracketedPaste, DisableMouseCapture, terminal::LeaveAlternateScreen, SetCursorStyle::DefaultUserShape, Show)?;
+                        terminal::disable_raw_mode()?;
+                        let edited = edit_in_external_editor(&draft);
+                        terminal::enable_raw_mode()?;
+                        execute!(io::stdout(), terminal::EnterAlternateScreen, EnableMouseCapture, EnableBracketedPaste, SetCursorStyle::SteadyBlock)?;
+                        guard.input = Some(spawn_terminal_input(sender.clone()));
+                        screen.clear()?;
+                        match edited {
+                            Ok(text) => {
+                                if let Some(composer) = &mut view.composer {
+                                    let field = if composer.reply_to.is_some() { 1 } else { 3 };
+                                    composer.fields[field] = text;
+                                    composer.cursor = composer.fields[field].graphemes(true).count();
+                                    composer.selection_anchor = None;
+                                } else {
+                                    view.custom = text;
+                                    view.custom_cursor = view.custom.graphemes(true).count();
+                                    view.custom_selection_anchor = None;
+                                }
+                                view.status = Some("Editor returned; draft updated".into());
+                            }
+                            Err(error) => view.status = Some(format!("Editor did not update draft: {error}")),
+                        }
+                        view.status_expires = None;
                         display(&mut screen, &mut view)?;
                     },
                     Action::CopySelection(text) => {
@@ -7786,9 +7890,9 @@ Notices: Tab focus; arrows move; S mark seen; d dismiss; f Reply
 History: {} selected; {} lookup; 1-3 sections; 4 recipients/corrections; 5 timeline; V record; S seen
 Decision history: C corrects the original answer without undoing it
 ↑↓ scroll; PgUp/PgDn; R retries failed reads; q returns
-Instruction: Enter sends; Ctrl-N newline; Shift-arrows select
+Instruction: Enter sends; Ctrl-N newline; Ctrl-X editor; Shift-arrows select
 Reply: Enter continues/confirms; Esc cancels
-Custom: Enter submits; Shift-arrows select; Ctrl-O suspends/resumes
+Custom: Enter submits; Ctrl-X editor; Shift-arrows select; Ctrl-O suspends/resumes
 ? opens help outside text entry
 Ctrl-G opens help anywhere; Ctrl-C quits", view.keybindings.label("inbox"), view.keybindings.label("notices"), view.keybindings.label("compose"), view.keybindings.label("overview"), view.keybindings.label("history"), view.keybindings.label("lookup"));
         view.rendered = Some(draw_with_selection(
@@ -7820,6 +7924,15 @@ Ctrl-G opens help anywhere; Ctrl-C quits", view.keybindings.label("inbox"), view
     }
     if let Some(text) = refresh_notice(view, screen.size()?.width) {
         println!("{}\r", text);
+    }
+    if view.composer.is_some() {
+        if let Some(status) = view
+            .status
+            .as_deref()
+            .filter(|status| status.starts_with("Editor "))
+        {
+            println!("{}\r", safe(status));
+        }
     }
     if view.suspended_instruction.is_some() {
         println!(
@@ -7954,9 +8067,9 @@ Ctrl-G opens help anywhere; Ctrl-C quits", view.keybindings.label("inbox"), view
             println!(
                 "{title}\r\n{destination}\r\n{target}\r\n{visible}\r\n{}",
                 if composer.supersede {
-                    "Enter sends and resolves this decision; Ctrl-N newline; Esc discards."
+                    "Enter sends and resolves this decision; Ctrl-N newline; Ctrl-X editor; Esc discards."
                 } else {
-                    "Enter sends; Ctrl-N newline; ←/→ moves; Esc discards."
+                    "Enter sends; Ctrl-N newline; Ctrl-X editor; ←/→ moves; Esc discards."
                 }
             );
             if composer.followup.is_none()
@@ -8009,7 +8122,7 @@ Ctrl-G opens help anywhere; Ctrl-C quits", view.keybindings.label("inbox"), view
                 draft_preview(field, composer.cursor, composer.selection_anchor, width);
             let body_row = output.lines().count() + 1;
             println!(
-                "Compose reply: {}\r\n{visible}\r\nEnter continues; Esc cancels; Ctrl-G help.",
+                "Compose reply: {}\r\n{visible}\r\nEnter continues; Ctrl-X edits reply text; Esc cancels.",
                 reply_labels.get(composer.stage).unwrap_or(&"")
             );
             return render_with_cursor(
@@ -9592,7 +9705,7 @@ fn display_queue_at<B: Backend>(
                 }
             }
             let hint = if view.editing {
-                "Enter submits · Ctrl-O suspends · Esc cancels".to_owned()
+                "Enter submits · Ctrl-X editor · Ctrl-O suspends · Esc cancels".to_owned()
             } else if view.inbox_view || view.notice_view {
                 let count = if view.connection_unavailable {
                     "unavailable".to_owned()
