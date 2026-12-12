@@ -2986,3 +2986,7 @@ The Rust selection test exercises an emptied notice page, preserves a non-last s
 ### Filtered inspection-state review (SYS-120, 2026-12-12)
 
 `tests/operator_review_terminal.py` passed local server-side unseen/changed filtering ahead of pagination, toggling, removal after explicit marking, empty later-page recovery and restart. `tests/operator_review_compat.py` verified that an older-style response without filter confirmation is rejected. The initial combined run sent a key before loading completed; after the test waited for a row, it passed. Terminal search, the serialized locked Rust suite, `tests/terminal_pty.py` and `tests/skill_smoke.py` passed. Full race, remote and representative operator acceptance remain open.
+
+### Database sidecar release (2026-12-12)
+
+A deterministic inherited-descriptor test failed before explicit unlock and passed after the guard change. Both `cargo test --locked` with parallel defaults and `cargo test --locked -- --test-threads=1` passed. `tests/single_service_database.py` passed after updating its obsolete hard-link expectation; it checks same-path and symlink conflicts, hard-link refusal and replacement recovery. `tests/startup_smoke.py`, `tests/terminal_pty.py` and `tests/skill_smoke.py` passed locally. Abrupt termination with a child still holding an inherited descriptor, network filesystems and broader platform acceptance remain outside these checks.

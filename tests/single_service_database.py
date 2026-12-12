@@ -22,12 +22,18 @@ def main():
         symlink = database.with_name("alias.sqlite")
         symlink.symlink_to(database)
         hardlink = database.with_name("hardlink.sqlite")
-        os.link(database, hardlink)
-        for candidate in (database, symlink, hardlink):
+        for candidate in (database, symlink):
             conflict = subprocess.run([str(BINARY), "serve", str(candidate), address], text=True, capture_output=True, timeout=10)
             assert conflict.returncode != 0 and "database is already in use" in conflict.stderr, conflict.stderr
             assert service.call(request) == initial
             assert not listening("127.0.0.1", port)
+        os.link(database, hardlink)
+        for candidate in (database, symlink, hardlink):
+            conflict = subprocess.run([str(BINARY), "serve", str(candidate), address], text=True, capture_output=True, timeout=10)
+            assert conflict.returncode != 0 and "database has multiple hard links" in conflict.stderr, conflict.stderr
+            assert service.call(request) == initial
+            assert not listening("127.0.0.1", port)
+        hardlink.unlink()
         with socket.socket() as probe:
             probe.bind(("127.0.0.1", 0))
             independent_port = probe.getsockname()[1]

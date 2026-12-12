@@ -27,7 +27,19 @@ const VERSION: u32 = 2;
 const TIMEOUT_MS: i32 = 10_000;
 const MAX_SUBSCRIBERS: usize = 256;
 
-fn lock_database(path: &str) -> Result<File> {
+#[derive(Debug)]
+struct DatabaseLock(File);
+
+impl Drop for DatabaseLock {
+    fn drop(&mut self) {
+        // SAFETY: the descriptor is owned by this guard and remains open here.
+        // Explicit unlock also releases the shared open-file-description lock
+        // if a concurrently forked child briefly inherited the descriptor.
+        let _ = unsafe { libc::flock(self.0.as_raw_fd(), libc::LOCK_UN) };
+    }
+}
+
+fn lock_database(path: &str) -> Result<DatabaseLock> {
     let database_path = canonical_database_path(Path::new(path))?;
     match fs::metadata(&database_path) {
         Ok(metadata) if metadata.nlink() > 1 => {
@@ -69,7 +81,7 @@ fn lock_database(path: &str) -> Result<File> {
             )))
         };
     }
-    Ok(file)
+    Ok(DatabaseLock(file))
 }
 
 fn canonical_database_path(path: &Path) -> Result<PathBuf> {
@@ -685,6 +697,20 @@ mod tests {
                 panic!("released sidecar lock could not be reacquired: {error}")
             });
         drop(reopened);
+        fs::remove_dir_all(directory).expect("remove test directory");
+    }
+
+    #[test]
+    fn dropping_lock_releases_even_if_descriptor_was_inherited() {
+        let directory = temporary_directory();
+        let database = directory.join("state.sqlite");
+        let lock = lock_database(database.to_str().expect("UTF-8 path")).expect("first lock");
+        let inherited = lock.0.try_clone().expect("duplicate lock descriptor");
+        drop(lock);
+        let reopened = lock_database(database.to_str().expect("UTF-8 path"))
+            .expect("released lock must not be held by an inherited descriptor");
+        drop(reopened);
+        drop(inherited);
         fs::remove_dir_all(directory).expect("remove test directory");
     }
 
