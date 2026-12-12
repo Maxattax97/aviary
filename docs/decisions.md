@@ -1067,3 +1067,5 @@ The retained outbox also accepts decision submissions, completion notices and li
 The operator inbox can switch to the existing server-filtered pending inbox with `U`. The view includes no-state and read messages, excludes handled messages, and preserves the service’s independent-page semantics. Seen-marker metadata is unavailable in this view. Unsupported or failed pending reads fail closed; switching back reloads the all-message view.
 
 When a later unhandled inbox page becomes empty after a state change, the terminal reloads the previous page (or the first page if its navigation history is unavailable), avoiding an empty view while earlier work remains. Pages remain independent snapshots and this does not provide atomic traversal under concurrent changes.
+
+The retained outbox accepts structured delegation requests and responses, using the same validation as the service and preserving their identities. Response receipts must identify the original request. The outbox does not establish participant presence or capability and does not retry automatically.

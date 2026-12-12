@@ -2806,3 +2806,7 @@ An intermittent correction-terminal exit was reproduced as a panic when an earli
 ### Unhandled inbox page recovery (local verification)
 
 `inbox_pending_page_recovery.py` filled two service pages, handled the only item on the later page through the terminal, and verified the preceding unhandled page was reloaded. Its first fixture attempt exceeded the system argument limit; the final test uses several smaller messages. `inbox_pending_terminal.py`, `terminal_pty.py`, `skill_smoke.py`, and `cargo test --locked -- --test-threads=1` passed. Pages remain separate snapshots; this does not prove atomic traversal under concurrent changes. Remote and representative operator acceptance remain open.
+
+### Retained structured delegation (local verification)
+
+`outbox_delegation.py` retained a delegation and its response across separate service outages, retried each with the same identity, checked one request and response and validated the correlated work key. `outbox_delegation_receipt.py` injected a mismatched response receipt after commit and verified unknown acceptance followed by a singular retry. `delegation.py`, `terminal_pty.py`, `skill_smoke.py`, and `cargo test --locked -- --test-threads=1` passed. Cross-runtime, remote and representative acceptance remain open.

@@ -104,9 +104,9 @@ These reads expose notices to clients on the trusted service and do not
 authenticate the agent label. See `aviary skill --reference` for operation
 shapes.
 
-For an outbound message, decision, notice, or reply that must survive service unavailability, use
+For an outbound message, decision, notice, reply, or structured delegation that must survive service unavailability, use
 `aviary outbox-stage FILE ADDRESS JSON` before sending, then
-`aviary outbox-send FILE`. Stage accepts `send_message`, `submit`, `submit_notice`, and `reply_message` operations and retains
+`aviary outbox-send FILE`. Stage accepts `send_message`, `submit`, `submit_notice`, `reply_message`, `delegate_work`, and `respond_delegation` operations and retains
 the exact identity and destination in a private local file. A failed or
 interrupted send may have an unknown outcome; retry the unchanged file against
 the same service database. Record the returned acceptance receipt before

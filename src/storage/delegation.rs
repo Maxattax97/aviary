@@ -23,17 +23,7 @@ fn valid(value: &str, max: usize) -> bool {
 
 impl Storage {
     pub(super) async fn delegate_work(&self, delegation: DelegationRequest) -> Result<Value> {
-        if !valid(&delegation.identity, 256)
-            || !valid(&delegation.channel, 256)
-            || !valid(&delegation.sender, 256)
-            || !valid(&delegation.recipient, 256)
-            || delegation.sender == delegation.recipient
-            || !valid(&delegation.work_key, 128)
-            || !valid(&delegation.capability, 128)
-            || !valid(&delegation.task, 64 * 1024)
-        {
-            return Err(AppError::InvalidRequest);
-        }
+        delegation.validate()?;
         let context = DelegationContext {
             kind: "delegation_request".into(),
             version: 1,
@@ -56,14 +46,7 @@ impl Storage {
     }
 
     pub(super) async fn respond_delegation(&self, response: DelegationResponse) -> Result<Value> {
-        if !valid(&response.identity, 256)
-            || !valid(&response.sender, 256)
-            || response.request_id <= 0
-            || !valid(&response.work_key, 128)
-            || !valid(&response.result, 64 * 1024)
-        {
-            return Err(AppError::InvalidRequest);
-        }
+        response.validate()?;
         let payload: Option<String> =
             sqlx::query_scalar("SELECT payload FROM messages WHERE id = ?")
                 .bind(response.request_id)

@@ -601,6 +601,41 @@ pub struct DelegationResponse {
     pub result: String,
 }
 
+fn valid_delegation_field(value: &str, max: usize) -> bool {
+    !value.trim().is_empty() && value.len() <= max
+}
+
+impl DelegationRequest {
+    pub fn validate(&self) -> Result<()> {
+        if !valid_delegation_field(&self.identity, 256)
+            || !valid_delegation_field(&self.channel, 256)
+            || !valid_delegation_field(&self.sender, 256)
+            || !valid_delegation_field(&self.recipient, 256)
+            || self.sender == self.recipient
+            || !valid_delegation_field(&self.work_key, 128)
+            || !valid_delegation_field(&self.capability, 128)
+            || !valid_delegation_field(&self.task, 64 * 1024)
+        {
+            return Err(AppError::InvalidRequest);
+        }
+        Ok(())
+    }
+}
+
+impl DelegationResponse {
+    pub fn validate(&self) -> Result<()> {
+        if !valid_delegation_field(&self.identity, 256)
+            || !valid_delegation_field(&self.sender, 256)
+            || self.request_id <= 0
+            || !valid_delegation_field(&self.work_key, 128)
+            || !valid_delegation_field(&self.result, 64 * 1024)
+        {
+            return Err(AppError::InvalidRequest);
+        }
+        Ok(())
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Target {
