@@ -2954,3 +2954,7 @@ After two timeouts at the notice-dismissal assertion, `tests/terminal_pty.py` wa
 ### Shared-work outbox (SYS-094, SYS-095, SYS-096, SYS-133, 2026-12-12)
 
 `tests/outbox_shared_work.py` passed local offline submission and retry, single and multiple claims, partial completion, targeted recovery, stale claim reconciliation and retained results. `tests/outbox_receipt.py` passed a committed claim with malformed receipt and unchanged retry. The serialized locked Rust suite, `tests/terminal_pty.py`, and `tests/skill_smoke.py` passed. Remote, OS-crash and representative agent/operator acceptance remain open.
+
+### Retained work and status reports (SYS-097–099, SYS-133, 2026-12-12)
+
+`tests/outbox_work_reports.py` passed local offline staging, service recovery, matching retries and current overview data for agent status and project, shared and independent work reports; an old accepted status retry did not replace a newer report. `tests/outbox_receipt.py` rejected a mismatched committed status receipt and recovered it on unchanged retry. The locked serialized Rust suite, `tests/terminal_pty.py` and `tests/skill_smoke.py` passed. Remote and representative acceptance remain open; previously unaccepted reports are ordered by acceptance.

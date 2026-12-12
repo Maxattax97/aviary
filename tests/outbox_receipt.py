@@ -44,7 +44,10 @@ def main(kind="message"):
                     dealer.send(request["correlation"], request["operation"], version=2)
                     response = dealer.receive(version=2)
                     if attempt == 0:
-                        response["result"] = {"id": 0}  # service really committed
+                        if kind == "status":
+                            response["result"]["status"] = "wrong"  # committed, but mismatched receipt
+                        else:
+                            response["result"] = {"id": 0}  # service really committed
                     payload = json.dumps(response).encode()
                     route_buf = ctypes.create_string_buffer(route)
                     payload_buf = ctypes.create_string_buffer(payload)
@@ -67,6 +70,8 @@ def main(kind="message"):
             operation = {"op": "report_delivery_rejection", "report": {"identity": "rejection-retry", "sender": "a", "recipient": "b", "submission_identity": "failed-send", "context": "work-42", "reason": "explicit rejection"}}
         elif kind == "claim":
             operation = {"op": "claim_work", "id": work, "participant": "a", "identity": "claim-retry"}
+        elif kind == "status":
+            operation = {"op": "report_agent_status", "identity": "status-retry", "agent": "a", "status": "busy"}
         else:
             operation = {"op": "send_message", "message": {"identity": "receipt-retry", "channel": "team", "sender": "a", "target": {"kind": "participant", "name": "b"}, "body": "One delivery"}}
         assert command("outbox-stage", path, address, json.dumps(operation)).returncode == 0
@@ -80,7 +85,10 @@ def main(kind="message"):
         assert receipt["state"] == "accepted" and receipt["receipt"]["id"] > 0
         thread.join(10)
         assert not thread.is_alive() and not errors, errors
-        if kind == "claim":
+        if kind == "status":
+            agents = service.call({"op": "agent_status_page"})["agents"]
+            assert any(item["agent"] == "a" and item["status"] == "busy" for item in agents)
+        elif kind == "claim":
             item = service.call({"op": "get_work", "id": work})
             assert item["status"] == "claimed" and item["claimant"] == "a"
             assert receipt["receipt"]["id"] == work and receipt["receipt"]["current"]
@@ -96,3 +104,4 @@ if __name__ == "__main__":
     main()
     main(kind="rejection")
     main(kind="claim")
+    main(kind="status")

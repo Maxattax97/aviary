@@ -21,6 +21,21 @@ struct Entry {
     operation: Operation,
 }
 
+fn valid_text(value: &str, max: usize) -> bool {
+    !value.trim().is_empty() && value.len() <= max
+}
+
+fn valid_owners(owners: &[String]) -> bool {
+    !owners.is_empty()
+        && owners.len() <= 64
+        && owners.iter().all(|owner| valid_text(owner, 256))
+        && owners
+            .iter()
+            .collect::<std::collections::HashSet<_>>()
+            .len()
+            == owners.len()
+}
+
 fn validate(entry: &Entry) -> Result<()> {
     if entry.version != 1 || entry.address.trim().is_empty() || entry.address.len() > 1024 {
         return Err(AppError::InvalidRequest);
@@ -41,6 +56,69 @@ fn validate(entry: &Entry) -> Result<()> {
         Operation::DelegateWork { delegation, .. } => delegation.validate()?,
         Operation::RespondDelegation { response, .. } => response.validate()?,
         Operation::ReportDeliveryRejection { report } => report.validate()?,
+        Operation::ReportAgentStatus {
+            identity,
+            agent,
+            status,
+        } => {
+            if !valid_text(identity, 256) || !valid_text(agent, 256) || !valid_text(status, 4096) {
+                return Err(AppError::InvalidRequest);
+            }
+        }
+        Operation::ReportProjectWork {
+            identity,
+            project_id,
+            owners,
+            update,
+        } => {
+            if !valid_text(identity, 256)
+                || !valid_text(project_id, 128)
+                || !valid_owners(owners)
+                || !valid_text(update, 4096)
+            {
+                return Err(AppError::InvalidRequest);
+            }
+        }
+        Operation::ReportSharedWork {
+            identity,
+            id,
+            owners,
+            status,
+            update,
+            decision_id,
+        } => {
+            if !valid_text(identity, 256)
+                || *id <= 0
+                || !valid_owners(owners)
+                || !matches!(status.as_str(), "in_progress" | "blocked")
+                || !valid_text(update, 4096)
+                || decision_id.is_some_and(|id| id <= 0)
+            {
+                return Err(AppError::InvalidRequest);
+            }
+        }
+        Operation::ReportIndependentWork {
+            identity,
+            work_key,
+            description,
+            owners,
+            status,
+            update,
+            decision_id,
+        } => {
+            if !valid_text(identity, 256)
+                || !valid_text(work_key, 128)
+                || !valid_text(description, 4096)
+                || owners.as_ref().is_some_and(|owners| !valid_owners(owners))
+                || status.as_deref().is_some_and(|status| {
+                    !matches!(status, "in_progress" | "blocked" | "completed")
+                })
+                || !valid_text(update, 4096)
+                || decision_id.is_some_and(|id| id <= 0)
+            {
+                return Err(AppError::InvalidRequest);
+            }
+        }
         Operation::SubmitWork { work } => {
             if work.identity.is_empty()
                 || work.body.is_empty()
@@ -250,7 +328,49 @@ pub async fn send(path: PathBuf) -> Result<Value> {
     let entry: Entry = serde_json::from_slice(&bytes)?;
     validate(&entry)?;
     let receipt = network::call(&entry.address, &entry.operation).await?;
+    let valid_report = |expected: Value| {
+        receipt
+            .get("id")
+            .and_then(Value::as_i64)
+            .is_some_and(|id| id > 0)
+            && receipt.get("reported_at").and_then(Value::as_i64).is_some()
+            && expected.as_object().is_some_and(|fields| {
+                fields
+                    .iter()
+                    .all(|(key, value)| receipt.get(key) == Some(value))
+            })
+    };
     let valid = match &entry.operation {
+        Operation::ReportAgentStatus { agent, status, .. } => {
+            valid_report(json!({"agent":agent,"status":status}))
+        }
+        Operation::ReportProjectWork {
+            project_id,
+            owners,
+            update,
+            ..
+        } => valid_report(json!({"project_id":project_id,"owners":owners,"update":update})),
+        Operation::ReportSharedWork {
+            id,
+            owners,
+            status,
+            update,
+            decision_id,
+            ..
+        } => valid_report(
+            json!({"work_id":id,"owners":owners,"status":status,"update":update,"decision_id":decision_id}),
+        ),
+        Operation::ReportIndependentWork {
+            work_key,
+            description,
+            owners,
+            status,
+            update,
+            decision_id,
+            ..
+        } => valid_report(
+            json!({"work_key":work_key,"description":description,"owners":owners,"status":status,"update":update,"decision_id":decision_id}),
+        ),
         Operation::SendMessage { .. }
         | Operation::DelegateWork { .. }
         | Operation::SendFollowup { .. }

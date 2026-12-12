@@ -121,6 +121,12 @@ generation and participant for subsequent fenced actions. A retried claim's
 on a multiple-claim completion means other claims remain. Retrying an old
 receipt does not make its claim current again.
 
+The outbox can retain `report_agent_status`, `report_project_work`,
+`report_shared_work`, and `report_independent_work`. Deliver unaccepted updates
+for the same target in intended order: an older report first accepted after a
+newer one becomes the latest. Identical retries of an accepted report do not
+create another update. Referenced records are validated by the service on send.
+
 ## Standing approval records
 
 An operator can explicitly grant a standing approval for one exact participant
