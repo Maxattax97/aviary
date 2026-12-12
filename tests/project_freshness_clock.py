@@ -34,7 +34,7 @@ def main():
                 terminal.expect("Pending decisions")
                 terminal.send("p")
                 terminal.expect("blocked — blocked · fresh")
-                terminal.expect("unknown — in_progress · unknown")
+                terminal.expect("unknown — in progress · unknown")
                 set_time(first + 10)
                 terminal.expect("blocked — blocked · stale", timeout=5)
                 set_time(first - 1)

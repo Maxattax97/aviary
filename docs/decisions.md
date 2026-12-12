@@ -910,3 +910,8 @@ and deduplicates them, and reports an error after 1,000 pages. Pages are
 independent snapshots: concurrent changes can move or omit a record until a
 later refresh. The legacy unpaged `list_projects` operation is unchanged. The
 new terminal requires a service supporting the paged operation.
+
+Project rows reserve space for the plain status, freshness and priority before
+shortening a long ID; the selected detail shows the complete ID. Limit the
+visible project rows so details and navigation remain accessible on ordinary
+terminal heights. Full descriptions remain available in the details.

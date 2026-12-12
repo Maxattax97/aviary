@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
 """Exercise active-project ordering across bounded pages and in the terminal."""
+import os
+
 from support import Service, Terminal
 
 
@@ -33,6 +35,24 @@ def main():
             terminal.send("j" * 102)
             terminal.expect("item-102 — in progress · unknown · priority 1", timeout=20)
             terminal.expect("Project 102")
+            terminal.send("q")
+            terminal.expect("No decisions")
+            terminal.quit()
+    with Service() as service:
+        project_id = "long-project-identifier-123456"
+        service.call({"op": "create_project", "id": project_id,
+                      "description": "Narrow layout description", "status": "in_progress", "priority": 5})
+        service.call({"op": "report_project_work", "identity": "narrow-report", "project_id": project_id,
+                      "owners": ["a"], "update": "Working"})
+        with Terminal(service, columns=40, env=dict(os.environ, NO_COLOR="1"), args=["--stale-after", "2"]) as terminal:
+            terminal.expect("No decisions")
+            terminal.send("v")
+            terminal.expect("Pending decisions")
+            terminal.send("p")
+            terminal.expect("in progress · fresh · priority 5")
+            terminal.expect(project_id)
+            terminal.expect("Narrow layout description")
+            terminal.expect("in progress · stale · priority 5", timeout=6)
             terminal.send("q")
             terminal.expect("No decisions")
             terminal.quit()

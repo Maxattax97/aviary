@@ -957,7 +957,7 @@ fn project_detail_lines(project: &ProjectRecord, width: usize) -> Vec<String> {
     let decision = project
         .pending_decision
         .map_or_else(|| "none".to_owned(), |id| format!("#{id}"));
-    let detail = format!("{}\nOwners: {owners}\nLatest update: {update}\nReported: {time}\nPending decision: {decision}\nAssociated decisions: {}", safe(&project.description), project.decision_count);
+    let detail = format!("Project: {}\n{}\nOwners: {owners}\nLatest update: {update}\nReported: {time}\nPending decision: {decision}\nAssociated decisions: {}", safe(&project.id), safe(&project.description), project.decision_count);
     detail
         .lines()
         .flat_map(|line| {
@@ -966,6 +966,36 @@ fn project_detail_lines(project: &ProjectRecord, width: usize) -> Vec<String> {
                 .map(|(text, _)| text)
         })
         .collect()
+}
+
+fn project_row(project: &ProjectRecord, selected: bool, freshness: &str, width: usize) -> String {
+    let status = match project.status.as_str() {
+        "in_progress" => "in progress",
+        "blocked" => "blocked",
+        other => other,
+    };
+    let suffix = format!(
+        " — {} · {freshness} · priority {}",
+        safe(status),
+        project.priority
+    );
+    let available = width.saturating_sub(2 + UnicodeWidthStr::width(suffix.as_str()));
+    let id = safe(&project.id);
+    let mut visible = String::new();
+    if UnicodeWidthStr::width(id.as_str()) <= available {
+        visible.push_str(&id);
+    } else if available > 0 {
+        for grapheme in id.graphemes(true) {
+            if UnicodeWidthStr::width(visible.as_str()) + UnicodeWidthStr::width(grapheme)
+                >= available
+            {
+                break;
+            }
+            visible.push_str(grapheme);
+        }
+        visible.push('…');
+    }
+    format!("{}{visible}{suffix}", if selected { "> " } else { "  " })
 }
 
 #[derive(serde::Deserialize)]
@@ -1398,7 +1428,7 @@ impl OverviewView {
             terminal::size()
                 .map(|(_, rows)| rows)
                 .unwrap_or(24)
-                .saturating_sub(10)
+                .saturating_sub(12)
                 / 2,
         )
         .max(1);
@@ -4251,7 +4281,7 @@ impl View {
                         terminal::size()
                             .map(|(_, rows)| rows)
                             .unwrap_or(24)
-                            .saturating_sub(10)
+                            .saturating_sub(12)
                             / 2,
                     )
                     .max(1);
@@ -4280,7 +4310,7 @@ impl View {
                         terminal::size()
                             .map(|(_, rows)| rows)
                             .unwrap_or(24)
-                            .saturating_sub(10)
+                            .saturating_sub(12)
                             / 2,
                     )
                     .max(1);
@@ -7190,7 +7220,7 @@ Ctrl-G opens help anywhere; Ctrl-C quits";
                         terminal::size()
                             .map(|(_, rows)| rows)
                             .unwrap_or(24)
-                            .saturating_sub(10)
+                            .saturating_sub(12)
                             / 2,
                     )
                     .max(1);
@@ -7210,22 +7240,14 @@ Ctrl-G opens help anywhere; Ctrl-C quits";
                             WorkFreshness::Stale => "stale",
                             WorkFreshness::Unknown => "unknown",
                         };
-                        let status = match project.status.as_str() {
-                            "in_progress" => "in progress",
-                            "blocked" => "blocked",
-                            other => other,
-                        };
                         println!(
-                            "{}{} — {} · {} · priority {}",
-                            if absolute == overview.project_selected {
-                                "> "
-                            } else {
-                                "  "
-                            },
-                            safe(&project.id),
-                            safe(status),
-                            freshness,
-                            project.priority
+                            "{}",
+                            project_row(
+                                project,
+                                absolute == overview.project_selected,
+                                freshness,
+                                usize::from(screen.size()?.width)
+                            )
                         );
                         println!("  {}", preview(&project.description));
                     }

@@ -2520,3 +2520,15 @@ The pages are independent snapshots, not a consistent concurrent scan. The
 terminal currently loads the full paged result (up to 1,000 pages) before
 display. Narrow monochrome layout, long identifiers, all freshness cases and
 representative operator acceptance remain to be checked; T-154 remains OPEN.
+
+## Project row readability (SYS-145, 2026-12-12)
+
+`tests/project_priority_page.py` passed at 80 columns across two service pages
+and at 40 columns with `NO_COLOR=1`, a long project ID, a visible description,
+and fresh-to-stale transition. The complete ID remained visible in selected
+details. `tests/project_work.py`, `tests/project_freshness.py` and
+`tests/project_freshness_clock.py` passed after the row and capacity changes,
+as did the binary unit suite. The full `cargo test --locked`, terminal and skill
+smokes passed before the final capacity adjustment. Extremely narrow terminals,
+concurrent paging changes and representative operator review remain open;
+T-154 is not certified.

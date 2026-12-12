@@ -126,17 +126,21 @@ class Terminal:
         cwd: Path | None = None,
         env: dict[str, str] | None = None,
         args: list[str] | None = None,
+        columns: int = 80,
+        rows: int = 24,
     ) -> None:
         self.service = service
         self.cwd = cwd
         self.env = env
         self.args = args or []
+        self.columns = columns
+        self.rows = rows
 
     def __enter__(self) -> Terminal:
         self.master, self.slave = pty.openpty()
-        fcntl.ioctl(self.slave, termios.TIOCSWINSZ, struct.pack("HHHH", 24, 80, 0, 0))
+        fcntl.ioctl(self.slave, termios.TIOCSWINSZ, struct.pack("HHHH", self.rows, self.columns, 0, 0))
         self.settings = termios.tcgetattr(self.slave)
-        self.screen = [[" "] * 80 for _ in range(24)]
+        self.screen = [[" "] * self.columns for _ in range(self.rows)]
         self.cursor = [0, 0]
         self.pending = ""
         self.awaiting_update = False
@@ -173,7 +177,7 @@ class Terminal:
                     parts = args.split(";")
                     self.cursor = [int(parts[0] or 1) - 1, int(parts[1] or 1) - 1 if len(parts) > 1 else 0]
                 elif command == "J" and args == "2":
-                    self.screen = [[" "] * 80 for _ in range(24)]
+                    self.screen = [[" "] * self.columns for _ in range(self.rows)]
                 continue
             char, self.pending = self.pending[0], self.pending[1:]
             row, col = self.cursor
@@ -184,12 +188,12 @@ class Terminal:
             elif ord(char) >= 32:
                 width = 0 if unicodedata.combining(char) else (2 if unicodedata.east_asian_width(char) in ("W", "F") else 1)
                 if width == 0:
-                    if 0 <= row < 24 and 0 < col <= 80:
+                    if 0 <= row < self.rows and 0 < col <= self.columns:
                         self.screen[row][col - 1] += char
                     continue
-                if 0 <= row < 24 and 0 <= col < 80:
+                if 0 <= row < self.rows and 0 <= col < self.columns:
                     self.screen[row][col] = char
-                    if width == 2 and col + 1 < 80:
+                    if width == 2 and col + 1 < self.columns:
                         self.screen[row][col + 1] = ""
                 self.cursor[1] += width
 
