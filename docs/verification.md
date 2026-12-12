@@ -2794,3 +2794,7 @@ An intermittent correction-terminal exit was reproduced as a panic when an earli
 ### Operator handling with linked reply (local verification)
 
 `inbox_handle_reply_terminal.py` exercised a reviewed group-message handling reply, independent state for another recipient, linked history, identical retry and service restart. `inbox_handle_reply_lost_ack.py` dropped the first acknowledgment after commit, verified the uncertain draft remained unchanged, and retried the same operation to obtain one reply. `inbox_handling_terminal.py`, `terminal_pty.py`, `skill_smoke.py`, and `cargo test --locked -- --test-threads=1` passed. Remote and representative operator acceptance remain open.
+
+### Retained decisions, notices and replies (local verification)
+
+`outbox_communications.py` staged each communication during a local service outage, retried after recovery, checked one retained result and identical receipts, and rejected an invalid reply before publication. Its first run reached the checks but used the wrong decision-read response shape; the corrected run passed. `outbox_reply_receipt.py` injected a mismatched committed reply receipt and verified unknown acceptance followed by a singular retry. `outbox_receipt.py`, `outbox.py`, `terminal_pty.py`, `skill_smoke.py`, and `cargo test --locked -- --test-threads=1` passed. Remote and broader platform acceptance remain open.

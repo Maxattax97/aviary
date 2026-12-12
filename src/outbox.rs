@@ -1,4 +1,4 @@
-//! Explicitly retained, retryable outbound direct and group messages.
+//! Explicitly retained, retryable outbound communications.
 
 use crate::{
     error::{AppError, Result},
@@ -25,16 +25,39 @@ fn validate(entry: &Entry) -> Result<()> {
     if entry.version != 1 || entry.address.trim().is_empty() || entry.address.len() > 1024 {
         return Err(AppError::InvalidRequest);
     }
-    let Operation::SendMessage { message } = &entry.operation else {
-        return Err(AppError::InvalidRequest);
-    };
-    if message.identity.is_empty()
-        || message.channel.is_empty()
-        || message.sender.is_empty()
-        || message.body.is_empty()
-        || message.expects_reply && !matches!(message.target, Target::Participant { .. })
-    {
-        return Err(AppError::InvalidRequest);
+    match &entry.operation {
+        Operation::SendMessage { message } => {
+            if message.identity.is_empty()
+                || message.channel.is_empty()
+                || message.sender.is_empty()
+                || message.body.is_empty()
+                || matches!(&message.target, Target::Participant { name } if name.is_empty())
+                || message.expects_reply && !matches!(message.target, Target::Participant { .. })
+            {
+                return Err(AppError::InvalidRequest);
+            }
+        }
+        Operation::Submit { request } => request.validate()?,
+        Operation::SubmitNotice { notice } => {
+            if notice.identity.is_empty()
+                || notice.agent.is_empty()
+                || notice.work.is_empty()
+                || notice.result.is_empty()
+                || notice.priority.is_some_and(|p| p > 5)
+            {
+                return Err(AppError::InvalidRequest);
+            }
+        }
+        Operation::ReplyMessage { reply } => {
+            if reply.identity.is_empty()
+                || reply.request_id <= 0
+                || reply.sender.is_empty()
+                || reply.body.is_empty()
+            {
+                return Err(AppError::InvalidRequest);
+            }
+        }
+        _ => return Err(AppError::InvalidRequest),
     }
     // Leave ample space for the request envelope and its fixed correlation identifier.
     if serde_json::to_vec(&entry.operation)?.len() + 128 > MAX_MESSAGE_BYTES as usize {
@@ -95,9 +118,21 @@ pub async fn send(path: PathBuf) -> Result<Value> {
     let entry: Entry = serde_json::from_slice(&bytes)?;
     validate(&entry)?;
     let receipt = network::call(&entry.address, &entry.operation).await?;
-    if !crate::protocol::valid_message_ack(&receipt) {
+    let valid = match &entry.operation {
+        Operation::SendMessage { .. } => crate::protocol::valid_message_ack(&receipt),
+        Operation::ReplyMessage { reply } => {
+            crate::protocol::valid_message_ack(&receipt)
+                && receipt.get("request_id").and_then(Value::as_i64) == Some(reply.request_id)
+        }
+        Operation::Submit { .. } | Operation::SubmitNotice { .. } => receipt
+            .get("id")
+            .and_then(Value::as_i64)
+            .is_some_and(|id| id > 0),
+        _ => false,
+    };
+    if !valid {
         return Err(AppError::Task(
-            "invalid message receipt; acceptance unknown, retry the unchanged outbox file".into(),
+            "invalid receipt; acceptance unknown, retry the unchanged outbox file".into(),
         ));
     }
     Ok(json!({"state":"accepted", "receipt":receipt}))
