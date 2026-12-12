@@ -2746,3 +2746,7 @@ L-10.1 remains OPEN.
 ### Terminal source activity and feedback (2026-12-12)
 
 `python3 tests/source_attention_terminal.py` passed local terminal source ordering and separate counts, explicit mark and clear, reconnect and two-page traversal of 101 sources. The `uncertain_source_feedback_retry_preserves_identity_and_fields` Rust test checked the locked retry draft. `cargo test --locked -- --test-threads=1`, `tests/communication_terminal.py`, `tests/overview_terminal.py`, `tests/terminal_pty.py` and `tests/skill_smoke.py` passed. Counts are lifetime retained records rather than rates or automatic judgments; representative operator and remote acceptance remain open. L-09.1 / T-138 are not certified.
+
+### Per-instruction identity and channel overrides (2026-12-12)
+
+`tests/composer_overrides.py` passed local explicit identity, channel and recipient edits, empty-channel rejection, cancellation, full routing review and exact resulting recipient message. `AVIARY_TEST_OVERRIDES=1 AVIARY_TEST_NARROW=1 python3 tests/terminal_lost_ack.py` dropped a committed receipt in a 40-column PTY, checked locked override fields and recovered with the identical identity and payload without duplication. Named and long recipient tests, `cargo test --locked -- --test-threads=1`, `tests/terminal_pty.py` and `tests/skill_smoke.py` passed. Representative operator, remote and broader terminal acceptance remain open; L-16 / T-128 are not certified.

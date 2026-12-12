@@ -2282,6 +2282,8 @@ struct Composer {
     selection_anchor: Option<usize>,
     confirm_discard: bool,
     target_draft: Option<String>,
+    target_edit_field: usize,
+    routing_review: bool,
     target_cursor: usize,
     target_selection_anchor: Option<usize>,
     destination_review: Option<usize>,
@@ -2338,9 +2340,21 @@ impl Composer {
         }
     }
     fn destination_pages(&self) -> Vec<String> {
-        let escaped: String = self
-            .named_destination()
-            .unwrap_or("")
+        let reviewed = if self.routing_review {
+            format!(
+                "Identity: {}\nChannel: {}\nRecipient: {}",
+                self.fields[0],
+                self.fields[1],
+                if self.fields[2].is_empty() {
+                    "(group)"
+                } else {
+                    &self.fields[2]
+                }
+            )
+        } else {
+            self.named_destination().unwrap_or("").to_owned()
+        };
+        let escaped: String = reviewed
             .chars()
             .map(|ch| {
                 if ch == ' ' {
@@ -3839,10 +3853,13 @@ impl View {
                     match key.code {
                         KeyCode::Esc => composer.target_draft = None,
                         KeyCode::Enter if !target.trim().is_empty() => {
-                            composer.fields[2] = target.clone();
+                            composer.fields[composer.target_edit_field] = target.clone();
                             composer.target_draft = None;
                         }
-                        KeyCode::Char('d') if key.modifiers.contains(KeyModifiers::CONTROL) => {
+                        KeyCode::Char('d')
+                            if key.modifiers.contains(KeyModifiers::CONTROL)
+                                && composer.target_edit_field == 2 =>
+                        {
                             composer.fields[2].clear();
                             composer.target_draft = None;
                         }
@@ -3880,14 +3897,40 @@ impl View {
                             && composer.source_feedback.is_none()
                             && composer.error.is_none() =>
                     {
+                        composer.target_edit_field = 2;
                         composer.target_draft = Some(composer.fields[2].clone());
                         composer.target_cursor = composer.fields[2].graphemes(true).count();
                         composer.target_selection_anchor = None;
+                    }
+                    KeyCode::Char('y') | KeyCode::Char('b')
+                        if key.modifiers.contains(KeyModifiers::CONTROL)
+                            && !composer.shared_work
+                            && composer.followup.is_none()
+                            && composer.correction.is_none()
+                            && composer.source_feedback.is_none()
+                            && composer.error.is_none() =>
+                    {
+                        let field = if key.code == KeyCode::Char('y') { 0 } else { 1 };
+                        composer.target_edit_field = field;
+                        composer.target_draft = Some(composer.fields[field].clone());
+                        composer.target_cursor = composer.fields[field].graphemes(true).count();
+                        composer.target_selection_anchor = None;
+                    }
+                    KeyCode::Char('p')
+                        if key.modifiers.contains(KeyModifiers::CONTROL)
+                            && !composer.shared_work
+                            && composer.followup.is_none()
+                            && composer.correction.is_none()
+                            && composer.source_feedback.is_none() =>
+                    {
+                        composer.routing_review = true;
+                        composer.destination_review = Some(0);
                     }
                     KeyCode::Char('r')
                         if key.modifiers.contains(KeyModifiers::CONTROL)
                             && composer.named_destination().is_some() =>
                     {
+                        composer.routing_review = false;
                         composer.destination_review = Some(0);
                     }
                     KeyCode::Enter => {
@@ -6337,7 +6380,7 @@ pub async fn terminal(address: &str, stale_after: u64) -> Result<()> {
                             composer.error = Some(match error {
                                 crate::error::AppError::Remote(message) if matches!(message.as_str(), "invalid request" | "identity conflict" | "request not found" | "request already answered" | "invalid option") => {
                                     if composer.reply_to.is_none() && !composer.shared_work && composer.correction.is_none() && composer.source_feedback.is_none() && composer.followup.is_none() && message == "invalid request" {
-                                        format!("Rejected: {message}. Ensure channel all includes operator and the selected recipient(s).")
+                                        format!("Rejected: {message}. Ensure the selected channel includes operator and the selected recipient(s).")
                                     } else { format!("Rejected: {message}") }
                                 },
                                 other => format!("Unconfirmed: {other}; it may have been accepted."),
@@ -6629,6 +6672,17 @@ fn preview_at(text: &str, width: u16) -> String {
     result
 }
 
+fn named_channel_destination_line(channel: &str, recipient: &str, width: u16) -> String {
+    if channel == "all" {
+        return named_destination_line(recipient, width);
+    }
+    format!(
+        "Destination: {} · {}",
+        preview_at(channel, width / 2),
+        preview_at(recipient, width / 2)
+    )
+}
+
 fn named_destination_line(recipient: &str, width: u16) -> String {
     let prefix = "Destination: all · ";
     let width = if width == 0 { 80 } else { width };
@@ -6665,11 +6719,17 @@ fn uncertain_discard_text(composer: &Composer, width: u16) -> String {
     } else if composer.shared_work {
         "shared work queue all · service policy".to_owned()
     } else if composer.fields[2].is_empty() {
-        "all · group".to_owned()
+        format!("{} · group", preview_at(&composer.fields[1], width))
     } else {
-        format!("all · {}", preview_at(&composer.fields[2], width))
+        format!(
+            "{} · {}",
+            preview_at(&composer.fields[1], width / 2),
+            preview_at(&composer.fields[2], width / 2)
+        )
     };
-    let label = if composer.correction.is_some() {
+    let label = if composer.source_feedback.is_some() {
+        "source feedback"
+    } else if composer.correction.is_some() {
         "correction"
     } else if composer.shared_work {
         "shared work"
@@ -6678,7 +6738,11 @@ fn uncertain_discard_text(composer: &Composer, width: u16) -> String {
     };
     let mut text = format!("Discard this uncertain {label}?\nDestination: {destination}\nID: {}\ny discards; any other key keeps it.", safe(&composer.fields[0]));
     if composer.named_destination().is_some() {
-        text.push_str("\nKeep, then Ctrl-R for full recipient.");
+        text.push_str(if composer.source_feedback.is_some() {
+            "\nKeep, then Ctrl-R for full source."
+        } else {
+            "\nKeep, then Ctrl-R for full recipient."
+        });
     }
     text
 }
@@ -7378,7 +7442,7 @@ d defer; U retry unconfirmed deferral; p importance; c context; o answer detail
 r resurfacing; a acknowledge due item; A retry unconfirmed acknowledgment
 Tab focus; d defers to queue bottom
 i inbox; n notices; m instruction; w shared work
-Instruction: Ctrl-T recipient; Ctrl-D selects group; Ctrl-R shows full recipient
+Instruction: Ctrl-T recipient; Ctrl-D group; Ctrl-Y identity; Ctrl-B channel; Ctrl-P routing; Ctrl-R recipient
 v overview; p projects; s shared work; i independent work; w awaiting responses; z sources; a agent status
 Projects: managed records with status and priority, possibly linked to decisions
 Shared work: claimable queue items; multiple agents may contribute
@@ -7437,7 +7501,9 @@ Ctrl-G opens help anywhere; Ctrl-C quits";
             if let Some(page) = composer.destination_review {
                 let pages = composer.destination_pages();
                 let page = page.min(pages.len().saturating_sub(1));
-                let label = if composer.source_feedback.is_some() {
+                let label = if composer.routing_review {
+                    "Full routing and identity"
+                } else if composer.source_feedback.is_some() {
                     "Full source"
                 } else {
                     "Full recipient"
@@ -7454,7 +7520,21 @@ Ctrl-G opens help anywhere; Ctrl-C quits";
                     width.saturating_sub(6),
                 );
                 let row = output.lines().count() + 1;
-                println!("Choose recipient on channel all\r\nName: {visible}\r\nEnter selects a nonempty name; Ctrl-D selects group; Esc cancels.");
+                let (title, hint) = match composer.target_edit_field {
+                    0 => (
+                        "Edit submission identity",
+                        "Enter selects a nonempty identity; Esc cancels.",
+                    ),
+                    1 => (
+                        "Edit channel",
+                        "Enter selects a nonempty channel; Esc cancels.",
+                    ),
+                    _ => (
+                        "Choose recipient",
+                        "Enter selects a nonempty name; Ctrl-D selects group; Esc cancels.",
+                    ),
+                };
+                println!("{title}\r\nName: {visible}\r\n{hint}");
                 return render_with_cursor(
                     screen,
                     view,
@@ -7520,11 +7600,18 @@ Ctrl-G opens help anywhere; Ctrl-C quits";
                     (
                         "Compose instruction",
                         if composer.fields[2].is_empty() {
-                            "Destination: all · group".to_owned()
+                            format!(
+                                "Destination: {} · group",
+                                preview_at(&composer.fields[1], width)
+                            )
                         } else {
-                            named_destination_line(&composer.fields[2], width)
+                            named_channel_destination_line(
+                                &composer.fields[1],
+                                &composer.fields[2],
+                                width,
+                            )
                         },
-                        "Ctrl-T chooses recipient; group is default".to_owned(),
+                        format!("Identity: {}", preview_at(&composer.fields[0], width)),
                     )
                 };
             let body_row = output.lines().count() + 3;
@@ -7536,6 +7623,13 @@ Ctrl-G opens help anywhere; Ctrl-C quits";
                     "Enter sends; Ctrl-N newline; ←/→ moves; Esc discards."
                 }
             );
+            if composer.followup.is_none()
+                && composer.correction.is_none()
+                && composer.source_feedback.is_none()
+                && !composer.shared_work
+            {
+                println!("Ctrl-T recipient · Ctrl-Y identity · Ctrl-B channel · Ctrl-P details");
+            }
             if composer.named_destination().is_some() {
                 println!(
                     "{}",

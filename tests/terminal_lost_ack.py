@@ -17,9 +17,12 @@ from zeromq_interop import Dealer, ZMQ_LINGER, ZMQ_RCVTIMEO
 
 
 def main() -> None:
-    directed = bool(os.environ.get("AVIARY_TEST_DIRECT"))
+    overrides = bool(os.environ.get("AVIARY_TEST_OVERRIDES"))
+    directed = overrides or bool(os.environ.get("AVIARY_TEST_DIRECT"))
     with Service() as service:
         service.call({"op": "create_channel", "channel": {"name": "all", "members": ["operator", "worker"]}})
+        if overrides:
+            service.call({"op": "create_channel", "channel": {"name": "team", "members": ["operator", "worker"]}})
         with socket.socket() as port:
             port.bind(("127.0.0.1", 0))
             address = f"127.0.0.1:{port.getsockname()[1]}"
@@ -86,18 +89,28 @@ def main() -> None:
                 terminal.expect("No decisions")
                 terminal.send("m")
                 terminal.expect("Compose instruction")
+                if overrides:
+                    terminal.send("\x02")
+                    terminal.expect("Edit channel")
+                    terminal.send("\x7f" * 3 + "team\r")
+                    terminal.send("\x19")
+                    terminal.expect("Edit submission identity")
+                    terminal.send("\x7f" * 100 + "override-retry-id\r")
                 if directed:
                     terminal.send("\x14")
                     terminal.expect("Choose recipient")
                     terminal.send("worker\r")
-                    terminal.expect("Destination: all · worker")
+                    terminal.expect("Destination: team · worker" if overrides else "Destination: all · worker")
                 terminal.send("Commit once")
-                terminal.expect("Destination: all")
+                terminal.expect("Destination: team" if overrides else "Destination: all")
                 terminal.send("\r")
                 terminal.expect("Action in progress")
                 assert dropped.wait(5)
                 terminal.send("\r")  # ignored while the first action is pending
                 terminal.expect("Unconfirmed:", timeout=16)
+                if overrides:
+                    terminal.send("\x02\x19")
+                    terminal.expect("Unconfirmed:")
                 time.sleep(0.6)
                 assert len(calls) == 1
                 terminal.send("\x0f")  # suspend without resubmitting
@@ -115,6 +128,8 @@ def main() -> None:
                 terminal.expect("No decisions")
                 terminal.send("q")
                 terminal.expect("Discard this")
+                if overrides:
+                    terminal.expect("team")
                 terminal.expect(calls[0]["identity"])
                 terminal.expect("y discards")
                 terminal.send("n")
@@ -143,6 +158,8 @@ def main() -> None:
                             break
                 assert expired, "success notification did not disappear"
                 assert len(calls) == 2 and calls[0] == calls[1]
+                if overrides:
+                    assert calls[0]["identity"] == "override-retry-id" and calls[0]["channel"] == "team"
                 if directed:
                     assert calls[0]["target"] == {"kind": "participant", "name": "worker"}
                 assert len(service.call({"op": "inbox", "participant": "worker"})["messages"]) == 1
