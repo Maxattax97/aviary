@@ -2510,7 +2510,22 @@ fn spawn_terminal_input(sender: mpsc::Sender<io::Result<Event>>) -> tokio::task:
     })
 }
 
-fn edit_in_external_editor(draft: &str) -> io::Result<String> {
+async fn edit_in_external_editor(
+    draft: &str,
+    interrupt: &mut tokio::signal::unix::Signal,
+    terminate: &mut tokio::signal::unix::Signal,
+) -> (io::Result<String>, bool) {
+    let mut interrupted = false;
+    let result = edit_in_external_editor_inner(draft, interrupt, terminate, &mut interrupted).await;
+    (result, interrupted)
+}
+
+async fn edit_in_external_editor_inner(
+    draft: &str,
+    interrupt: &mut tokio::signal::unix::Signal,
+    terminate: &mut tokio::signal::unix::Signal,
+    interrupted: &mut bool,
+) -> io::Result<String> {
     use std::os::unix::fs::OpenOptionsExt;
     let editor = std::env::var_os("VISUAL")
         .filter(|v| !v.is_empty())
@@ -2533,10 +2548,26 @@ fn edit_in_external_editor(draft: &str) -> io::Result<String> {
         .create_new(true)
         .mode(0o600)
         .open(&path)?;
-    let result = (|| {
+    let result = async {
         file.write_all(draft.as_bytes())?;
         drop(file);
-        let status = Command::new(editor).arg(&path).status()?;
+        let mut child = tokio::process::Command::new(editor)
+            .arg(&path)
+            .kill_on_drop(true)
+            .spawn()?;
+        let status = tokio::select! {
+            result = child.wait() => result?,
+            _ = interrupt.recv() => {
+                *interrupted = true;
+                let _ = child.kill().await;
+                return Err(io::Error::new(io::ErrorKind::Interrupted, "editor interrupted"));
+            }
+            _ = terminate.recv() => {
+                *interrupted = true;
+                let _ = child.kill().await;
+                return Err(io::Error::new(io::ErrorKind::Interrupted, "editor terminated"));
+            }
+        };
         if !status.success() {
             return Err(io::Error::other("editor canceled or exited unsuccessfully"));
         }
@@ -2548,7 +2579,8 @@ fn edit_in_external_editor(draft: &str) -> io::Result<String> {
             return Err(io::Error::other("edited draft exceeds 1 MiB"));
         }
         String::from_utf8(bytes).map_err(|_| io::Error::other("edited draft is not UTF-8"))
-    })();
+    }
+    .await;
     let cleanup = std::fs::remove_file(&path);
     match (result, cleanup) {
         (Ok(text), Ok(())) => Ok(text),
@@ -6857,7 +6889,8 @@ pub async fn terminal(address: &str, stale_after: u64) -> Result<()> {
                         while receiver.try_recv().is_ok() {}
                         execute!(io::stdout(), DisableBracketedPaste, DisableMouseCapture, terminal::LeaveAlternateScreen, SetCursorStyle::DefaultUserShape, Show)?;
                         terminal::disable_raw_mode()?;
-                        let edited = edit_in_external_editor(&draft);
+                        let (edited, interrupted) = edit_in_external_editor(&draft, &mut interrupt, &mut terminate).await;
+                        if interrupted { return Ok(()); }
                         terminal::enable_raw_mode()?;
                         execute!(io::stdout(), terminal::EnterAlternateScreen, EnableMouseCapture, EnableBracketedPaste, SetCursorStyle::SteadyBlock)?;
                         guard.input = Some(spawn_terminal_input(sender.clone()));

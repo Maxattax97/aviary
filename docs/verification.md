@@ -2814,3 +2814,7 @@ An intermittent correction-terminal exit was reproduced as a panic when an earli
 ### External editor drafts (local verification)
 
 `external_editor_terminal.py` exercised an interactive editor handoff and return, nonzero cancellation and failure, invalid UTF-8, custom-answer submission, reply editing, and ordinary temporary-file cleanup. The first test exposed hidden editor feedback; the corrected interface and test passed. `terminal_pty.py`, `terminal_signals.py`, `skill_smoke.py`, and `cargo test --locked -- --test-threads=1` passed. Signal checks cover ordinary terminal use, not termination while an editor is running. Real editor/terminal combinations, abrupt termination cleanup, other platforms and representative operator acceptance remain open.
+
+### External editor interruption (local verification)
+
+`external_editor_signals.py` sent SIGINT and SIGTERM to the terminal while a directly launched editor process was running; both stopped and reaped that process, restored terminal settings and removed the draft file without submitting. `external_editor_terminal.py`, `terminal_signals.py`, `terminal_pty.py`, `skill_smoke.py`, and `cargo test --locked -- --test-threads=1` passed. Attempts to automate a Vim round trip in the pseudo-terminal did not complete, so real-editor compatibility remains unverified. Descendant process trees, uncatchable termination, other platforms and representative operator acceptance remain open.
