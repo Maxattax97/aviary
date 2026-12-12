@@ -6237,6 +6237,147 @@ fn refresh_notice(view: &View, width: u16) -> Option<String> {
 }
 
 // Called only for correction rows validated by fetch_history.
+fn history_record_text(item: &serde_json::Value, kind: HistoryKind, fallback_id: i64) -> String {
+    use std::fmt::Write as _;
+    let id = item
+        .get("id")
+        .and_then(serde_json::Value::as_i64)
+        .unwrap_or(fallback_id);
+    let (label, payload_key) = match kind {
+        HistoryKind::Decision => ("Decision", "request"),
+        HistoryKind::Message => ("Message", "message"),
+        HistoryKind::Notice => ("Notice", "notice"),
+    };
+    let payload = &item[payload_key];
+    let field = |key: &str| {
+        payload
+            .get(key)
+            .and_then(serde_json::Value::as_str)
+            .map(safe_multiline)
+    };
+    let mut text = format!("{label} #{id}\n");
+    let mut line = |label: &str, value: Option<String>| {
+        if let Some(value) = value {
+            let _ = writeln!(text, "{label}: {value}");
+        }
+    };
+    line("Identity", field("identity"));
+    match kind {
+        HistoryKind::Decision => {
+            line("From", field("agent"));
+            line("Question", field("question"));
+            line("Explanation", field("explanation"));
+            line("Context", field("context"));
+            line(
+                "Action details (escaped)",
+                payload
+                    .get("action_detail")
+                    .and_then(serde_json::Value::as_str)
+                    .map(|s| s.escape_debug().to_string()),
+            );
+            if let Some(options) = payload.get("options").and_then(serde_json::Value::as_array) {
+                for (index, option) in options.iter().enumerate() {
+                    line(
+                        &format!("Option {}", index + 1),
+                        option.as_str().map(safe_multiline),
+                    );
+                }
+            }
+            line(
+                "Recommended option",
+                payload
+                    .get("recommendation")
+                    .and_then(serde_json::Value::as_u64)
+                    .map(|index| index.saturating_add(1).to_string()),
+            );
+            line("Recommendation reason", field("reason"));
+        }
+        HistoryKind::Message => {
+            line("From", field("sender"));
+            line("Channel", field("channel"));
+            let target = &payload["target"];
+            let destination = match target.get("kind").and_then(serde_json::Value::as_str) {
+                Some("participant") => target
+                    .get("name")
+                    .and_then(serde_json::Value::as_str)
+                    .map(safe),
+                Some("group") => Some("group".to_owned()),
+                _ => Some("unknown".to_owned()),
+            };
+            line("To", destination);
+            line("Message", field("body"));
+            line("Context", field("context"));
+            line(
+                "Expects reply",
+                payload
+                    .get("expects_reply")
+                    .and_then(serde_json::Value::as_bool)
+                    .map(|value| if value { "yes" } else { "no" }.to_owned()),
+            );
+        }
+        HistoryKind::Notice => {
+            line("From", field("agent"));
+            line("Work", field("work"));
+            line("Result", field("result"));
+            line(
+                "Priority",
+                payload
+                    .get("priority")
+                    .and_then(serde_json::Value::as_u64)
+                    .map(|value| value.to_string()),
+            );
+        }
+    }
+    line("Activity", field("activity"));
+    line(
+        "Received",
+        item.get("received_at")
+            .and_then(serde_json::Value::as_i64)
+            .and_then(format_receipt_time),
+    );
+    if kind == HistoryKind::Decision {
+        line(
+            "Importance",
+            item.get("importance")
+                .or_else(|| payload.get("importance"))
+                .and_then(serde_json::Value::as_u64)
+                .map(|value| value.to_string()),
+        );
+        line(
+            "Project",
+            item.get("project_id")
+                .and_then(serde_json::Value::as_str)
+                .map(safe),
+        );
+        let answer = match item.get("answer") {
+            Some(value) if value.is_null() => "pending".to_owned(),
+            Some(value) => value
+                .get("value")
+                .and_then(serde_json::Value::as_str)
+                .map_or_else(|| "unavailable".to_owned(), safe_multiline),
+            None => "unavailable".to_owned(),
+        };
+        line("Answer", Some(answer));
+    }
+    if kind == HistoryKind::Notice {
+        line(
+            "State",
+            item.get("dismissed")
+                .and_then(serde_json::Value::as_bool)
+                .map(|dismissed| if dismissed { "dismissed" } else { "open" }.to_owned()),
+        );
+    }
+    if kind == HistoryKind::Message {
+        line(
+            "Reply to message",
+            item.get("reply_to")
+                .and_then(serde_json::Value::as_i64)
+                .map(|id| format!("#{id}")),
+        );
+    }
+    text.trim_end().to_owned()
+}
+
 fn correction_history_text(item: &serde_json::Value) -> String {
     let id = item["id"].as_i64().expect("validated correction has an id");
     let recipient = item["recipient"]
@@ -6998,7 +7139,16 @@ Ctrl-G opens help anywhere; Ctrl-C quits";
                         )
                     )
                 } else {
-                    safe(&item.to_string())
+                    let kind = if history.section == 4 {
+                        history.kind
+                    } else {
+                        match history.section {
+                            0 => HistoryKind::Decision,
+                            1 => HistoryKind::Message,
+                            _ => HistoryKind::Notice,
+                        }
+                    };
+                    history_record_text(item, kind, history.id)
                 }
             })
             .collect::<Vec<_>>()
@@ -7046,7 +7196,12 @@ Ctrl-G opens help anywhere; Ctrl-C quits";
                 } else if let Some(count) = history.audience_size {
                     format!("History | {section} | audience {count} | {state}")
                 } else {
-                    format!("History | {section} | {state}")
+                    let root = match history.kind {
+                        HistoryKind::Decision => "decision",
+                        HistoryKind::Message => "message",
+                        HistoryKind::Notice => "notice",
+                    };
+                    format!("History | {section} | {root} #{} | {state}", history.id)
                 };
                 frame.render_widget(Paragraph::new(heading), regions[0]);
                 if history.loading {
@@ -10921,6 +11076,22 @@ mod tests {
             "{output}"
         );
         Ok(())
+    }
+
+    #[test]
+    fn history_records_label_fields_and_sanitize_controls() {
+        let message = serde_json::json!({"id": 4, "reply_to": 3, "message": {"sender":"agent", "channel":"all", "target":{"kind":"participant", "name":"operator"}, "body":"first\nsecond\u{1b}[31m"}});
+        let text = history_record_text(&message, HistoryKind::Message, 1);
+        assert!(text.contains("Message #4\nFrom: agent\nChannel: all\nTo: operator"));
+        assert!(text.contains("Message: first\nsecond [31m"));
+        assert!(text.contains("Reply to message: #3"));
+        assert!(!text.contains('\u{1b}'));
+        let decision = serde_json::json!({"request":{"agent":"a","question":"Choose","options":[]},"answer":null});
+        assert!(
+            history_record_text(&decision, HistoryKind::Decision, 9).contains("Answer: pending")
+        );
+        let notice = serde_json::json!({"id": 5, "notice":{"agent":"a","work":"Build","result":"Done"},"dismissed":true});
+        assert!(history_record_text(&notice, HistoryKind::Notice, 1).contains("State: dismissed"));
     }
 
     #[test]

@@ -12,11 +12,12 @@ def main():
             terminal.send(f"gd{decision}\r")
             terminal.expect("History | decisions")
             terminal.send("V")
-            terminal.expect("History | record | unseen")
+            screen = terminal.expect("History | record")
+            assert b"unseen" not in screen and b"seen" not in screen.split(b"\n", 1)[0]
             terminal.expect("Historical decision")
             terminal.send("S")
             service.wait_for(lambda: service.call({"op": "operator_seen_state", "kind": "decision", "id": decision})["state"] == "seen", "history record seen")
-            terminal.expect("History | record | seen")
+            terminal.expect("Historical decision")
             terminal.send("q")
             terminal.quit()
         with Terminal(service) as terminal:
@@ -24,7 +25,9 @@ def main():
             terminal.send(f"gd{decision}\r")
             terminal.expect("History | decisions")
             terminal.send("V")
-            terminal.expect("History | record | seen")
+            screen = terminal.expect("History | record")
+            assert b"unseen" not in screen and b"seen" not in screen.split(b"\n", 1)[0]
+            assert service.call({"op": "operator_seen_state", "kind": "decision", "id": decision})["state"] == "seen"
             terminal.send("q")
             terminal.quit()
     print("History record seen state and terminal restart passed")

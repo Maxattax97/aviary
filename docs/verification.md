@@ -2557,3 +2557,16 @@ when a released lock could not immediately be reacquired; the isolated test
 and subsequent full suite passed, and its cause was not established. Local
 terminal checks do not establish representative operator acceptance; T-155
 remains OPEN.
+
+## Readable terminal history (SYS-154, 2026-12-12)
+
+`tests/history_terminal.py` passed for labeled decision, message and notice
+fields, multipage long records and roots; `tests/history_resize.py` passed the
+reading-position resize check. `tests/correction_terminal.py`,
+`tests/receipt_history_terminal.py`, `tests/seen_history_terminal.py` and
+`tests/followup_terminal.py` passed locally. The seen-history fixture initially
+expected a decision badge removed under SYS-150; it was updated to verify the
+stored state and absence of that badge. `cargo test --locked`,
+`tests/terminal_pty.py` and `tests/skill_smoke.py` passed. A global cross-kind
+chronology and all direct source relationships are not supplied by the current
+history pages; representative review remains outstanding. T-163 remains OPEN.

@@ -92,10 +92,12 @@ def main() -> None:
         with Terminal(service) as terminal:
             terminal.expect("History review")
             terminal.send("H")
-            terminal.expect("history-ui-decision")
+            screen = terminal.expect("history-ui-decision")
+            assert b"Decision #" in screen and b"Question: History review" in screen and b"Answer: pending" in screen
             terminal.send("2")
             screen = terminal.expect("Second linked message")
             assert b"Linked message" in screen and b"Second linked message" in screen
+            assert b"From: agent" in screen and b"To: operator" in screen and b'"sender"' not in screen
             terminal.send("]")
             terminal.expect(next_marker)
             terminal.send("[")
@@ -103,7 +105,8 @@ def main() -> None:
             terminal.send("\x1b[H")
             terminal.expect("Second linked message")
             terminal.send("3")
-            terminal.expect("History result")
+            screen = terminal.expect("History result")
+            assert b"Work: History task" in screen and b"Result: History result" in screen
             terminal.send("q")
             terminal.expect("History review")
             terminal.send("i")

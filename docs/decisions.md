@@ -928,3 +928,11 @@ For SYS-146, the agent list shows elapsed report age in human units beside the
 reported state and redraws while open. Missing reports are identified as such;
 a future report time or unavailable clock yields unknown age. Report age is
 not a health or connectivity indication.
+
+For SYS-154, terminal history formats decision, message and notice records as
+labeled fields, preserving multiline content and sanitizing terminal controls.
+It identifies the history root, activity and message reply link where supplied;
+correction and recipient sections retain their dedicated views. History pages
+remain independently read sections in ID order, with an optional root first;
+the service does not supply a global cross-kind chronology or every direct
+source relationship in these page records.
