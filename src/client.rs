@@ -2499,6 +2499,85 @@ impl Drop for TerminalGuard {
     }
 }
 
+async fn tmux_output(args: &[&str]) -> Result<String> {
+    let mut command = tokio::process::Command::new("tmux");
+    command.args(args).kill_on_drop(true);
+    let output = time::timeout(Duration::from_secs(2), command.output())
+        .await
+        .map_err(|_| crate::error::AppError::Task("tmux did not respond".into()))??;
+    if !output.status.success() {
+        return Err(crate::error::AppError::Task(
+            "tmux target unavailable; check the reference and session".into(),
+        ));
+    }
+    String::from_utf8(output.stdout).map_err(|_| crate::error::AppError::InvalidFrame)
+}
+
+async fn open_tmux_workspace(reference: &str) -> Result<()> {
+    let mut fields = reference.split(':');
+    let prefix = fields.next();
+    let start = fields.next();
+    let pane = fields.next();
+    let pid = fields.next();
+    let digits = |value: &str| !value.is_empty() && value.bytes().all(|byte| byte.is_ascii_digit());
+    if prefix != Some("tmux-pane")
+        || fields.next().is_some()
+        || !start.is_some_and(digits)
+        || !pid.is_some_and(digits)
+        || !pane
+            .and_then(|pane| pane.strip_prefix('%'))
+            .is_some_and(digits)
+    {
+        return Err(crate::error::AppError::Task(
+            "unsupported workspace reference; expected tmux-pane:<server-start>:%<pane>:<pane-pid>"
+                .into(),
+        ));
+    }
+    let source = std::env::var("TMUX_PANE").map_err(|_| {
+        crate::error::AppError::Task("open Aviary inside the source tmux session".into())
+    })?;
+    if !source.strip_prefix('%').is_some_and(digits) || std::env::var_os("TMUX").is_none() {
+        return Err(crate::error::AppError::Task(
+            "current tmux session unavailable".into(),
+        ));
+    }
+    let clients = tmux_output(&["list-clients", "-F", "#{client_tty}\t#{pane_id}"]).await?;
+    let clients: Vec<_> = clients
+        .lines()
+        .filter_map(|line| line.split_once('\t'))
+        .filter(|(tty, active)| tty.starts_with("/dev/") && *active == source)
+        .collect();
+    let [(client_tty, _)] = clients.as_slice() else {
+        return Err(crate::error::AppError::Task(
+            "workspace navigation requires exactly one tmux client viewing Aviary".into(),
+        ));
+    };
+    let panes = tmux_output(&[
+        "list-panes",
+        "-s",
+        "-t",
+        &source,
+        "-F",
+        "#{pane_id}\t#{pane_pid}\t#{start_time}",
+    ])
+    .await?;
+    let target = pane.expect("validated pane reference");
+    let found = panes.lines().any(|line| {
+        let mut parts = line.split('\t');
+        parts.next() == Some(target)
+            && parts.next() == pid
+            && parts.next() == start
+            && parts.next().is_none()
+    });
+    if !found {
+        return Err(crate::error::AppError::Task(
+            "workspace unavailable or not in the current tmux session".into(),
+        ));
+    }
+    tmux_output(&["switch-client", "-c", client_tty, "-t", target]).await?;
+    Ok(())
+}
+
 fn spawn_terminal_input(sender: mpsc::Sender<io::Result<Event>>) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
         let mut events = EventStream::new();
@@ -5543,6 +5622,18 @@ impl View {
         }
         if self.inbox_view {
             match key.code {
+                KeyCode::Char('O')
+                    if self.inbox_loaded
+                        && !self.connection_unavailable
+                        && self.poll_error.is_none() =>
+                {
+                    if let Some(item) = self.inbox.get(self.inbox_current) {
+                        return Action::OpenWorkspace(
+                            item.message.context.clone().unwrap_or_default(),
+                        );
+                    }
+                    return Action::None;
+                }
                 KeyCode::Char('U') => {
                     self.inbox_pending = !self.inbox_pending;
                     self.inbox_offset = 0;
@@ -6308,6 +6399,7 @@ enum Action {
     Redraw,
     CopySelection(String),
     ExternalEditor,
+    OpenWorkspace(String),
     Quit,
     ReloadRequests,
     ToggleResurfacing,
@@ -6386,10 +6478,22 @@ pub async fn terminal(address: &str, stale_after: u64) -> Result<()> {
     let mut overview_task: Option<tokio::task::JoinHandle<(u64, OverviewFetch)>> = None;
     let mut group_task: Option<tokio::task::JoinHandle<_>> = None;
     let mut seen_task: Option<tokio::task::JoinHandle<Result<serde_json::Value>>> = None;
+    let mut workspace_task: Option<tokio::task::JoinHandle<Result<()>>> = None;
     display(&mut screen, &mut view)?;
     loop {
         let status_deadline = view.status_expires;
         tokio::select! {
+            result = async { match workspace_task.as_mut() { Some(task) => task.await, None => std::future::pending().await } }, if workspace_task.is_some() => {
+                workspace_task = None;
+                view.busy = false;
+                view.status = Some(match result {
+                    Ok(Ok(())) => "Opened tmux workspace".into(),
+                    Ok(Err(error)) => format!("Workspace unavailable: {error}"),
+                    Err(error) => format!("Workspace unavailable: {error}"),
+                });
+                view.status_expires = None;
+                display(&mut screen, &mut view)?;
+            }
             result = async { match seen_task.as_mut() { Some(task) => task.await, None => std::future::pending().await } }, if seen_task.is_some() => {
                 seen_task = None;
                 let result = result.map_err(|error| crate::error::AppError::Task(error.to_string()))?;
@@ -6897,6 +7001,12 @@ pub async fn terminal(address: &str, stale_after: u64) -> Result<()> {
                             let address = address.to_owned();
                             seen_task = Some(tokio::spawn(async move { mark_seen_checked(&address, kind, id, revision).await }));
                         }
+                        display(&mut screen, &mut view)?;
+                    },
+                    Action::OpenWorkspace(reference) => {
+                        view.busy = true;
+                        view.status = None;
+                        workspace_task = Some(tokio::spawn(async move { open_tmux_workspace(&reference).await }));
                         display(&mut screen, &mut view)?;
                     },
                     Action::ExternalEditor => {
@@ -7937,7 +8047,7 @@ Projects: managed records with status and priority, possibly linked to decisions
 Shared work: claimable queue items; multiple agents may contribute
 Independent work: reported work outside projects and the shared queue
 / search retained records
-Inbox: Tab focus; U toggles unhandled; arrows move; S mark seen; R read; D handled; A handle with reply; r reply
+Inbox: Tab focus; U toggles unhandled; O opens workspace; arrows move; S mark seen; R read; D handled; A handle with reply; r reply
 Notices: Tab focus; arrows move; S mark seen; d dismiss; f Reply
 History: {} selected; {} lookup; 1-3 sections; 4 recipients/corrections; 5 timeline; V record; S seen
 Decision history: C corrects the original answer without undoing it
@@ -9184,7 +9294,7 @@ fn display_queue_at<B: Backend>(
                 let reply = if view.suspended_instruction.is_none() && item.message.expects_reply
                     && matches!(&item.message.target, Target::Participant { name } if name == "operator") { "r reply · " } else { "" };
                 format!(
-                    "From: {}\nWork: {}\nMessage: {}\nActivity: {}\nRecipient state: {}\n\nR read · D handled · A handle with reply · {reply}{} history",
+                    "From: {}\nWork: {}\nMessage: {}\nActivity: {}\nRecipient state: {}\n\nR read · D handled · A handle with reply · O workspace · {reply}{} history",
                     safe(&item.message.sender),
                     safe(item.message.context.as_deref().unwrap_or("(none supplied)")),
                     safe(&item.message.body),

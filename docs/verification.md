@@ -2826,3 +2826,7 @@ An intermittent correction-terminal exit was reproduced as a panic when an earli
 ### Awaiting-response history navigation (local verification)
 
 `communication_terminal.py` opened the selected awaiting-response message in history, returned to the same selection including on a later page, and verified reconciliation when a response arrived while history was open. Existing restart and separate failure-report checks also passed. `terminal_pty.py`, `skill_smoke.py`, and `cargo test --locked -- --test-threads=1` passed. Remote and representative operator acceptance remain open.
+
+### Tmux workspace navigation (local verification)
+
+`workspace_tmux.py` used an isolated tmux server and attached clients to open the exact referenced pane, reject a stale pane process, reject a pane in another session, and refuse an ambiguous two-client case without switching. `workspace_unavailable.py` rejected a malformed reference and a request outside tmux. `terminal_pty.py`, `skill_smoke.py`, and `cargo test --locked -- --test-threads=1` passed. The reference is participant-supplied and unauthenticated; remote tmux, other workspace types, races beyond these checks and representative operator acceptance remain open.
