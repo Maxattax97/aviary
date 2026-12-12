@@ -145,6 +145,9 @@ impl Storage {
 
 #[cfg(test)]
 pub(super) async fn remove_objective_for_legacy_fixture(pool: &sqlx::SqlitePool) -> Result<()> {
+    sqlx::query("DROP TRIGGER IF EXISTS timeline_deferral")
+        .execute(pool)
+        .await?;
     sqlx::query("DROP TABLE standing_approvals")
         .execute(pool)
         .await?;

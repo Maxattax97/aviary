@@ -116,6 +116,8 @@ pub enum Operation {
         include_corrections: bool,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         include_recipient_states: bool,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        include_deferrals: bool,
     },
     UnansweredMessagesPage {
         #[serde(default)]

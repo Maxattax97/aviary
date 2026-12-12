@@ -199,3 +199,5 @@ Standing approvals are explicit, durable records for an exact participant label 
 The terminal overview exposes paged standing-approval inspection and explicit revocation confirmation. It retains an uncertain revocation identity for unchanged retry within the running terminal session; a restarted terminal must reconcile against stored state. A separate grant form collects an exact scope and report-back, requires a full escaped review before confirmation, and locks an uncertain submission for unchanged retry or explicit discard.
 
 A clarification request is a reply-expecting operator message linked to a pending decision; it does not edit the submitted decision. The service serializes it with answers: an answer that commits first prevents a new request, while an accepted request and any later reply remain in history even if the decision is subsequently answered.
+
+Decision deferrals committed after the schema-27 upgrade are recorded in the durable activity timeline alongside the requester-visible deferral event. This additional transition is opt-in for API clients; earlier clients continue to receive their existing event set.

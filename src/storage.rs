@@ -151,7 +151,7 @@ impl Storage {
     }
 
     async fn migrate(pool: &SqlitePool) -> Result<()> {
-        const CURRENT_SCHEMA_VERSION: i64 = 26;
+        const CURRENT_SCHEMA_VERSION: i64 = 27;
         let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
         let version: i64 = sqlx::query_scalar("PRAGMA user_version")
             .fetch_one(&mut *tx)
@@ -508,6 +508,51 @@ impl Storage {
                 .execute(&mut *tx)
                 .await?;
         }
+        if version < 27 {
+            sqlx::query("DROP TRIGGER IF EXISTS timeline_deferral")
+                .execute(&mut *tx)
+                .await?;
+            for name in [
+                "timeline_decision",
+                "timeline_message",
+                "timeline_notice",
+                "timeline_answer",
+                "timeline_dismiss",
+                "timeline_correction",
+                "timeline_correction_ack",
+                "timeline_recipient_insert",
+                "timeline_recipient_update",
+            ] {
+                sqlx::query(&format!("DROP TRIGGER {name}"))
+                    .execute(&mut *tx)
+                    .await?;
+            }
+            sqlx::query("ALTER TABLE timeline_records RENAME TO timeline_records_v26")
+                .execute(&mut *tx)
+                .await?;
+            sqlx::query("CREATE TABLE timeline_records (sequence INTEGER PRIMARY KEY, kind TEXT NOT NULL CHECK(kind IN ('decision','message','notice')), record_id INTEGER NOT NULL, recorded_at INTEGER, event_type TEXT NOT NULL CHECK(event_type IN ('created','answered','superseded','dismissed','correction_created','correction_acknowledged','recipient_read','recipient_handled','deferred')), event_ref INTEGER NOT NULL DEFAULT 0, event_actor TEXT NOT NULL DEFAULT '', event_payload TEXT, UNIQUE(kind,record_id,event_type,event_ref,event_actor))").execute(&mut *tx).await?;
+            sqlx::query("INSERT INTO timeline_records(sequence,kind,record_id,recorded_at,event_type,event_ref,event_actor,event_payload) SELECT sequence,kind,record_id,recorded_at,event_type,event_ref,event_actor,event_payload FROM timeline_records_v26").execute(&mut *tx).await?;
+            sqlx::query("DROP TABLE timeline_records_v26")
+                .execute(&mut *tx)
+                .await?;
+            for (name, table, kind) in [
+                ("timeline_decision", "requests", "decision"),
+                ("timeline_message", "messages", "message"),
+                ("timeline_notice", "completion_notices", "notice"),
+            ] {
+                sqlx::query(&format!("CREATE TRIGGER {name} AFTER INSERT ON {table} BEGIN INSERT INTO timeline_records(kind,record_id,recorded_at,event_type) VALUES ('{kind}',NEW.id,unixepoch(),'created'); END")).execute(&mut *tx).await?;
+            }
+            sqlx::query("CREATE TRIGGER timeline_answer AFTER UPDATE OF answer ON requests WHEN OLD.answer IS NULL AND NEW.answer IS NOT NULL BEGIN INSERT INTO timeline_records(kind,record_id,recorded_at,event_type,event_payload) VALUES ('decision',NEW.id,unixepoch(),CASE WHEN json_extract(NEW.answer,'$.type')='superseded' THEN 'superseded' ELSE 'answered' END,NEW.answer); END").execute(&mut *tx).await?;
+            sqlx::query("CREATE TRIGGER timeline_dismiss AFTER UPDATE OF dismissed ON completion_notices WHEN OLD.dismissed=0 AND NEW.dismissed=1 BEGIN INSERT INTO timeline_records(kind,record_id,recorded_at,event_type) VALUES ('notice',NEW.id,unixepoch(),'dismissed'); END").execute(&mut *tx).await?;
+            sqlx::query("CREATE TRIGGER timeline_correction AFTER INSERT ON decision_corrections BEGIN INSERT INTO timeline_records(kind,record_id,recorded_at,event_type,event_ref,event_payload) VALUES ('decision',NEW.decision_id,unixepoch(),'correction_created',NEW.id,json_object('correction_id',NEW.id,'recipient',NEW.recipient,'text',NEW.text)); END").execute(&mut *tx).await?;
+            sqlx::query("CREATE TRIGGER timeline_correction_ack AFTER UPDATE OF acknowledged_at ON decision_corrections WHEN OLD.acknowledged_at IS NULL AND NEW.acknowledged_at IS NOT NULL BEGIN INSERT INTO timeline_records(kind,record_id,recorded_at,event_type,event_ref,event_payload) VALUES ('decision',NEW.decision_id,unixepoch(),'correction_acknowledged',NEW.id,json_object('correction_id',NEW.id,'recipient',NEW.recipient)); END").execute(&mut *tx).await?;
+            sqlx::query("CREATE TRIGGER timeline_recipient_insert AFTER INSERT ON message_recipient_state BEGIN INSERT INTO timeline_records(kind,record_id,recorded_at,event_type,event_actor,event_payload) VALUES ('message',NEW.message_id,unixepoch(),CASE WHEN NEW.state=1 THEN 'recipient_read' ELSE 'recipient_handled' END,NEW.participant,json_object('participant',NEW.participant)); END").execute(&mut *tx).await?;
+            sqlx::query("CREATE TRIGGER timeline_recipient_update AFTER UPDATE OF state ON message_recipient_state WHEN NEW.state > OLD.state BEGIN INSERT INTO timeline_records(kind,record_id,recorded_at,event_type,event_actor,event_payload) VALUES ('message',NEW.message_id,unixepoch(),CASE WHEN NEW.state=1 THEN 'recipient_read' ELSE 'recipient_handled' END,NEW.participant,json_object('participant',NEW.participant)); END").execute(&mut *tx).await?;
+            sqlx::query("CREATE TRIGGER timeline_deferral AFTER INSERT ON decision_events WHEN NEW.kind='deferred' BEGIN INSERT INTO timeline_records(kind,record_id,recorded_at,event_type,event_ref,event_payload) VALUES ('decision',NEW.request_id,unixepoch(),'deferred',NEW.id,json_object('event_id',NEW.id,'recipient',NEW.agent)); END").execute(&mut *tx).await?;
+            sqlx::query("PRAGMA user_version = 27")
+                .execute(&mut *tx)
+                .await?;
+        }
         tx.commit().await?;
         Ok(())
     }
@@ -553,6 +598,7 @@ impl Storage {
                 include_transitions,
                 include_corrections,
                 include_recipient_states,
+                include_deferrals,
             } => {
                 self.activity_timeline_page(
                     kind,
@@ -561,6 +607,7 @@ impl Storage {
                     include_transitions,
                     include_corrections,
                     include_recipient_states,
+                    include_deferrals,
                 )
                 .await
             }
@@ -4748,7 +4795,7 @@ mod tests {
         )
         .fetch_one(&second.pool)
         .await?;
-        assert_eq!(version, 26);
+        assert_eq!(version, 27);
         assert_eq!(keys, 1);
         assert_eq!(positions, 1);
         first.pool.close().await;

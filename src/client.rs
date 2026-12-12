@@ -662,6 +662,7 @@ async fn fetch_history(
                 include_transitions: true,
                 include_corrections: true,
                 include_recipient_states: true,
+                include_deferrals: true,
             },
             READ_TIMEOUT_MS,
         )
@@ -703,6 +704,15 @@ async fn fetch_history(
                 "Timeline recipient states unavailable; upgrade the service".into(),
             ));
         }
+        if response
+            .get("includes_deferrals")
+            .and_then(serde_json::Value::as_bool)
+            != Some(true)
+        {
+            return Err(crate::error::AppError::Task(
+                "Timeline deferrals unavailable; upgrade the service".into(),
+            ));
+        }
         let items = response
             .get("items")
             .and_then(serde_json::Value::as_array)
@@ -741,6 +751,16 @@ async fn fetch_history(
                     (Some("created"), Some("notice")) => record
                         .and_then(|r| r.get("notice"))
                         .is_some_and(serde_json::Value::is_object),
+                    (Some("deferred"), Some("decision")) => {
+                        record.and_then(|r| r.get("deferral")).is_some_and(|d| {
+                            d.get("event_id")
+                                .and_then(serde_json::Value::as_i64)
+                                .is_some_and(|id| id > 0)
+                                && d.get("recipient")
+                                    .and_then(serde_json::Value::as_str)
+                                    .is_some_and(|name| !name.is_empty())
+                        })
+                    }
                     (Some("answered"), Some("decision")) => {
                         record.and_then(|r| r.get("answer")).is_some_and(|answer| {
                             matches!(
@@ -9362,6 +9382,10 @@ Ctrl-G opens help anywhere; Ctrl-C quits", view.keybindings.label("filter"), vie
                         );
                     let record = &item["record"];
                     match item.get("event_type").and_then(serde_json::Value::as_str) {
+                        Some("deferred") => {
+                            let deferral = &record["deferral"];
+                            format!("{time}\nDecision #{} deferred; requester notice recorded for {}.", record["id"].as_i64().expect("validated decision id"), safe(deferral["recipient"].as_str().expect("validated deferral recipient")))
+                        }
                         Some("answered" | "superseded") => {
                             let id = record
                                 .get("id")

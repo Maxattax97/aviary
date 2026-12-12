@@ -46,6 +46,7 @@ def main():
                     else:
                         if operation["op"] == "activity_timeline_page":
                             operation.pop("include_recipient_states", None)  # Simulate a version-23 service.
+                            operation.pop("include_deferrals", None)
                             calls.append(operation)
                         dealer.send(request["correlation"], operation, version=2)
                         response = dealer.receive(version=2)

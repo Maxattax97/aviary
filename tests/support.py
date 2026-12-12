@@ -26,6 +26,7 @@ BINARY = ROOT / "target" / "debug" / "aviary"
 
 def remove_post_v9_schema(db: Any) -> None:
     """Prepare a current disposable database for a pre-schema-10 fixture."""
+    db.execute("DROP TRIGGER IF EXISTS timeline_deferral")
     db.execute("DROP TRIGGER IF EXISTS timeline_recipient_insert")
     db.execute("DROP TRIGGER IF EXISTS timeline_recipient_update")
     db.execute("DROP TRIGGER timeline_correction")
@@ -57,6 +58,7 @@ def remove_post_v9_schema(db: Any) -> None:
 
 def remove_post_v24_schema(db: Any) -> None:
     """Remove schema 25-26 state when preparing a legacy fixture."""
+    db.execute("DROP TRIGGER IF EXISTS timeline_deferral")
     definitions = []
     for name in ("seen_attention_insert", "seen_attention_update", "seen_attention_delete"):
         sql = db.execute("SELECT sql FROM sqlite_master WHERE type='trigger' AND name=?", (name,)).fetchone()[0]
