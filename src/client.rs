@@ -2861,6 +2861,60 @@ async fn edit_in_external_editor(
     (result, interrupted)
 }
 
+async fn transcribe_draft(
+    interrupt: &mut tokio::signal::unix::Signal,
+    terminate: &mut tokio::signal::unix::Signal,
+) -> (io::Result<String>, bool) {
+    use tokio::io::AsyncReadExt;
+    let setup = async {
+        let executable = std::env::var_os("AVIARY_TRANSCRIBER")
+            .filter(|value| !value.is_empty())
+            .ok_or_else(|| {
+                io::Error::new(
+                    io::ErrorKind::NotFound,
+                    "set AVIARY_TRANSCRIBER to an executable",
+                )
+            })?;
+        let child = tokio::process::Command::new(executable)
+            .stdin(Stdio::inherit())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::inherit())
+            .kill_on_drop(true)
+            .spawn()?;
+        Ok::<_, io::Error>(child)
+    }
+    .await;
+    let mut child = match setup {
+        Ok(child) => child,
+        Err(error) => return (Err(error), false),
+    };
+    let Some(stdout) = child.stdout.take() else {
+        return (
+            Err(io::Error::other("transcriber output unavailable")),
+            false,
+        );
+    };
+    let operation = async {
+        let mut bytes = Vec::new();
+        stdout
+            .take(crate::protocol::MAX_MESSAGE_BYTES + 1)
+            .read_to_end(&mut bytes)
+            .await?;
+        if bytes.len() as u64 > crate::protocol::MAX_MESSAGE_BYTES {
+            return Err(io::Error::other("transcription exceeds 1 MiB"));
+        }
+        if !child.wait().await?.success() {
+            return Err(io::Error::other("transcriber canceled or failed"));
+        }
+        String::from_utf8(bytes).map_err(|_| io::Error::other("transcription is not UTF-8"))
+    };
+    tokio::select! {
+        result = operation => (result, false),
+        _ = interrupt.recv() => (Err(io::Error::new(io::ErrorKind::Interrupted, "transcription interrupted")), true),
+        _ = terminate.recv() => (Err(io::Error::new(io::ErrorKind::Interrupted, "transcription terminated")), true),
+    }
+}
+
 async fn edit_in_external_editor_inner(
     draft: &str,
     interrupt: &mut tokio::signal::unix::Signal,
@@ -4726,7 +4780,7 @@ impl View {
         if key.code == KeyCode::Char('c') && key.modifiers.contains(KeyModifiers::CONTROL) {
             return Action::Quit;
         }
-        if key.code == KeyCode::Char('x')
+        if matches!(key.code, KeyCode::Char('x' | 'w'))
             && key.modifiers.contains(KeyModifiers::CONTROL)
             && !self.help
         {
@@ -4739,7 +4793,11 @@ impl View {
                     && (composer.reply_to.is_none() || composer.stage == 1)
             });
             if composer_body || (self.editing && self.composer.is_none()) {
-                return Action::ExternalEditor;
+                return if key.code == KeyCode::Char('x') {
+                    Action::ExternalEditor
+                } else {
+                    Action::TranscribeDraft
+                };
             }
         }
 
@@ -7263,6 +7321,7 @@ enum Action {
     Redraw,
     CopySelection(String),
     ExternalEditor,
+    TranscribeDraft,
     OpenWorkspace(String),
     OpenHistoryWorkspace(HistoryKind, i64),
     Quit,
@@ -7927,6 +7986,37 @@ pub async fn terminal(address: &str, stale_after: u64) -> Result<()> {
                         view.busy = true;
                         view.status = None;
                         workspace_task = Some(tokio::spawn(async move { open_tmux_workspace(&reference).await }));
+                        display(&mut screen, &mut view)?;
+                    },
+                    Action::TranscribeDraft => {
+                        if let Some(input) = guard.input.take() { input.abort(); let _ = input.await; }
+                        while receiver.try_recv().is_ok() {}
+                        execute!(io::stdout(), DisableBracketedPaste, DisableMouseCapture, terminal::LeaveAlternateScreen, SetCursorStyle::DefaultUserShape, Show)?;
+                        terminal::disable_raw_mode()?;
+                        let (transcribed, interrupted) = transcribe_draft(&mut interrupt, &mut terminate).await;
+                        if interrupted { return Ok(()); }
+                        terminal::enable_raw_mode()?;
+                        execute!(io::stdout(), terminal::EnterAlternateScreen, EnableMouseCapture, EnableBracketedPaste, SetCursorStyle::SteadyBlock)?;
+                        guard.input = Some(spawn_terminal_input(sender.clone()));
+                        screen.clear()?;
+                        match transcribed {
+                            Ok(text) if text.is_empty() => {
+                                view.status = Some("Transcription returned no text; draft unchanged".into());
+                            }
+                            Ok(text) => {
+                                let current_len = if let Some(composer) = &view.composer {
+                                    composer.fields[if composer.reply_to.is_some() { 1 } else { 3 }].len()
+                                } else { view.custom.len() };
+                                if current_len.saturating_add(text.len()) as u64 > crate::protocol::MAX_MESSAGE_BYTES {
+                                    view.status = Some("Transcription did not update draft: draft exceeds 1 MiB".into());
+                                } else {
+                                    view.paste(&text);
+                                    view.status = Some("Transcription inserted; review draft".into());
+                                }
+                            }
+                            Err(error) => view.status = Some(format!("Transcription did not update draft: {error}")),
+                        }
+                        view.status_expires = None;
                         display(&mut screen, &mut view)?;
                     },
                     Action::ExternalEditor => {
@@ -8977,9 +9067,9 @@ Notices: Tab focus; arrows move; S mark seen; d dismiss; f Reply
 History: {} selected; {} lookup; 1-3 sections; 4 recipients/corrections; 5 timeline; V record; S seen
 Decision history: C corrects the original answer without undoing it
 ↑↓ scroll; PgUp/PgDn; R retries failed reads; q returns
-Instruction: Enter sends; Ctrl-N newline; Ctrl-X editor; Shift-arrows select
+Instruction: Enter sends; Ctrl-N newline; Ctrl-X editor; Ctrl-W transcribe; Shift-arrows select
 Reply: Enter continues/confirms; Esc cancels
-Custom: Enter submits; Ctrl-X editor; Shift-arrows select; Ctrl-O suspends/resumes
+Custom: Enter submits; Ctrl-X editor; Ctrl-W transcribe; Shift-arrows select; Ctrl-O suspends/resumes
 ? opens help outside text entry
 Ctrl-G opens help anywhere; Ctrl-C quits", view.keybindings.label("filter"), view.keybindings.label("resurfacing"), view.keybindings.label("inbox"), view.keybindings.label("notices"), view.keybindings.label("compose"), view.keybindings.label("overview"), view.keybindings.label("search"), view.keybindings.label("history"), view.keybindings.label("lookup"));
         view.rendered = Some(draw_with_selection(
@@ -9100,7 +9190,7 @@ Ctrl-G opens help anywhere; Ctrl-C quits", view.keybindings.label("filter"), vie
         if let Some(status) = view
             .status
             .as_deref()
-            .filter(|status| status.starts_with("Editor "))
+            .filter(|status| status.starts_with("Editor ") || status.starts_with("Transcription "))
         {
             println!("{}\r", safe(status));
         }

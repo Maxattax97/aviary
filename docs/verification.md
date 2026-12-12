@@ -2918,3 +2918,7 @@ An intermittent correction-terminal exit was reproduced as a panic when an earli
 ### Seen-state terminal regressions (SYS-150, 2026-12-12)
 
 `tests/seen_decision_terminal.py` and `tests/seen_inbox_notice_terminal.py` passed at 40 and 100 columns on local PTYs: decision queue and detail and notice queue omit seen badges while decision unseen/seen/changed state and notice unseen/seen state persist across terminal restart. Inbox seen badges remain visible. `tests/seen_history_terminal.py` also passed. These checks do not establish service-restart persistence, every unavailable-state presentation, or the separate V2 seen-state acceptance; T-159 remains open.
+
+### Draft transcription adapter (SYS-122, 2026-12-12)
+
+`tests/transcription_terminal.py` used a local test adapter in instruction and custom-answer drafts, verifying review before submission, nonzero exit and invalid or empty output preserving the existing draft. The existing external-editor test, locked serialized Rust suite, terminal PTY and skill smoke checks passed locally. No actual audio capture or transcription service was exercised; service integration and representative operator acceptance remain open under T-131.

@@ -180,6 +180,8 @@ New decisions, messages and notices acquire a service receipt time and durable s
 
 An explicit tmux origin reference may be carried as the whole message or decision context or as a single `aviary-workspace=` context line alongside other context. The operator terminal resolves it only against the current server and session and a unique client viewing Aviary, checking server start and pane process before an explicit switch. Participant-supplied references are not authenticated; tmux remains a local integration.
 
+The optional local transcription adapter owns recording and external service communication. The terminal invokes the configured executable directly, inserts successful UTF-8 output into the active draft for review, and preserves the draft on failure; it does not send the draft automatically.
+
 Participant-labeled inbox subscriptions may provide transient listener-connection evidence. The service tracks that evidence with the existing bounded subscription connections and clears it on detected disconnect; message acceptance and recipient state remain separate durable records. Labels are unauthenticated and a connection can appear live during a partition.
 
 Opt-in listener observations are matched against each accepted message’s retained recipient snapshot, including group messages and linked replies. The count is distinct recipient labels with observed connections; no observation is not proof of absence. Observation lookup failure does not reverse or obscure an accepted submission.
