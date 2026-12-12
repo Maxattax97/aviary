@@ -1,5 +1,6 @@
 mod capabilities;
 mod corrections;
+mod delegation;
 mod multi;
 mod notice_order;
 mod peer_exchange;
@@ -371,6 +372,8 @@ impl Storage {
             Operation::DiscoverCapabilities { capability, offset } => {
                 self.discover_capabilities(capability, offset).await
             }
+            Operation::DelegateWork { delegation } => self.delegate_work(delegation).await,
+            Operation::RespondDelegation { response } => self.respond_delegation(response).await,
             Operation::OperatorSeenState { kind, id } => self.operator_seen_state(kind, id).await,
             Operation::OperatorRecordSnapshot { kind, id } => {
                 self.operator_record_snapshot(kind, id).await

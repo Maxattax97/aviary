@@ -24,6 +24,16 @@ pages. An empty snapshot withdraws earlier capabilities. Declarations do not
 prove presence, authority or successful delivery; availability is unknown.
 See `aviary skill --reference` for operation shapes and limits.
 
+To delegate work directly, use `delegate_work` with the channel, sender,
+recipient, stable work key, requested capability and task. The capability is
+advisory. The recipient can use `respond_delegation` with the request ID,
+matching work key, status and result. Retrieve the reply with
+`get_message_response` or `wait-message` and validate its version, kind and
+work key: legacy generic replies can contain arbitrary text. Status is a
+participant's report, not an update to a work record. Retry uncertain calls
+with their original identity and fields. These operations need an upgraded
+service; participant labels and structured markers do not authenticate anyone.
+
 A decision may include a nonempty `reason` as agent context even when it has no recommendation. If you provide a `recommendation`, also provide a nonempty `reason` explaining it; the index must identify an existing option. The operator can inspect standalone reason/context in full decision details.
 
 When authoring a decision, name the actor in the question and in each choice:

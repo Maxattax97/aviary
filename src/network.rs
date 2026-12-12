@@ -321,6 +321,8 @@ pub async fn serve(database_path: &str, address: &str, ready: bool) -> Result<()
             &request.operation,
             Operation::Submit { .. }
                 | Operation::PublishCapabilities { .. }
+                | Operation::DelegateWork { .. }
+                | Operation::RespondDelegation { .. }
                 | Operation::SetResurfacingPolicy { .. }
                 | Operation::AcknowledgeResurfacing { .. }
                 | Operation::SetImportance { .. }

@@ -1015,3 +1015,7 @@ pages in kind/name order; separate pages are separate snapshots. A declaration
 is a self-report, not authentication, authority or presence, so availability
 is explicitly unknown. Schema 19 requires service upgrade before using this
 operation. Known presence and richer delegation remain open.
+
+### Structured direct delegation
+
+Structured delegation uses existing durable direct messages and their single correlated reply. The request context and response body carry versioned JSON with a work key; capability declarations are advisory and do not establish presence. This avoids a second queue or schema migration and preserves existing peer follow-ups. Generic messages can carry similar JSON and generic replies can be unstructured, so consumers validate the response and treat sender labels as unauthenticated. A reported status does not change a separate work item. New operations require an upgraded service.

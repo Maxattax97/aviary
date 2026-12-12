@@ -68,6 +68,12 @@ pub enum Operation {
         #[serde(default)]
         offset: usize,
     },
+    DelegateWork {
+        delegation: DelegationRequest,
+    },
+    RespondDelegation {
+        response: DelegationResponse,
+    },
     OperatorSeenState {
         kind: HistoryKind,
         id: i64,
@@ -520,6 +526,37 @@ pub struct Channel {
 pub enum CapabilityKind {
     Participant,
     Group,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum DelegationStatus {
+    Completed,
+    Blocked,
+    Declined,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DelegationRequest {
+    pub identity: String,
+    pub channel: String,
+    pub sender: String,
+    pub recipient: String,
+    pub work_key: String,
+    pub capability: String,
+    pub task: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DelegationResponse {
+    pub identity: String,
+    pub request_id: i64,
+    pub sender: String,
+    pub work_key: String,
+    pub status: DelegationStatus,
+    pub result: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
