@@ -2790,3 +2790,7 @@ An intermittent correction-terminal exit was reproduced as a panic when an earli
 ### Operator inbox recipient state (local verification)
 
 `inbox_handling_terminal.py` exercised live no-state, read and handled display, independent recipient states, restart, and the opt-in versus legacy inbox response. `inbox_state_legacy_compat.py` simulated an older response without the optional state and verified unknown display. `keybindings_terminal.py`, `terminal_pty.py`, `skill_smoke.py`, and `cargo test --locked -- --test-threads=1` passed. The first Rust test build exposed two fixture calls needing the added argument; both were updated before the passing run. Remote and representative operator acceptance remain open.
+
+### Operator handling with linked reply (local verification)
+
+`inbox_handle_reply_terminal.py` exercised a reviewed group-message handling reply, independent state for another recipient, linked history, identical retry and service restart. `inbox_handle_reply_lost_ack.py` dropped the first acknowledgment after commit, verified the uncertain draft remained unchanged, and retried the same operation to obtain one reply. `inbox_handling_terminal.py`, `terminal_pty.py`, `skill_smoke.py`, and `cargo test --locked -- --test-threads=1` passed. Remote and representative operator acceptance remain open.

@@ -106,6 +106,28 @@ async fn submit_checked(address: &str, operation: &Operation) -> Result<serde_js
                     .and_then(serde_json::Value::as_u64)
                     == Some(u64::from(*importance))
         }
+        Operation::HandleMessage {
+            id: expected,
+            participant,
+            reply,
+            ..
+        } => {
+            id == Some(*expected)
+                && response
+                    .get("participant")
+                    .and_then(serde_json::Value::as_str)
+                    == Some(participant)
+                && response.get("state").and_then(serde_json::Value::as_str) == Some("handled")
+                && match reply {
+                    Some(_) => response
+                        .get("reply_id")
+                        .and_then(serde_json::Value::as_i64)
+                        .is_some_and(|id| id > 0),
+                    None => response
+                        .get("reply_id")
+                        .is_some_and(serde_json::Value::is_null),
+                }
+        }
         Operation::SetMessageState {
             id: expected,
             participant,
@@ -2446,6 +2468,7 @@ impl Drop for TerminalGuard {
 #[derive(Default)]
 struct Composer {
     reply_to: Option<i64>,
+    handle_reply: bool,
     followup: Option<(HistoryKind, i64)>,
     supersede: bool,
     correction: Option<CorrectionTarget>,
@@ -4182,7 +4205,11 @@ impl View {
                 KeyCode::Enter if composer.stage == composer.review_stage() => {
                     if composer.reply_to.is_some() {
                         if let Some(reply) = composer.reply() {
-                            return Action::SendReply(reply);
+                            return if composer.handle_reply {
+                                Action::HandleReply(reply)
+                            } else {
+                                Action::SendReply(reply)
+                            };
                         }
                     } else if let Some(work) = composer.work() {
                         return Action::SendWork(work);
@@ -5385,6 +5412,18 @@ impl View {
                         return Action::OpenHistory(HistoryKind::Message, item.id);
                     }
                 }
+                KeyCode::Char('A') if self.inbox_loaded && self.suspended_instruction.is_none() => {
+                    if let Some(item) = self.inbox.get(self.inbox_current) {
+                        let mut composer = Composer {
+                            reply_to: Some(item.id),
+                            handle_reply: true,
+                            ..Composer::default()
+                        };
+                        composer.fields[2] = item.message.sender.clone();
+                        self.composer = Some(composer);
+                        self.status = None;
+                    }
+                }
                 KeyCode::Char('r') if self.inbox_loaded && self.suspended_instruction.is_none() => {
                     if let Some(item) = self.inbox.get(self.inbox_current) {
                         if item.message.expects_reply
@@ -6110,6 +6149,7 @@ enum Action {
     SendCorrection(Operation),
     SendWork(SharedWork),
     SendReply(MessageReply),
+    HandleReply(MessageReply),
     Submit(Operation),
 }
 
@@ -6592,11 +6632,11 @@ pub async fn terminal(address: &str, stale_after: u64) -> Result<()> {
                 if is_instruction {
                     match result {
                         Ok(response) => {
-                            let label = if view.composer.as_ref().is_some_and(|composer| composer.source_feedback.is_some()) { "Source feedback" } else if view.composer.as_ref().is_some_and(|composer| composer.correction.is_some()) { "Correction" } else if view.composer.as_ref().is_some_and(|composer| composer.reply_to.is_some()) { "Reply" } else if view.composer.as_ref().is_some_and(|composer| composer.shared_work) { "Shared work" } else if view.composer.as_ref().is_some_and(|composer| composer.supersede) { "Superseding message" } else if view.composer.as_ref().is_some_and(|composer| composer.followup.is_some()) { "Follow-up" } else { "Instruction" };
+                            let label = if view.composer.as_ref().is_some_and(|composer| composer.handle_reply) { "Handling reply" } else if view.composer.as_ref().is_some_and(|composer| composer.source_feedback.is_some()) { "Source feedback" } else if view.composer.as_ref().is_some_and(|composer| composer.correction.is_some()) { "Correction" } else if view.composer.as_ref().is_some_and(|composer| composer.reply_to.is_some()) { "Reply" } else if view.composer.as_ref().is_some_and(|composer| composer.shared_work) { "Shared work" } else if view.composer.as_ref().is_some_and(|composer| composer.supersede) { "Superseding message" } else if view.composer.as_ref().is_some_and(|composer| composer.followup.is_some()) { "Follow-up" } else { "Instruction" };
                             let feedback = if matches!(label, "Instruction" | "Reply" | "Follow-up" | "Superseding message") {
                                 let audience = response.get("audience_size").and_then(serde_json::Value::as_u64).map_or_else(|| "unknown".to_owned(), |n| n.to_string());
                                 format!("{label} sent · audience {audience} · listener presence unknown")
-                            } else if label == "Correction" { "Correction recorded; check receipt status".into() } else { format!("{label} sent") };
+                            } else if label == "Handling reply" { "Message handled and reply sent".into() } else if label == "Correction" { "Correction recorded; check receipt status".into() } else { format!("{label} sent") };
                             view.composer = None;
                             if label == "Correction" { if let Some(history) = &mut view.history { history.section = 3; history.previous.clear(); history.reload(); } }
                             view.status = Some(feedback);
@@ -6848,6 +6888,16 @@ pub async fn terminal(address: &str, stale_after: u64) -> Result<()> {
                         let address = address.to_owned();
                         submission = Some(tokio::spawn(async move {
                             (true, false, false, false, submit_checked(&address, &Operation::SubmitWork { work }).await)
+                        }));
+                    },
+                    Action::HandleReply(reply) => {
+                        generation = generation.wrapping_add(1);
+                        if let Some(composer) = &mut view.composer { composer.error = None; }
+                        view.busy = true;
+                        display(&mut screen, &mut view)?;
+                        let address = address.to_owned();
+                        submission = Some(tokio::spawn(async move {
+                            (true, false, false, false, submit_checked(&address, &Operation::HandleMessage { identity: reply.identity, id: reply.request_id, participant: reply.sender, reply: Some(reply.body) }).await)
                         }));
                     },
                     Action::SendReply(reply) => {
@@ -7674,7 +7724,7 @@ Projects: managed records with status and priority, possibly linked to decisions
 Shared work: claimable queue items; multiple agents may contribute
 Independent work: reported work outside projects and the shared queue
 / search retained records
-Inbox: Tab focus; arrows move; S mark seen; R read; D handled; r reply
+Inbox: Tab focus; arrows move; S mark seen; R read; D handled; A handle with reply; r reply
 Notices: Tab focus; arrows move; S mark seen; d dismiss; f Reply
 History: {} selected; {} lookup; 1-3 sections; 4 recipients/corrections; 5 timeline; V record; S seen
 Decision history: C corrects the original answer without undoing it
@@ -7915,7 +7965,9 @@ Ctrl-G opens help anywhere; Ctrl-C quits", view.keybindings.label("inbox"), view
         } else {
             let pages = composer_pages(composer);
             let page = composer.review_page.min(pages.len().saturating_sub(1));
-            let title = if composer.reply_to.is_some() {
+            let title = if composer.handle_reply {
+                "Review reply and mark handled"
+            } else if composer.reply_to.is_some() {
                 "Review reply"
             } else if composer.shared_work {
                 "Review shared work"
@@ -8908,7 +8960,7 @@ fn display_queue_at<B: Backend>(
                 let reply = if view.suspended_instruction.is_none() && item.message.expects_reply
                     && matches!(&item.message.target, Target::Participant { name } if name == "operator") { "r reply · " } else { "" };
                 format!(
-                    "From: {}\nWork: {}\nMessage: {}\nActivity: {}\nRecipient state: {}\n\nR read · D handled · {reply}{} history",
+                    "From: {}\nWork: {}\nMessage: {}\nActivity: {}\nRecipient state: {}\n\nR read · D handled · A handle with reply · {reply}{} history",
                     safe(&item.message.sender),
                     safe(item.message.context.as_deref().unwrap_or("(none supplied)")),
                     safe(&item.message.body),
