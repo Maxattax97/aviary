@@ -18,6 +18,7 @@ class OperatorApp:
         self.offset = 0
         self.next_offset = None
         self.busy = False
+        self.unknown_id = None
         root.title("Aviary reference operator")
         root.geometry("850x600")
         outer = ttk.Frame(root, padding=10)
@@ -55,6 +56,8 @@ class OperatorApp:
         self.custom.pack(fill="x")
         self.custom_button = ttk.Button(right, text="Submit custom answer", command=self.answer_custom)
         self.custom_button.pack(anchor="w", pady=4)
+        self.check_button = ttk.Button(right, text="Check answer status", command=self.check_answer)
+        self.check_button.pack(anchor="w", pady=4)
         self.root.after(50, self.process_events)
         self.refresh()
 
@@ -69,6 +72,8 @@ class OperatorApp:
             try:
                 client = Client(self.address)
                 result = client.call(operation)
+                if answering and (type(result.get("id")) is not int or result["id"] != operation["id"]):
+                    raise RuntimeError("invalid answer receipt")
                 self.events.put((callback, result, None, answering))
             except Exception as exc:
                 self.events.put((callback, None, str(exc), answering))
@@ -84,6 +89,8 @@ class OperatorApp:
                 self.busy = False
                 self.update_controls()
                 if error:
+                    if answering:
+                        self.unknown_id = self.current["id"]
                     self.status.set(("Answer outcome may be unknown; check status before retrying: " if answering else "Request failed: ") + error)
                 else:
                     callback(result)
@@ -93,11 +100,13 @@ class OperatorApp:
         self.root.after(50, self.process_events)
 
     def update_controls(self):
+        locked = self.busy or self.unknown_id is not None
         for widget in (self.refresh_button, self.listbox, self.options, self.custom):
-            widget.configure(state="disabled" if self.busy else "normal")
-        self.previous_button.configure(state="normal" if not self.busy and self.offset > 0 else "disabled")
-        self.next_button.configure(state="normal" if not self.busy and self.next_offset is not None else "disabled")
-        state = "normal" if not self.busy and self.current is not None else "disabled"
+            widget.configure(state="disabled" if locked else "normal")
+        self.previous_button.configure(state="normal" if not locked and self.offset > 0 else "disabled")
+        self.next_button.configure(state="normal" if not locked and self.next_offset is not None else "disabled")
+        self.check_button.configure(state="normal" if not self.busy and self.unknown_id is not None else "disabled")
+        state = "normal" if not locked and self.current is not None else "disabled"
         self.answer_button.configure(state=state)
         self.custom_button.configure(state=state)
 
@@ -136,7 +145,7 @@ class OperatorApp:
 
     def select(self, _event=None):
         selection = self.listbox.curselection()
-        if self.busy or not selection:
+        if self.busy or self.unknown_id is not None or not selection:
             return
         selected_item = self.items[selection[0]]
         if self.current is None or self.current["id"] != selected_item["id"]:
@@ -152,7 +161,7 @@ class OperatorApp:
         self.options.delete(0, "end")
         for index, value in enumerate(request["options"]):
             self.options.insert("end", f"{index}: {value}")
-        self.status.set(f'Selected decision {self.current["id"]}; no answer has been submitted')
+        self.status.set(f'Selected decision {self.current["id"]}; review before answering')
         self.update_controls()
 
     def answer(self):
@@ -169,7 +178,41 @@ class OperatorApp:
             return
         self.send_answer({"op": "answer_custom", "id": self.current["id"], "value": value})
 
+    def check_answer(self):
+        if self.unknown_id is None:
+            return
+        decision_id = self.unknown_id
+        def checked(result):
+            answer = result.get("answer")
+            superseded = result.get("superseded_message_id")
+            valid_answer = answer is None or (isinstance(answer, dict)
+                and answer.get("type") in ("suggested", "custom")
+                and isinstance(answer.get("value"), str))
+            valid_supersession = superseded is None or (type(superseded) is int and superseded > 0)
+            if (type(result.get("id")) is not int or result["id"] != decision_id
+                    or "answer" not in result or not valid_answer or not valid_supersession
+                    or answer is not None and superseded is not None):
+                self.status.set("Invalid status response; answer outcome remains unknown")
+                return
+            self.unknown_id = None
+            self.update_controls()
+            if answer is not None:
+                self.show_detail(f"Decision {decision_id} was answered:\n{answer}")
+                self.status.set("Answer recorded; refresh to update the queue")
+                self.current = None
+                self.custom.delete(0, "end")
+            elif superseded is not None:
+                self.show_detail(f"Decision {decision_id} was superseded by message {superseded}.")
+                self.status.set("Decision superseded; inspect the linked message")
+                self.current = None
+                self.custom.delete(0, "end")
+            else:
+                self.status.set("No answer recorded at this check; the earlier submission may still complete")
+        self.submit({"op": "decision_status", "id": decision_id, "include_supersession": True}, checked)
+
     def send_answer(self, operation):
+        if self.busy or self.unknown_id is not None:
+            return
         def answered(result):
             self.status.set(f'Answer accepted for decision {result["id"]}; refresh to update the queue')
             self.current = None

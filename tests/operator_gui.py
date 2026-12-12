@@ -7,6 +7,7 @@ from pathlib import Path
 from support import Service
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "examples"))
+import operator_gui
 from operator_gui import OperatorApp
 
 
@@ -50,6 +51,53 @@ def main():
             app.custom_button.invoke()
             wait(root, lambda: not app.busy)
             assert service.call({"op": "get", "id": second})["answer"]["value"] == "Investigate"
+            third = service.call({"op": "submit", "request": {"identity": "gui-lost", "agent": "a", "question": "Recover?", "options": ["Yes"]}})["id"]
+            app.refresh()
+            wait(root, lambda: not app.busy and len(app.items) == 1)
+            app.listbox.selection_set(0)
+            app.select()
+            app.options.selection_set(0)
+            real_client = operator_gui.Client
+            class LostReceipt:
+                def __init__(self, address):
+                    self.inner = real_client(address)
+                def call(self, operation):
+                    result = self.inner.call(operation)
+                    if operation["op"] == "answer":
+                        raise RuntimeError("simulated lost receipt")
+                    return result
+                def close(self):
+                    self.inner.close()
+            operator_gui.Client = LostReceipt
+            app.answer_button.invoke()
+            wait(root, lambda: not app.busy)
+            assert app.unknown_id == third and str(app.answer_button["state"]) == "disabled"
+            assert service.call({"op": "get", "id": third})["answer"]["value"] == "Yes"
+            app.check_button.invoke()
+            wait(root, lambda: not app.busy)
+            assert app.unknown_id is None and "Answer recorded" in app.status.get()
+            assert "Yes" in app.detail.get("1.0", "end")
+            operator_gui.Client = real_client
+            fourth = service.call({"op": "submit", "request": {"identity": "gui-unsent", "agent": "a", "question": "Pending?", "options": ["Later"]}})["id"]
+            app.refresh()
+            wait(root, lambda: not app.busy and len(app.items) == 1)
+            app.listbox.selection_set(0)
+            app.select()
+            app.options.selection_set(0)
+            class Unsent(LostReceipt):
+                def call(self, operation):
+                    if operation["op"] == "answer":
+                        raise RuntimeError("simulated interrupted send")
+                    return self.inner.call(operation)
+            operator_gui.Client = Unsent
+            app.answer_button.invoke()
+            wait(root, lambda: not app.busy)
+            assert app.unknown_id == fourth
+            app.check_button.invoke()
+            wait(root, lambda: not app.busy)
+            assert app.unknown_id is None and "earlier submission may still complete" in app.status.get()
+            assert service.call({"op": "get", "id": fourth})["answer"] is None
+            operator_gui.Client = real_client
         finally:
             root.destroy()
     print("Graphical reference: list, context, explicit answer and refresh passed")

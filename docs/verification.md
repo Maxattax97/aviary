@@ -2722,3 +2722,7 @@ L-10.1 remains OPEN.
 ### Outbox receipt validation (2026-12-12)
 
 `python3 tests/outbox_receipt.py` forwarded a real committed message but replaced its receipt with an invalid ID; the outbox reported unknown acceptance, retained the file and recovered the original receipt on retry, with one message in the inbox. `python3 tests/outbox.py`, `cargo test --locked -- --test-threads=1`, `python3 tests/terminal_pty.py` and `python3 tests/skill_smoke.py` passed locally. L-11 remains open for broader remote and platform acceptance.
+
+### Graphical answer recovery (2026-12-12)
+
+`xvfb-run -a python3 tests/operator_gui.py` passed local graphical list, explicit suggested/custom answers and refresh. It also simulated a lost receipt after a real committed answer, verified resubmission controls were disabled, and recovered the recorded answer through the status button. A separate simulated interrupted send returned pending and displayed that the earlier submission could still complete. `python3 tests/operator_reference.py` passed. This is not remote or representative operator acceptance; L-12 remains open.
