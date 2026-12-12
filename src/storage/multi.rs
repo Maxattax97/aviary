@@ -1,10 +1,56 @@
 use serde_json::{json, Value};
 use sqlx::{Sqlite, Transaction};
 
-use super::Storage;
+use super::{PageBuilder, Storage};
 use crate::error::{AppError, Result};
+use futures_util::TryStreamExt;
 
 impl Storage {
+    pub(super) async fn get_work_summary(&self, id: i64) -> Result<Value> {
+        let row: Option<(String, String, String)> = sqlx::query_as(
+            "SELECT w.payload,w.status,COALESCE(p.policy,'single') FROM shared_work w LEFT JOIN work_item_policy p ON p.work_id=w.id WHERE w.id=?",
+        ).bind(id).fetch_optional(&self.pool).await?;
+        let (payload, status, policy) = row.ok_or(AppError::InvalidRequest)?;
+        Ok(
+            json!({"id":id,"work":serde_json::from_str::<Value>(&payload)?,"status":status,"policy":policy}),
+        )
+    }
+    pub(super) async fn work_claims_page(&self, id: i64, after: i64) -> Result<Value> {
+        if id <= 0 || after < 0 {
+            return Err(AppError::InvalidRequest);
+        }
+        let mut tx = self.pool.begin().await?;
+        let row: Option<(String, String, Option<String>, i64, Option<String>)> = sqlx::query_as(
+            "SELECT COALESCE(p.policy,'single'),w.status,w.claimant,w.generation,w.result FROM shared_work w LEFT JOIN work_item_policy p ON p.work_id=w.id WHERE w.id=?",
+        ).bind(id).fetch_optional(&mut *tx).await?;
+        let (policy, status, claimant, generation, result) = row.ok_or(AppError::InvalidRequest)?;
+        let mut page = PageBuilder::new(0);
+        let mut next_after = None;
+        if policy == "single" {
+            if generation > after && matches!(status.as_str(), "claimed" | "resolved") {
+                page.push(json!({"participant":claimant,"generation":generation,"state":if status == "claimed" {"active"} else {"completed"},"result":result}))?;
+            }
+        } else {
+            let mut rows = sqlx::query_as::<_, (String, i64, String, Option<String>)>(
+                "SELECT participant,generation,state,result FROM work_claims WHERE work_id=? AND generation>? ORDER BY generation LIMIT 101",
+            ).bind(id).bind(after).fetch(&mut *tx);
+            let mut last = None;
+            let mut count = 0;
+            while let Some((participant, generation, state, result)) = rows.try_next().await? {
+                if count == 100 || !page.push(json!({"participant":participant,"generation":generation,"state":state,"result":result}))? {
+                    next_after = last;
+                    break;
+                }
+                last = Some(generation);
+                count += 1;
+            }
+            drop(rows);
+        }
+        tx.commit().await?;
+        Ok(
+            json!({"id":id,"policy":policy,"status":status,"claims":page.items,"next_after":next_after,"history_complete":policy == "multiple"}),
+        )
+    }
     pub(super) async fn set_work_policy(&self, policy: String) -> Result<Value> {
         if !matches!(policy.as_str(), "single" | "multiple") {
             return Err(AppError::InvalidRequest);

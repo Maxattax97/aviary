@@ -226,4 +226,12 @@ projects are excluded from the active page; see the reference for listing them.
 
 Shared work is a separate queue; it is not group fan-out. `get_work_policy` reports the deployment's `single` or `multiple` policy, which is captured by each new item. Use `submit_work`, `work_page`, `get_work`, `claim_work`, `release_work` and `resolve_work` through `aviary call`. In single mode `recover_work` releases a stranded claim; in multiple mode `recover_claim` names the participant and generation. Preserve each submission/action identity and exact payload for an identical retry after an unknown outcome. Claims survive restart; inspect current generations before resuming. In multiple mode the first completed claim closes enrollment, and the item resolves when no active claims remain and at least one completed. Recovery or release of the last active claim may therefore resolve it. Run `aviary skill --reference` for full semantics. No automatic expiry or reassignment occurs. `send_message` to a group keeps its broadcast behavior.
 
+For large histories use `get_work_summary` with the work `id`, then
+`work_claims_page` with that `id` and an exclusive `after` generation (start at
+0); follow `next_after` until null. Multiple-claim pages include retained claim
+states and results. Single-claim items expose only the current active or
+completed claim and explicitly report incomplete history. Pages are separate
+snapshots; reread a claim before attempting a fenced recovery. Older services
+do not support these operations.
+
 For an operator to navigate to the current local tmux pane, the sender can set the whole message or decision `context` to the exact output of `tmux display-message -p 'tmux-pane:#{start_time}:#{pane_id}:#{pane_pid}'`. Alternatively, include one `aviary-workspace=` line followed by that output alongside ordinary context; multiple workspace lines are rejected. The operator may follow it with `O` in the inbox, decision queue, Awaiting responses view, or message- or decision-rooted history when the same tmux server and session are available and exactly one client views Aviary. References are participant-supplied, can become stale and do not prove identity or presence.

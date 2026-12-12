@@ -440,6 +440,14 @@ pub enum Operation {
     GetWork {
         id: i64,
     },
+    GetWorkSummary {
+        id: i64,
+    },
+    WorkClaimsPage {
+        id: i64,
+        #[serde(default)]
+        after: i64,
+    },
     ClaimWork {
         id: i64,
         participant: String,

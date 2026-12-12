@@ -918,6 +918,8 @@ impl Storage {
             }
             Operation::WorkPage { offset } => self.work_page(offset).await,
             Operation::GetWork { id } => self.get_work(id).await,
+            Operation::GetWorkSummary { id } => self.get_work_summary(id).await,
+            Operation::WorkClaimsPage { id, after } => self.work_claims_page(id, after).await,
             Operation::ClaimWork {
                 id,
                 participant,

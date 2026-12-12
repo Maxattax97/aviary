@@ -2962,3 +2962,7 @@ After two timeouts at the notice-dismissal assertion, `tests/terminal_pty.py` wa
 ### Retained atomic message handling (SYS-091, SYS-133, 2026-12-12)
 
 `tests/outbox_handling.py` passed offline staging, recovery and identical retry for handling with and without a linked reply; the retained reply was retrievable from its request. `tests/outbox_receipt.py` rejected a mismatched committed handling receipt and recovered the same reply on retry. `tests/handle_message.py`, the serialized locked Rust suite, `tests/terminal_pty.py` and `tests/skill_smoke.py` passed locally. Remote, OS-crash and representative agent/operator acceptance remain open.
+
+### Bounded shared-work claims (SYS-094, 2026-12-12)
+
+`tests/work_claims_page.py` passed local summary and cursor traversal of 106 multiple-policy claims, including five large results exceeding the old unpaged response limit, after service restart; it also checked single-policy active and completed claims and explicit incomplete history. `tests/outbox_shared_work.py`, `tests/shared_work_overview.py`, the serialized locked Rust suite and `tests/skill_smoke.py` passed. `tests/terminal_pty.py` passed once, timed out once at notice selection after a page shift, then passed standalone; the intermittent notice issue remains unresolved. Remote, OS-crash and representative acceptance remain open.
