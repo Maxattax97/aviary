@@ -2494,3 +2494,15 @@ PTY access, `python3 tests/followup_terminal.py` passed for both queue actions,
 source links after restart, retry and an unavailable route. `cargo test --locked`,
 `tests/terminal_pty.py` and `tests/skill_smoke.py` passed. These local checks do
 not establish representative operator or remote acceptance; T-160 remains OPEN.
+
+## Work category guidance (SYS-148, 2026-12-12)
+
+The overview presents category descriptions, with further explanation in help.
+`tests/project_work.py`, `tests/shared_work_overview.py` and
+`tests/independent_work_overview.py` passed locally with project, shared and
+independent records, including multi-owner reports. The project workflow also
+checks the overview guidance. `cargo test --locked`, `tests/terminal_pty.py`
+and `tests/skill_smoke.py` passed. The first full test run exposed a missing
+notice decision count from the prior reply footer; restoring it made the full
+suite pass. A first-time operator's interpretation remains untested; T-157
+remains OPEN.

@@ -897,3 +897,8 @@ remains a separate open decision; badge removal does not erase retained state.
   the decision and notice queue footers and help. Keep the established key and
   source-linked confirmation flow; hide the footer action while a suspended
   instruction prevents it.
+
+The overview and terminal help explain the three work categories by their
+coordination semantics: managed projects have status and priority, shared work
+is claimable from a queue, and independent reports cover work outside both.
+Ownership can include multiple contributors and does not define the category.

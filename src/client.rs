@@ -6681,6 +6681,9 @@ Tab focus; d defers to queue bottom
 i inbox; n notices; m instruction; w shared work
 Instruction: Ctrl-T recipient; Ctrl-D selects group; Ctrl-R shows full recipient
 v overview; p projects; s shared work; i independent work; a agent status
+Projects: managed records with status and priority, possibly linked to decisions
+Shared work: claimable queue items; multiple agents may contribute
+Independent work: reported work outside projects and the shared queue
 / search retained records
 Inbox: Tab focus; arrows move; S mark seen; r reply; H history
 Notices: Tab focus; arrows move; S mark seen; d dismiss; f Reply
@@ -7210,6 +7213,9 @@ Ctrl-G opens help anywhere; Ctrl-C quits";
             return render(screen, view, &output);
         }
         println!("Overview\r\n");
+        println!("p Projects: managed work with status and priority");
+        println!("s Shared work: claimable queue items");
+        println!("i Independent work: reports outside projects and the queue\r\n");
         if view.connection_unavailable {
             println!("Unavailable: live connection disconnected.");
         } else if overview.loading || overview.dirty {
