@@ -126,6 +126,7 @@ mod tests {
         sqlx::query("DROP TABLE notice_order")
             .execute(&db.pool)
             .await?;
+        super::super::seen::remove_objective_for_legacy_fixture(&db.pool).await?;
         sqlx::query("PRAGMA user_version=16")
             .execute(&db.pool)
             .await?;

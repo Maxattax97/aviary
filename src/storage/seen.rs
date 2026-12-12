@@ -28,6 +28,32 @@ pub(super) async fn migrate(connection: &mut SqliteConnection) -> Result<()> {
     Ok(())
 }
 
+// Update legacy attention triggers to compare the weighted inherited value.
+pub(super) async fn objective_migrate(connection: &mut SqliteConnection) -> Result<()> {
+    for name in [
+        "seen_attention_insert",
+        "seen_attention_update",
+        "seen_attention_delete",
+    ] {
+        let sql: String =
+            sqlx::query_scalar("SELECT sql FROM sqlite_master WHERE type='trigger' AND name=?")
+                .bind(name)
+                .fetch_one(&mut *connection)
+                .await?;
+        let mut updated = sql;
+        for row in ["NEW", "OLD"] {
+            let before = format!("(SELECT p.priority FROM decision_projects dp JOIN projects p ON p.id=dp.project_id WHERE dp.request_id={row}.request_id)");
+            let after = format!("(SELECT min(5,p.priority+CASE WHEN dp.project_id=(SELECT project_id FROM primary_objective WHERE singleton=1) THEN 1 ELSE 0 END) FROM decision_projects dp JOIN projects p ON p.id=dp.project_id WHERE dp.request_id={row}.request_id)");
+            updated = updated.replace(&before, &after);
+        }
+        sqlx::query(&format!("DROP TRIGGER {name}"))
+            .execute(&mut *connection)
+            .await?;
+        sqlx::query(&updated).execute(&mut *connection).await?;
+    }
+    Ok(())
+}
+
 fn kind_name(kind: HistoryKind) -> &'static str {
     match kind {
         HistoryKind::Decision => "decision",
@@ -49,7 +75,7 @@ impl Storage {
         let mut tx = self.pool.begin().await?;
         let record = match kind {
             HistoryKind::Decision => {
-                let row: Option<(String, Option<String>, Option<i64>, i64, i64, Option<String>)> = sqlx::query_as("SELECT r.payload,r.answer,r.received_at,COALESCE(a.importance,p.priority,json_extract(r.payload,'$.importance'),0),COALESCE(a.deferred,0),dp.project_id FROM requests r LEFT JOIN request_attention a ON a.request_id=r.id LEFT JOIN decision_projects dp ON dp.request_id=r.id LEFT JOIN projects p ON p.id=dp.project_id WHERE r.id=?")
+                let row: Option<(String, Option<String>, Option<i64>, i64, i64, Option<String>)> = sqlx::query_as("SELECT r.payload,r.answer,r.received_at,COALESCE(a.importance,min(5,COALESCE(p.priority,json_extract(r.payload,'$.importance'),0)+CASE WHEN dp.project_id=(SELECT project_id FROM primary_objective WHERE singleton=1) THEN 1 ELSE 0 END)),COALESCE(a.deferred,0),dp.project_id FROM requests r LEFT JOIN request_attention a ON a.request_id=r.id LEFT JOIN decision_projects dp ON dp.request_id=r.id LEFT JOIN projects p ON p.id=dp.project_id WHERE r.id=?")
                     .bind(id).fetch_optional(&mut *tx).await?;
                 let (payload, answer, received_at, importance, deferred, project_id) =
                     row.ok_or(AppError::RequestNotFound)?;
@@ -118,7 +144,40 @@ impl Storage {
 }
 
 #[cfg(test)]
+pub(super) async fn remove_objective_for_legacy_fixture(pool: &sqlx::SqlitePool) -> Result<()> {
+    let mut definitions = Vec::new();
+    for name in [
+        "seen_attention_insert",
+        "seen_attention_update",
+        "seen_attention_delete",
+    ] {
+        let mut sql: String =
+            sqlx::query_scalar("SELECT sql FROM sqlite_master WHERE type='trigger' AND name=?")
+                .bind(name)
+                .fetch_one(pool)
+                .await?;
+        for row in ["NEW", "OLD"] {
+            let weighted = format!("(SELECT min(5,p.priority+CASE WHEN dp.project_id=(SELECT project_id FROM primary_objective WHERE singleton=1) THEN 1 ELSE 0 END) FROM decision_projects dp JOIN projects p ON p.id=dp.project_id WHERE dp.request_id={row}.request_id)");
+            let original = format!("(SELECT p.priority FROM decision_projects dp JOIN projects p ON p.id=dp.project_id WHERE dp.request_id={row}.request_id)");
+            sql = sql.replace(&weighted, &original);
+        }
+        sqlx::query(&format!("DROP TRIGGER {name}"))
+            .execute(pool)
+            .await?;
+        definitions.push(sql);
+    }
+    sqlx::query("DROP TABLE primary_objective")
+        .execute(pool)
+        .await?;
+    for sql in definitions {
+        sqlx::query(&sql).execute(pool).await?;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
 pub(super) async fn remove_for_legacy_fixture(pool: &sqlx::SqlitePool) -> Result<()> {
+    remove_objective_for_legacy_fixture(pool).await?;
     sqlx::query("DROP TRIGGER IF EXISTS timeline_recipient_insert")
         .execute(pool)
         .await?;

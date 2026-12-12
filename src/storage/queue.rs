@@ -36,6 +36,54 @@ fn oversized_project_context_is_omitted_without_losing_the_request() -> Result<(
 }
 
 impl Storage {
+    pub(super) async fn primary_objective(&self) -> Result<Value> {
+        let (project_id, revision): (Option<String>, i64) =
+            sqlx::query_as("SELECT project_id,revision FROM primary_objective WHERE singleton=1")
+                .fetch_one(&self.pool)
+                .await?;
+        Ok(json!({"project_id":project_id,"revision":revision}))
+    }
+
+    pub(super) async fn set_primary_objective(
+        &self,
+        project_id: Option<String>,
+        expected_revision: i64,
+    ) -> Result<Value> {
+        if expected_revision < 0 {
+            return Err(AppError::InvalidRequest);
+        }
+        let mut tx = self.pool.begin_with("BEGIN IMMEDIATE").await?;
+        if let Some(id) = &project_id {
+            let exists: bool =
+                sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM projects WHERE id=?)")
+                    .bind(id)
+                    .fetch_one(&mut *tx)
+                    .await?;
+            if !exists {
+                return Err(AppError::InvalidRequest);
+            }
+        }
+        let (old, revision): (Option<String>, i64) =
+            sqlx::query_as("SELECT project_id,revision FROM primary_objective WHERE singleton=1")
+                .fetch_one(&mut *tx)
+                .await?;
+        if revision != expected_revision {
+            return Err(AppError::StaleQueue);
+        }
+        if old != project_id {
+            sqlx::query(
+                "UPDATE primary_objective SET project_id=?,revision=revision+1 WHERE singleton=1",
+            )
+            .bind(&project_id)
+            .execute(&mut *tx)
+            .await?;
+            sqlx::query("UPDATE decision_queue_positions SET version=version+1 WHERE request_id IN (SELECT request_id FROM decision_projects WHERE project_id=? OR project_id=?)").bind(&old).bind(&project_id).execute(&mut *tx).await?;
+            sqlx::query("UPDATE operator_record_revisions SET revision=revision+1 WHERE kind='decision' AND record_id IN (SELECT dp.request_id FROM decision_projects dp JOIN projects p ON p.id=dp.project_id LEFT JOIN request_attention a ON a.request_id=dp.request_id WHERE (dp.project_id=? OR dp.project_id=?) AND p.priority<5 AND a.importance IS NULL)").bind(&old).bind(&project_id).execute(&mut *tx).await?;
+        }
+        tx.commit().await?;
+        Ok(json!({"project_id":project_id,"revision": revision + i64::from(old != project_id)}))
+    }
+
     pub(super) async fn resurfacing_policy(&self) -> Result<Value> {
         let (interval, maximum): (Option<i64>, i64) = sqlx::query_as(
             "SELECT interval_seconds, max_importance FROM resurfacing_policy WHERE singleton=1",
@@ -98,7 +146,7 @@ impl Storage {
         )
         .fetch_one(&mut *tx)
         .await?;
-        let (unknown, next, future): (i64, Option<i64>, Option<i64>) = sqlx::query_as("SELECT COUNT(*) FILTER (WHERE anchor IS NULL OR anchor > ?), MIN(CASE WHEN anchor IS NOT NULL AND anchor <= ? AND ? - anchor < ? THEN ? - (? - anchor) END), MIN(CASE WHEN anchor > ? THEN anchor END) FROM (SELECT COALESCE(ra.anchor, r.received_at) AS anchor FROM requests r LEFT JOIN request_attention a ON a.request_id=r.id LEFT JOIN decision_projects dp ON dp.request_id=r.id LEFT JOIN projects pr ON pr.id=dp.project_id LEFT JOIN resurfacing_anchors ra ON ra.request_id=r.id WHERE r.answer IS NULL AND COALESCE(a.importance, pr.priority, json_extract(r.payload, '$.importance'), 0) <= ?)")
+        let (unknown, next, future): (i64, Option<i64>, Option<i64>) = sqlx::query_as("SELECT COUNT(*) FILTER (WHERE anchor IS NULL OR anchor > ?), MIN(CASE WHEN anchor IS NOT NULL AND anchor <= ? AND ? - anchor < ? THEN ? - (? - anchor) END), MIN(CASE WHEN anchor > ? THEN anchor END) FROM (SELECT COALESCE(ra.anchor, r.received_at) AS anchor FROM requests r LEFT JOIN request_attention a ON a.request_id=r.id LEFT JOIN decision_projects dp ON dp.request_id=r.id LEFT JOIN projects pr ON pr.id=dp.project_id LEFT JOIN resurfacing_anchors ra ON ra.request_id=r.id WHERE r.answer IS NULL AND COALESCE(a.importance, min(5, COALESCE(pr.priority,json_extract(r.payload,'$.importance'),0) + CASE WHEN dp.project_id=(SELECT project_id FROM primary_objective WHERE singleton=1) THEN 1 ELSE 0 END)) <= ?)")
             .bind(now).bind(now).bind(now).bind(interval).bind(interval).bind(now).bind(now).bind(maximum).fetch_one(&mut *tx).await?;
         let future = future
             .zip(interval)
@@ -112,7 +160,7 @@ impl Storage {
         let mut more = false;
         if let Ok(offset) = i64::try_from(offset) {
             if grouped {
-                let sql = format!("WITH keyed AS (SELECT r.id,r.payload,r.received_at,dp.project_id,CASE WHEN length(pr.description)>256 THEN substr(pr.description,1,256)||'…' ELSE pr.description END AS project_description,COALESCE(a.importance,pr.priority,json_extract(r.payload,'$.importance'),0) AS importance,COALESCE(ra.anchor,r.received_at) AS anchor,(r.answer IS NULL) AS is_pending, CASE WHEN policy.interval_seconds IS NOT NULL AND r.answer IS NULL AND COALESCE(a.importance,pr.priority,json_extract(r.payload,'$.importance'),0)<=policy.max_importance AND COALESCE(ra.anchor,r.received_at) IS NOT NULL AND COALESCE(ra.anchor,r.received_at)<=? AND ?-COALESCE(ra.anchor,r.received_at)>=policy.interval_seconds THEN 1 ELSE 0 END AS is_due,{GROUP_KEY} AS group_key FROM requests r LEFT JOIN request_attention a ON a.request_id=r.id LEFT JOIN decision_projects dp ON dp.request_id=r.id LEFT JOIN projects pr ON pr.id=dp.project_id LEFT JOIN resurfacing_anchors ra ON ra.request_id=r.id CROSS JOIN resurfacing_policy policy WHERE policy.singleton=1), ranked AS (SELECT *,SUM(is_due) OVER (PARTITION BY group_key) AS due_count,SUM(is_pending) OVER (PARTITION BY group_key) AS pending_count,COUNT(*) OVER (PARTITION BY group_key) AS total_count,ROW_NUMBER() OVER (PARTITION BY group_key ORDER BY is_due DESC,anchor,id) AS rank FROM keyed) SELECT q.id,q.payload,q.importance,q.anchor,q.received_at,q.project_id,q.project_description,q.due_count,q.pending_count,q.total_count,s.revision,s.seen_revision FROM ranked q JOIN operator_record_revisions s ON s.kind='decision' AND s.record_id=q.id WHERE q.rank=1 AND q.is_due=1 ORDER BY q.anchor,q.id LIMIT -1 OFFSET ?");
+                let sql = format!("WITH keyed AS (SELECT r.id,r.payload,r.received_at,dp.project_id,CASE WHEN length(pr.description)>256 THEN substr(pr.description,1,256)||'…' ELSE pr.description END AS project_description,COALESCE(a.importance, min(5, COALESCE(pr.priority,json_extract(r.payload,'$.importance'),0) + CASE WHEN dp.project_id=(SELECT project_id FROM primary_objective WHERE singleton=1) THEN 1 ELSE 0 END)) AS importance,COALESCE(ra.anchor,r.received_at) AS anchor,(r.answer IS NULL) AS is_pending, CASE WHEN policy.interval_seconds IS NOT NULL AND r.answer IS NULL AND COALESCE(a.importance, min(5, COALESCE(pr.priority,json_extract(r.payload,'$.importance'),0) + CASE WHEN dp.project_id=(SELECT project_id FROM primary_objective WHERE singleton=1) THEN 1 ELSE 0 END))<=policy.max_importance AND COALESCE(ra.anchor,r.received_at) IS NOT NULL AND COALESCE(ra.anchor,r.received_at)<=? AND ?-COALESCE(ra.anchor,r.received_at)>=policy.interval_seconds THEN 1 ELSE 0 END AS is_due,{GROUP_KEY} AS group_key FROM requests r LEFT JOIN request_attention a ON a.request_id=r.id LEFT JOIN decision_projects dp ON dp.request_id=r.id LEFT JOIN projects pr ON pr.id=dp.project_id LEFT JOIN resurfacing_anchors ra ON ra.request_id=r.id CROSS JOIN resurfacing_policy policy WHERE policy.singleton=1), ranked AS (SELECT *,SUM(is_due) OVER (PARTITION BY group_key) AS due_count,SUM(is_pending) OVER (PARTITION BY group_key) AS pending_count,COUNT(*) OVER (PARTITION BY group_key) AS total_count,ROW_NUMBER() OVER (PARTITION BY group_key ORDER BY is_due DESC,anchor,id) AS rank FROM keyed) SELECT q.id,q.payload,q.importance,q.anchor,q.received_at,q.project_id,q.project_description,q.due_count,q.pending_count,q.total_count,s.revision,s.seen_revision FROM ranked q JOIN operator_record_revisions s ON s.kind='decision' AND s.record_id=q.id WHERE q.rank=1 AND q.is_due=1 ORDER BY q.anchor,q.id LIMIT -1 OFFSET ?");
                 let mut rows = sqlx::query_as::<
                     _,
                     (
@@ -162,7 +210,7 @@ impl Storage {
                     }
                 }
             } else {
-                let mut rows = sqlx::query_as::<_, (i64, String, i64, i64, Option<i64>, Option<String>)>("SELECT r.id, r.payload, COALESCE(a.importance, pr.priority, json_extract(r.payload, '$.importance'), 0), COALESCE(ra.anchor, r.received_at), r.received_at, dp.project_id FROM requests r LEFT JOIN request_attention a ON a.request_id=r.id LEFT JOIN decision_projects dp ON dp.request_id=r.id LEFT JOIN projects pr ON pr.id=dp.project_id LEFT JOIN resurfacing_anchors ra ON ra.request_id=r.id CROSS JOIN resurfacing_policy policy WHERE policy.singleton=1 AND policy.interval_seconds IS NOT NULL AND r.answer IS NULL AND COALESCE(a.importance, pr.priority, json_extract(r.payload, '$.importance'), 0) <= policy.max_importance AND COALESCE(ra.anchor, r.received_at) IS NOT NULL AND COALESCE(ra.anchor, r.received_at) <= ? AND ? - COALESCE(ra.anchor, r.received_at) >= policy.interval_seconds ORDER BY COALESCE(ra.anchor, r.received_at), r.id LIMIT -1 OFFSET ?")
+                let mut rows = sqlx::query_as::<_, (i64, String, i64, i64, Option<i64>, Option<String>)>("SELECT r.id, r.payload, COALESCE(a.importance, min(5, COALESCE(pr.priority,json_extract(r.payload,'$.importance'),0) + CASE WHEN dp.project_id=(SELECT project_id FROM primary_objective WHERE singleton=1) THEN 1 ELSE 0 END)), COALESCE(ra.anchor, r.received_at), r.received_at, dp.project_id FROM requests r LEFT JOIN request_attention a ON a.request_id=r.id LEFT JOIN decision_projects dp ON dp.request_id=r.id LEFT JOIN projects pr ON pr.id=dp.project_id LEFT JOIN resurfacing_anchors ra ON ra.request_id=r.id CROSS JOIN resurfacing_policy policy WHERE policy.singleton=1 AND policy.interval_seconds IS NOT NULL AND r.answer IS NULL AND COALESCE(a.importance, min(5, COALESCE(pr.priority,json_extract(r.payload,'$.importance'),0) + CASE WHEN dp.project_id=(SELECT project_id FROM primary_objective WHERE singleton=1) THEN 1 ELSE 0 END)) <= policy.max_importance AND COALESCE(ra.anchor, r.received_at) IS NOT NULL AND COALESCE(ra.anchor, r.received_at) <= ? AND ? - COALESCE(ra.anchor, r.received_at) >= policy.interval_seconds ORDER BY COALESCE(ra.anchor, r.received_at), r.id LIMIT -1 OFFSET ?")
                 .bind(now).bind(now).bind(offset).fetch(&mut *tx);
                 while let Some((id, payload, importance, anchor, received_at, project_id)) =
                     rows.try_next().await?
@@ -191,7 +239,7 @@ impl Storage {
         let inserted = sqlx::query("INSERT INTO submission_keys(identity, kind, payload) VALUES (?, 'acknowledge_resurfacing', ?) ON CONFLICT(identity) DO NOTHING")
             .bind(&identity).bind(&payload).execute(&mut *tx).await?.rows_affected() == 1;
         if inserted {
-            let result = sqlx::query("INSERT INTO resurfacing_anchors(request_id, anchor) SELECT r.id, unixepoch() FROM requests r LEFT JOIN request_attention a ON a.request_id=r.id LEFT JOIN decision_projects dp ON dp.request_id=r.id LEFT JOIN projects pr ON pr.id=dp.project_id LEFT JOIN resurfacing_anchors ra ON ra.request_id=r.id CROSS JOIN resurfacing_policy policy WHERE r.id=? AND r.answer IS NULL AND policy.singleton=1 AND policy.interval_seconds IS NOT NULL AND COALESCE(a.importance, pr.priority, json_extract(r.payload, '$.importance'), 0) <= policy.max_importance AND COALESCE(ra.anchor, r.received_at) IS NOT NULL AND COALESCE(ra.anchor, r.received_at) <= unixepoch() AND unixepoch() - COALESCE(ra.anchor, r.received_at) >= policy.interval_seconds ON CONFLICT(request_id) DO UPDATE SET anchor=excluded.anchor")
+            let result = sqlx::query("INSERT INTO resurfacing_anchors(request_id, anchor) SELECT r.id, unixepoch() FROM requests r LEFT JOIN request_attention a ON a.request_id=r.id LEFT JOIN decision_projects dp ON dp.request_id=r.id LEFT JOIN projects pr ON pr.id=dp.project_id LEFT JOIN resurfacing_anchors ra ON ra.request_id=r.id CROSS JOIN resurfacing_policy policy WHERE r.id=? AND r.answer IS NULL AND policy.singleton=1 AND policy.interval_seconds IS NOT NULL AND COALESCE(a.importance, min(5, COALESCE(pr.priority,json_extract(r.payload,'$.importance'),0) + CASE WHEN dp.project_id=(SELECT project_id FROM primary_objective WHERE singleton=1) THEN 1 ELSE 0 END)) <= policy.max_importance AND COALESCE(ra.anchor, r.received_at) IS NOT NULL AND COALESCE(ra.anchor, r.received_at) <= unixepoch() AND unixepoch() - COALESCE(ra.anchor, r.received_at) >= policy.interval_seconds ON CONFLICT(request_id) DO UPDATE SET anchor=excluded.anchor")
                 .bind(id).execute(&mut *tx).await?;
             if result.rows_affected() != 1 {
                 return Err(AppError::InvalidRequest);
@@ -231,7 +279,7 @@ impl Storage {
         let mut page = PageBuilder::new(offset);
         let mut more = false;
         if let Ok(offset) = i64::try_from(offset) {
-            let mut rows = sqlx::query_as::<_, (i64, String, i64, i64, i64, Option<String>, Option<i64>)>("SELECT r.id, r.payload, COALESCE(a.importance, pr.priority, json_extract(r.payload, '$.importance'), 0), p.position, p.version, dp.project_id, r.received_at FROM requests r JOIN decision_queue_positions p ON p.request_id = r.id LEFT JOIN request_attention a ON a.request_id = r.id LEFT JOIN decision_projects dp ON dp.request_id=r.id LEFT JOIN projects pr ON pr.id=dp.project_id WHERE r.answer IS NULL ORDER BY 3 DESC, p.position, r.id LIMIT -1 OFFSET ?").bind(offset).fetch(&self.pool);
+            let mut rows = sqlx::query_as::<_, (i64, String, i64, i64, i64, Option<String>, Option<i64>)>("SELECT r.id, r.payload, COALESCE(a.importance, min(5, COALESCE(pr.priority,json_extract(r.payload,'$.importance'),0) + CASE WHEN dp.project_id=(SELECT project_id FROM primary_objective WHERE singleton=1) THEN 1 ELSE 0 END)), p.position, p.version, dp.project_id, r.received_at FROM requests r JOIN decision_queue_positions p ON p.request_id = r.id LEFT JOIN request_attention a ON a.request_id = r.id LEFT JOIN decision_projects dp ON dp.request_id=r.id LEFT JOIN projects pr ON pr.id=dp.project_id WHERE r.answer IS NULL ORDER BY 3 DESC, p.position, r.id LIMIT -1 OFFSET ?").bind(offset).fetch(&self.pool);
             while let Some((id, payload, importance, position, version, project_id, received_at)) =
                 rows.try_next().await?
             {
@@ -286,7 +334,7 @@ impl Storage {
         let mut page = PageBuilder::new(offset);
         let mut more = false;
         if let Ok(offset) = i64::try_from(offset) {
-            let sql = format!("WITH keyed AS (SELECT r.id, r.payload, (r.answer IS NULL) AS is_pending, COALESCE(a.importance, pr.priority, json_extract(r.payload,'$.importance'),0) AS importance, p.position, p.version, dp.project_id, r.received_at, CASE WHEN length(pr.description)>256 THEN substr(pr.description,1,256)||'…' ELSE pr.description END AS project_description, {GROUP_KEY} AS group_key FROM requests r LEFT JOIN decision_queue_positions p ON p.request_id=r.id LEFT JOIN request_attention a ON a.request_id=r.id LEFT JOIN decision_projects dp ON dp.request_id=r.id LEFT JOIN projects pr ON pr.id=dp.project_id), ranked AS (SELECT *, SUM(is_pending) OVER (PARTITION BY group_key) AS pending_count, COUNT(*) OVER (PARTITION BY group_key) AS total_count, ROW_NUMBER() OVER (PARTITION BY group_key ORDER BY (is_pending=1 AND importance<=?) DESC, is_pending DESC, importance DESC, position, id) AS rank FROM keyed) SELECT q.id,q.payload,q.importance,q.position,q.version,q.project_id,q.received_at,q.project_description,q.pending_count,q.total_count,s.revision,s.seen_revision FROM ranked q JOIN operator_record_revisions s ON s.kind='decision' AND s.record_id=q.id WHERE q.rank=1 AND q.is_pending=1 AND q.importance<=? ORDER BY q.importance DESC,q.position,q.id LIMIT -1 OFFSET ?");
+            let sql = format!("WITH keyed AS (SELECT r.id, r.payload, (r.answer IS NULL) AS is_pending, COALESCE(a.importance, min(5, COALESCE(pr.priority,json_extract(r.payload,'$.importance'),0) + CASE WHEN dp.project_id=(SELECT project_id FROM primary_objective WHERE singleton=1) THEN 1 ELSE 0 END)) AS importance, p.position, p.version, dp.project_id, r.received_at, CASE WHEN length(pr.description)>256 THEN substr(pr.description,1,256)||'…' ELSE pr.description END AS project_description, {GROUP_KEY} AS group_key FROM requests r LEFT JOIN decision_queue_positions p ON p.request_id=r.id LEFT JOIN request_attention a ON a.request_id=r.id LEFT JOIN decision_projects dp ON dp.request_id=r.id LEFT JOIN projects pr ON pr.id=dp.project_id), ranked AS (SELECT *, SUM(is_pending) OVER (PARTITION BY group_key) AS pending_count, COUNT(*) OVER (PARTITION BY group_key) AS total_count, ROW_NUMBER() OVER (PARTITION BY group_key ORDER BY (is_pending=1 AND importance<=?) DESC, is_pending DESC, importance DESC, position, id) AS rank FROM keyed) SELECT q.id,q.payload,q.importance,q.position,q.version,q.project_id,q.received_at,q.project_description,q.pending_count,q.total_count,s.revision,s.seen_revision FROM ranked q JOIN operator_record_revisions s ON s.kind='decision' AND s.record_id=q.id WHERE q.rank=1 AND q.is_pending=1 AND q.importance<=? ORDER BY q.importance DESC,q.position,q.id LIMIT -1 OFFSET ?");
             let mut rows = sqlx::query_as::<
                 _,
                 (
@@ -469,7 +517,7 @@ impl Storage {
         let inserted = sqlx::query("INSERT INTO submission_keys(identity, kind, payload) VALUES (?, 'swap_decisions', ?) ON CONFLICT(identity) DO NOTHING").bind(&identity).bind(&payload).execute(&mut *tx).await?.rows_affected() == 1;
         if inserted {
             let read = |id| {
-                sqlx::query_as::<_, (i64, i64, i64)>("SELECT p.position, p.version, COALESCE(a.importance, pr.priority, json_extract(r.payload, '$.importance'), 0) FROM requests r JOIN decision_queue_positions p ON p.request_id = r.id LEFT JOIN request_attention a ON a.request_id = r.id LEFT JOIN decision_projects dp ON dp.request_id=r.id LEFT JOIN projects pr ON pr.id=dp.project_id WHERE r.id = ? AND r.answer IS NULL").bind(id)
+                sqlx::query_as::<_, (i64, i64, i64)>("SELECT p.position, p.version, COALESCE(a.importance, min(5, COALESCE(pr.priority,json_extract(r.payload,'$.importance'),0) + CASE WHEN dp.project_id=(SELECT project_id FROM primary_objective WHERE singleton=1) THEN 1 ELSE 0 END)) FROM requests r JOIN decision_queue_positions p ON p.request_id = r.id LEFT JOIN request_attention a ON a.request_id = r.id LEFT JOIN decision_projects dp ON dp.request_id=r.id LEFT JOIN projects pr ON pr.id=dp.project_id WHERE r.id = ? AND r.answer IS NULL").bind(id)
             };
             let a = read(first)
                 .fetch_optional(&mut *tx)

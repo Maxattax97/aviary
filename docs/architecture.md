@@ -187,3 +187,5 @@ Opt-in listener observations are matched against each accepted message’s retai
 Structured delegation requests and responses and atomic message-handling replies also support opt-in listener evidence. For handling, evidence is matched to the new reply’s retained audience, not the original message’s audience; handling without a reply has no listener observation.
 
 Source activity can open a bounded, exact-label record list across retained decisions, messages and notices. It uses kind-and-ID cursor paging, not chronological ordering; selecting a result opens the existing history view. The service echoes the requested source so the terminal can reject an incompatible or mismatched response.
+
+The primary objective is an explicit project selection. Related decisions are those explicitly associated with that project; their inherited importance receives one point, capped at five, while per-decision overrides remain authoritative. The selection and its revision are durable, and priority-based queue operations use the same weighted importance.

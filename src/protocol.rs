@@ -146,6 +146,11 @@ pub enum Operation {
     },
     Overview,
     DecisionCount,
+    PrimaryObjective,
+    SetPrimaryObjective {
+        project_id: Option<String>,
+        expected_revision: i64,
+    },
     ResurfacingPolicy,
     SetResurfacingPolicy {
         interval_seconds: Option<i64>,

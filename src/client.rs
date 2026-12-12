@@ -96,6 +96,19 @@ async fn submit_checked(address: &str, operation: &Operation) -> Result<serde_js
                     .is_some_and(|id| id > 0)
         }
         Operation::AcknowledgeResurfacing { id: expected, .. } => id == Some(*expected),
+        Operation::SetPrimaryObjective {
+            project_id,
+            expected_revision,
+        } => {
+            response.get("project_id") == Some(&serde_json::json!(project_id))
+                && response
+                    .get("revision")
+                    .and_then(serde_json::Value::as_i64)
+                    .is_some_and(|revision| {
+                        revision == *expected_revision
+                            || revision == expected_revision.saturating_add(1)
+                    })
+        }
         Operation::SetImportance {
             id: expected,
             importance,
@@ -1095,6 +1108,12 @@ struct ProjectRecord {
     pending_decision: Option<i64>,
 }
 
+#[derive(serde::Deserialize)]
+struct PrimaryObjective {
+    project_id: Option<String>,
+    revision: i64,
+}
+
 #[derive(Debug, PartialEq, Eq)]
 enum WorkFreshness {
     Fresh,
@@ -1638,6 +1657,7 @@ struct OverviewView {
     build_mode: bool,
     counts: Option<OverviewCounts>,
     projects: Option<Vec<ProjectRecord>>,
+    objective: Option<PrimaryObjective>,
     counts_error: Option<String>,
     agent_error: Option<String>,
     // Project failures do not invalidate the counts, agent or work views.
@@ -2007,6 +2027,7 @@ struct SourcePage {
 type OverviewFetch = (
     Result<OverviewCounts>,
     Result<Vec<ProjectRecord>>,
+    Option<PrimaryObjective>,
     Result<AgentStatusPage>,
     Result<SharedWorkReportPage>,
     Option<Result<WaitingPage>>,
@@ -2069,9 +2090,10 @@ async fn fetch_overview(
             offset: shared_offset,
         }
     };
-    let (counts, projects, agents, shared, waiting, sources, identity) = tokio::join!(
+    let (counts, projects, objective, agents, shared, waiting, sources, identity) = tokio::join!(
         network::call_with_timeout(address, &Operation::Overview, READ_TIMEOUT_MS),
         fetch_active_projects(address),
+        network::call_with_timeout(address, &Operation::PrimaryObjective, READ_TIMEOUT_MS),
         network::call_with_timeout(address, &agent_operation, READ_TIMEOUT_MS),
         network::call_with_timeout(address, &shared_operation, READ_TIMEOUT_MS),
         async {
@@ -2152,6 +2174,10 @@ async fn fetch_overview(
     (
         counts,
         projects,
+        objective
+            .ok()
+            .and_then(|value| serde_json::from_value::<PrimaryObjective>(value).ok())
+            .filter(|objective| objective.revision >= 0),
         agents,
         shared,
         waiting,
@@ -5295,6 +5321,43 @@ impl View {
                     overview.agent_scroll = overview.agent_scroll.saturating_sub(1);
                     Action::Redraw
                 }
+                KeyCode::Char('o')
+                    if overview.project_mode
+                        && !self.connection_unavailable
+                        && !overview.loading
+                        && !overview.dirty
+                        && overview.error.is_none() =>
+                {
+                    overview
+                        .objective
+                        .as_ref()
+                        .and_then(|objective| {
+                            let selected = overview.projects.as_ref().and_then(|projects| {
+                                projects
+                                    .iter()
+                                    .filter(|project| project.status != "completed")
+                                    .nth(overview.project_selected)
+                            });
+                            let target = match selected {
+                                Some(project)
+                                    if objective.project_id.as_deref()
+                                        != Some(project.id.as_str()) =>
+                                {
+                                    Some(project.id.clone())
+                                }
+                                _ => None,
+                            };
+                            if selected.is_none() && objective.project_id.is_none() {
+                                None
+                            } else {
+                                Some(Action::Submit(Operation::SetPrimaryObjective {
+                                    project_id: target,
+                                    expected_revision: objective.revision,
+                                }))
+                            }
+                        })
+                        .unwrap_or(Action::None)
+                }
                 KeyCode::Char('p') if !overview.project_mode => {
                     overview.waiting_mode = false;
                     overview.build_mode = false;
@@ -6898,9 +6961,10 @@ pub async fn terminal(address: &str, stale_after: u64) -> Result<()> {
                 }
             }, if overview_task.is_some() => {
                 overview_task = None;
-                let (epoch, (counts, projects, agents, shared, waiting, sources, identity, independent, shared_offset)) = result.map_err(|error| crate::error::AppError::Task(error.to_string()))?;
+                let (epoch, (counts, projects, objective, agents, shared, waiting, sources, identity, independent, shared_offset)) = result.map_err(|error| crate::error::AppError::Task(error.to_string()))?;
                 if let Some(overview) = &mut view.overview {
                     overview.loading = false;
+                    overview.objective = objective;
                     if overview.shared_epoch == epoch { overview.service_build = identity; }
                     match counts {
                         Ok(counts) => { overview.counts = Some(counts); overview.counts_error = None; }
@@ -8994,6 +9058,27 @@ Ctrl-G opens help anywhere; Ctrl-C quits", view.keybindings.label("inbox"), view
                 }
             } else {
                 println!("Loading projects...");
+            }
+            if let Some(objective) = overview.objective.as_ref().filter(|_| {
+                !view.connection_unavailable
+                    && !overview.loading
+                    && !overview.dirty
+                    && overview.error.is_none()
+            }) {
+                println!(
+                    "Objective: {} (related decisions +1, unless overridden)",
+                    objective
+                        .project_id
+                        .as_deref()
+                        .map(safe)
+                        .unwrap_or_else(|| "none".into())
+                );
+                println!("o sets/clears selected objective");
+            }
+            if view.busy {
+                println!("Action in progress");
+            } else if let Some(status) = &view.status {
+                println!("{}", safe(status));
             }
             println!("\r\nj/k select · PgUp/PgDn details · H decision · p returns · q closes.");
             return render(screen, view, &output);

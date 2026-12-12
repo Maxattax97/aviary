@@ -150,7 +150,7 @@ impl Storage {
     }
 
     async fn migrate(pool: &SqlitePool) -> Result<()> {
-        const CURRENT_SCHEMA_VERSION: i64 = 24;
+        const CURRENT_SCHEMA_VERSION: i64 = 25;
         let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
         let version: i64 = sqlx::query_scalar("PRAGMA user_version")
             .fetch_one(&mut *tx)
@@ -490,6 +490,16 @@ impl Storage {
                 .execute(&mut *tx)
                 .await?;
         }
+        if version < 25 {
+            sqlx::query("CREATE TABLE primary_objective (singleton INTEGER PRIMARY KEY CHECK(singleton=1), project_id TEXT REFERENCES projects(id), revision INTEGER NOT NULL DEFAULT 0)").execute(&mut *tx).await?;
+            sqlx::query("INSERT INTO primary_objective(singleton,project_id) VALUES (1,NULL)")
+                .execute(&mut *tx)
+                .await?;
+            seen::objective_migrate(&mut tx).await?;
+            sqlx::query("PRAGMA user_version = 25")
+                .execute(&mut *tx)
+                .await?;
+        }
         tx.commit().await?;
         Ok(())
     }
@@ -561,6 +571,14 @@ impl Storage {
                 self.mark_operator_seen(kind, id, revision).await
             }
             Operation::Overview => self.overview().await,
+            Operation::PrimaryObjective => self.primary_objective().await,
+            Operation::SetPrimaryObjective {
+                project_id,
+                expected_revision,
+            } => {
+                self.set_primary_objective(project_id, expected_revision)
+                    .await
+            }
             Operation::ResurfacingPolicy => self.resurfacing_policy().await,
             Operation::SetResurfacingPolicy {
                 interval_seconds,
@@ -2667,7 +2685,7 @@ impl Storage {
         };
         let mut more = false;
         if let Ok(sql_offset) = i64::try_from(offset) {
-            let mut rows = sqlx::query_as::<_, (i64, String, Option<i64>, bool, Option<String>, Option<i64>, Option<i64>)>("SELECT r.id, r.payload, a.importance, COALESCE(a.deferred, 0), dp.project_id, p.priority, r.received_at FROM requests r LEFT JOIN request_attention a ON a.request_id = r.id LEFT JOIN decision_projects dp ON dp.request_id=r.id LEFT JOIN projects p ON p.id=dp.project_id WHERE r.answer IS NULL AND COALESCE(a.deferred, 0) = ? ORDER BY COALESCE(a.importance, p.priority, json_extract(r.payload, '$.importance'), 0) DESC, r.id LIMIT -1 OFFSET ?")
+            let mut rows = sqlx::query_as::<_, (i64, String, Option<i64>, bool, Option<String>, Option<i64>, Option<i64>)>("SELECT r.id, r.payload, COALESCE(a.importance, min(5, COALESCE(p.priority,json_extract(r.payload,'$.importance'),0) + CASE WHEN dp.project_id=(SELECT project_id FROM primary_objective WHERE singleton=1) THEN 1 ELSE 0 END)), COALESCE(a.deferred, 0), dp.project_id, p.priority, r.received_at FROM requests r LEFT JOIN request_attention a ON a.request_id = r.id LEFT JOIN decision_projects dp ON dp.request_id=r.id LEFT JOIN projects p ON p.id=dp.project_id WHERE r.answer IS NULL AND COALESCE(a.deferred, 0) = ? ORDER BY COALESCE(a.importance, min(5, COALESCE(p.priority,json_extract(r.payload,'$.importance'),0) + CASE WHEN dp.project_id=(SELECT project_id FROM primary_objective WHERE singleton=1) THEN 1 ELSE 0 END)) DESC, r.id LIMIT -1 OFFSET ?")
             .bind(deferred).bind(sql_offset).fetch(&mut *tx);
             while let Some((
                 id,
@@ -2730,7 +2748,7 @@ impl Storage {
     }
 
     async fn list(&self, deferred: bool) -> Result<Value> {
-        let rows: Vec<(i64, String, Option<i64>, bool, Option<String>, Option<i64>, Option<i64>)> = sqlx::query_as("SELECT r.id, r.payload, a.importance, COALESCE(a.deferred, 0), dp.project_id, p.priority, r.received_at FROM requests r LEFT JOIN request_attention a ON a.request_id = r.id LEFT JOIN decision_projects dp ON dp.request_id=r.id LEFT JOIN projects p ON p.id=dp.project_id WHERE r.answer IS NULL AND COALESCE(a.deferred, 0) = ?")
+        let rows: Vec<(i64, String, Option<i64>, bool, Option<String>, Option<i64>, Option<i64>)> = sqlx::query_as("SELECT r.id, r.payload, COALESCE(a.importance, min(5, COALESCE(p.priority,json_extract(r.payload,'$.importance'),0) + CASE WHEN dp.project_id=(SELECT project_id FROM primary_objective WHERE singleton=1) THEN 1 ELSE 0 END)), COALESCE(a.deferred, 0), dp.project_id, p.priority, r.received_at FROM requests r LEFT JOIN request_attention a ON a.request_id = r.id LEFT JOIN decision_projects dp ON dp.request_id=r.id LEFT JOIN projects p ON p.id=dp.project_id WHERE r.answer IS NULL AND COALESCE(a.deferred, 0) = ?")
             .bind(deferred).fetch_all(&self.pool).await?;
         let mut requests = rows
             .into_iter()
@@ -2805,7 +2823,7 @@ impl Storage {
                 return Err(AppError::RequestNotFound);
             }
         }
-        let (project_priority, submitted): (Option<i64>, String) = sqlx::query_as("SELECT p.priority,r.payload FROM requests r LEFT JOIN decision_projects dp ON dp.request_id=r.id LEFT JOIN projects p ON p.id=dp.project_id WHERE r.id=? AND r.answer IS NULL")
+        let (project_priority, submitted, boosted): (Option<i64>, String, bool) = sqlx::query_as("SELECT p.priority,r.payload,COALESCE(dp.project_id=(SELECT project_id FROM primary_objective WHERE singleton=1),0) FROM requests r LEFT JOIN decision_projects dp ON dp.request_id=r.id LEFT JOIN projects p ON p.id=dp.project_id WHERE r.id=? AND r.answer IS NULL")
             .bind(id).fetch_optional(&mut *tx).await?.ok_or(AppError::RequestNotFound)?;
         sqlx::query("UPDATE decision_queue_positions SET version=version+1 WHERE request_id=?")
             .bind(id)
@@ -2815,7 +2833,9 @@ impl Storage {
         let request: DecisionRequest = serde_json::from_str(&submitted)?;
         let importance = project_priority
             .map(|value| value as u8)
-            .unwrap_or(request.importance);
+            .unwrap_or(request.importance)
+            .saturating_add(u8::from(boosted))
+            .min(5);
         Ok(json!({"id":id,"importance":importance,"inherited":true}))
     }
 
@@ -4666,7 +4686,7 @@ mod tests {
         )
         .fetch_one(&second.pool)
         .await?;
-        assert_eq!(version, 24);
+        assert_eq!(version, 25);
         assert_eq!(keys, 1);
         assert_eq!(positions, 1);
         first.pool.close().await;
