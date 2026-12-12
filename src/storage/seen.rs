@@ -1,11 +1,59 @@
-//! Revision and monotonic operator-inspection markers. Terminal integration is pending.
-use super::Storage;
+//! Revision and monotonic operator-inspection markers.
+use super::{PageBuilder, Storage};
 use crate::{
     error::{AppError, Result},
     protocol::HistoryKind,
 };
+use futures_util::TryStreamExt;
 use serde_json::{json, Value};
 use sqlx::SqliteConnection;
+
+impl Storage {
+    pub(super) async fn operator_review_page(
+        &self,
+        after: Option<crate::protocol::SearchCursor>,
+    ) -> Result<Value> {
+        if after.is_some_and(|cursor| cursor.id <= 0) {
+            return Err(AppError::InvalidRequest);
+        }
+        let rank = after.map_or(-1, |cursor| i64::from(cursor.kind.rank()));
+        let after_id = after.map_or(0, |cursor| cursor.id);
+        let mut rows = sqlx::query_as::<_, (String, i64, String, String, i64, Option<i64>)>(r#"
+SELECT v.kind,v.record_id,
+ CASE v.kind WHEN 'decision' THEN json_extract(d.payload,'$.agent') WHEN 'message' THEN json_extract(m.payload,'$.sender') ELSE json_extract(n.payload,'$.agent') END,
+ CASE v.kind WHEN 'decision' THEN substr(json_extract(d.payload,'$.question'),1,160) WHEN 'message' THEN substr(json_extract(m.payload,'$.body'),1,160) ELSE substr(json_extract(n.payload,'$.work'),1,160) END,
+ v.revision,v.seen_revision
+FROM operator_record_revisions v
+LEFT JOIN requests d ON v.kind='decision' AND d.id=v.record_id
+LEFT JOIN messages m ON v.kind='message' AND m.id=v.record_id
+LEFT JOIN completion_notices n ON v.kind='notice' AND n.id=v.record_id
+WHERE ((v.kind='decision' AND d.id IS NOT NULL) OR (v.kind='notice' AND n.id IS NOT NULL)
+ OR (v.kind='message' AND m.id IS NOT NULL AND EXISTS(SELECT 1 FROM message_recipients r WHERE r.message_id=m.id AND r.participant='operator')))
+ AND (CASE v.kind WHEN 'decision' THEN 0 WHEN 'message' THEN 1 ELSE 2 END > ?1
+ OR (CASE v.kind WHEN 'decision' THEN 0 WHEN 'message' THEN 1 ELSE 2 END = ?1 AND v.record_id > ?2))
+ORDER BY CASE v.kind WHEN 'decision' THEN 0 WHEN 'message' THEN 1 ELSE 2 END,v.record_id
+LIMIT 26
+"#).bind(rank).bind(after_id).fetch(&self.pool);
+        let mut page = PageBuilder::new(0);
+        let mut count = 0;
+        let mut last = None;
+        while let Some((kind, id, source, preview, revision, seen_revision)) =
+            rows.try_next().await?
+        {
+            let state = match seen_revision {
+                None => "unseen",
+                Some(seen) if seen == revision => "seen",
+                Some(_) => "changed",
+            };
+            if count == 25 || !page.push(json!({"kind":kind,"id":id,"sender":source,"body":preview,"context":state,"state":state,"revision":revision,"seen_revision":seen_revision}))? {
+                return Ok(json!({"items":page.items,"next_after":last}));
+            }
+            last = Some(json!({"kind":kind,"id":id}));
+            count += 1;
+        }
+        Ok(json!({"items":page.items,"next_after":null}))
+    }
+}
 
 pub(super) async fn migrate(connection: &mut SqliteConnection) -> Result<()> {
     for statement in [

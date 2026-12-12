@@ -619,6 +619,7 @@ impl Storage {
                 self.respond_delegation(response).await
             }
             Operation::OperatorSeenState { kind, id } => self.operator_seen_state(kind, id).await,
+            Operation::OperatorReviewPage { after } => self.operator_review_page(after).await,
             Operation::OperatorRecordSnapshot { kind, id } => {
                 self.operator_record_snapshot(kind, id).await
             }

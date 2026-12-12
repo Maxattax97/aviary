@@ -117,3 +117,9 @@ details. SYS-120 remains a V2 obligation. Before L-17 acceptance, choose a
 presentation that lets the operator find new and changed records and agree
 what counts as viewing. Include concurrent updates and an unavailable detail
 read in T-129. The revision and marker store continues to support that work.
+
+The terminal now offers a separate `!` inspection-state review, leaving the
+ordinary decision and notice queues without badges. Rows expose unseen, seen
+and changed labels and open the existing history snapshot for explicit marking.
+The local prototype still needs the full race, failure and representative
+operator checks above before L-17 acceptance.

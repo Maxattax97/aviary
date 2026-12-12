@@ -163,6 +163,10 @@ pub enum Operation {
         kind: HistoryKind,
         id: i64,
     },
+    OperatorReviewPage {
+        #[serde(default)]
+        after: Option<SearchCursor>,
+    },
     OperatorRecordSnapshot {
         kind: HistoryKind,
         id: i64,

@@ -2369,6 +2369,7 @@ async fn fetch_overview(
 struct SearchView {
     query: String,
     source_exact: Option<String>,
+    operator_review: bool,
     cursor: usize,
     selection_anchor: Option<usize>,
     editing: bool,
@@ -2583,18 +2584,52 @@ async fn fetch_search(
     query: String,
     after: Option<SearchCursor>,
     source_exact: Option<String>,
+    operator_review: bool,
 ) -> Result<SearchPage> {
-    let operation = match &source_exact {
-        Some(source) => Operation::SourceRecordsPage {
+    let operation = match (&source_exact, operator_review) {
+        (_, true) => Operation::OperatorReviewPage { after },
+        (Some(source), false) => Operation::SourceRecordsPage {
             source: source.clone(),
             after,
         },
-        None => Operation::SearchRecords { query, after },
+        (None, false) => Operation::SearchRecords { query, after },
     };
     let value = network::call_with_timeout(address, &operation, READ_TIMEOUT_MS).await?;
     if source_exact.as_ref().is_some_and(|source| {
         value.get("source").and_then(serde_json::Value::as_str) != Some(source.as_str())
     }) {
+        return Err(crate::error::AppError::InvalidFrame);
+    }
+    if operator_review
+        && value
+            .get("items")
+            .and_then(serde_json::Value::as_array)
+            .is_none_or(|items| {
+                items.iter().any(|item| {
+                    let revision = item.get("revision").and_then(serde_json::Value::as_i64);
+                    let seen = item.get("seen_revision");
+                    let state = item.get("state").and_then(serde_json::Value::as_str);
+                    let valid = revision.is_some_and(|revision| {
+                        revision > 0
+                            && match seen {
+                                Some(value) if value.is_null() => state == Some("unseen"),
+                                Some(value) => value.as_i64().is_some_and(|seen| {
+                                    seen > 0
+                                        && seen <= revision
+                                        && state
+                                            == Some(if seen == revision {
+                                                "seen"
+                                            } else {
+                                                "changed"
+                                            })
+                                }),
+                                None => false,
+                            }
+                    });
+                    !valid || item.get("context").and_then(serde_json::Value::as_str) != state
+                })
+            })
+    {
         return Err(crate::error::AppError::InvalidFrame);
     }
     let page: SearchPage = serde_json::from_value(value)?;
@@ -2607,7 +2642,10 @@ async fn fetch_search(
     let key = |item: &SearchItem| (item.kind.rank(), item.id);
     if page.items.len() > 25
         || page.items.iter().any(|item| {
-            item.id <= 0 || after.is_some_and(|cursor| key(item) <= (cursor.kind.rank(), cursor.id))
+            item.id <= 0
+                || (operator_review
+                    && !matches!(item.context.as_str(), "unseen" | "seen" | "changed"))
+                || after.is_some_and(|cursor| key(item) <= (cursor.kind.rank(), cursor.id))
         })
         || page.items.windows(2).any(|pair| {
             pair.first()
@@ -6254,6 +6292,7 @@ impl View {
                 match key.code {
                     KeyCode::Char('e') => {
                         search.source_exact = None;
+                        search.operator_review = false;
                         search.editing = true;
                         search.refresh_target = None;
                         search.refresh_pages = 0;
@@ -6444,6 +6483,18 @@ impl View {
                 ..SearchView::default()
             });
             return Action::Redraw;
+        }
+        if key.code == KeyCode::Char('!')
+            && !self.editing
+            && !self.priority_edit
+            && self.detail_page.is_none()
+        {
+            self.search = Some(SearchView {
+                operator_review: true,
+                loading: true,
+                ..SearchView::default()
+            });
+            return Action::LoadSearch(String::new(), None);
         }
         if key.code == KeyCode::Char('R')
             && self.poll_error.is_some()
@@ -7542,8 +7593,9 @@ pub async fn terminal(address: &str, stale_after: u64) -> Result<()> {
                         let address = address.to_owned();
                         let query = search.query.clone();
                         let source = search.source_exact.clone();
+                        let review = search.operator_review;
                         let after = search.after;
-                        search_task = Some(tokio::spawn(async move { fetch_search(&address, query, after, source).await }));
+                        search_task = Some(tokio::spawn(async move { fetch_search(&address, query, after, source, review).await }));
                     } else {
                         search.loading = false;
                         search.error = Some("Connection unavailable; reconnect or press R to retry".into());
@@ -7804,7 +7856,8 @@ pub async fn terminal(address: &str, stale_after: u64) -> Result<()> {
                                 let address = address.to_owned();
                                 let query = search.query.clone();
                                 let source = search.source_exact.clone();
-                                search_task = Some(tokio::spawn(async move { fetch_search(&address, query, Some(next), source).await }));
+                                let review = search.operator_review;
+                                search_task = Some(tokio::spawn(async move { fetch_search(&address, query, Some(next), source, review).await }));
                             }
                         }
                         Err(error) => { search.loading = false; search.wrap_scan = None; search.page = None; search.error = Some(error.to_string()); }
@@ -8134,7 +8187,8 @@ pub async fn terminal(address: &str, stale_after: u64) -> Result<()> {
                         if let Some(task) = search_task.take() { task.abort(); }
                         let address = address.to_owned();
                         let source = view.search.as_ref().and_then(|search| search.source_exact.clone());
-                        search_task = Some(tokio::spawn(async move { fetch_search(&address, query, after, source).await }));
+                        let review = view.search.as_ref().is_some_and(|search| search.operator_review);
+                        search_task = Some(tokio::spawn(async move { fetch_search(&address, query, after, source, review).await }));
                         display(&mut screen, &mut view)?;
                     },
                     Action::CloseSearch => {
@@ -9089,7 +9143,7 @@ Instruction: Enter sends; Ctrl-N newline; Ctrl-X editor; Ctrl-W transcribe; Shif
 Reply: Enter continues/confirms; Esc cancels
 Custom: Enter submits; Ctrl-X editor; Ctrl-W transcribe; Shift-arrows select; Ctrl-O suspends/resumes
 ? opens help outside text entry
-Ctrl-G opens help anywhere; Ctrl-C quits", view.keybindings.label("filter"), view.keybindings.label("resurfacing"), view.keybindings.label("inbox"), view.keybindings.label("notices"), view.keybindings.label("compose"), view.keybindings.label("overview"), view.keybindings.label("search"), view.keybindings.label("history"), view.keybindings.label("lookup"));
+! inspection states; Ctrl-G opens help anywhere; Ctrl-C quits", view.keybindings.label("filter"), view.keybindings.label("resurfacing"), view.keybindings.label("inbox"), view.keybindings.label("notices"), view.keybindings.label("compose"), view.keybindings.label("overview"), view.keybindings.label("search"), view.keybindings.label("history"), view.keybindings.label("lookup"));
         view.rendered = Some(draw_with_selection(
             screen,
             view.mouse_selection.clone(),
@@ -10143,7 +10197,9 @@ Ctrl-G opens help anywhere; Ctrl-C quits", view.keybindings.label("filter"), vie
                         Constraint::Length(2),
                     ])
                     .split(area);
-                let prefix = if search.source_exact.is_some() {
+                let prefix = if search.operator_review {
+                    "Inspection states: "
+                } else if search.source_exact.is_some() {
                     "Source records: "
                 } else {
                     "Search records: "
@@ -10220,11 +10276,20 @@ Ctrl-G opens help anywhere; Ctrl-C quits", view.keybindings.label("filter"), vie
                                     HistoryKind::Notice => "Notice",
                                 };
                                 let line = format!(
-                                    "{} {label} {}: {} {}",
+                                    "{} {}{label} {}: {}{}",
                                     if selected { ">" } else { " " },
+                                    if search.operator_review {
+                                        format!("{} · ", safe(&item.context))
+                                    } else {
+                                        String::new()
+                                    },
                                     safe(&item.sender),
                                     safe(&item.body),
-                                    safe(&item.context)
+                                    if search.operator_review {
+                                        String::new()
+                                    } else {
+                                        format!(" {}", safe(&item.context))
+                                    }
                                 );
                                 Line::from(Span::styled(
                                     line,

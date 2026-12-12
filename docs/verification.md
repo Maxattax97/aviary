@@ -2978,3 +2978,7 @@ The Rust selection test exercises an emptied notice page, preserves a non-last s
 ### Retained capability declarations (SYS-130, SYS-133, 2026-12-12)
 
 `tests/outbox_capabilities.py` passed local offline staging and recovery of participant and group declarations, withdrawal, and an older accepted retry that did not restore the withdrawn snapshot. `tests/outbox_receipt.py` rejected a mismatched committed capability receipt and recovered the original on unchanged retry. Capability discovery and listener tests, the serialized locked Rust suite, `tests/terminal_pty.py` and `tests/skill_smoke.py` passed locally. Remote and representative acceptance remain open; previously unaccepted snapshots take effect in acceptance order.
+
+### Separate inspection-state review (SYS-120, 2026-12-12)
+
+`tests/operator_review_terminal.py` passed local unseen/changed review, operator-addressed message scoping, no marking from listing, explicit snapshot marking, restart and cursor pagination. Decision and notice badge-removal checks, terminal search, the serialized locked Rust suite, `tests/terminal_pty.py` and `tests/skill_smoke.py` passed. Pages are independent snapshots; concurrent update versus mark, unavailable reads across each kind, remote and representative operator acceptance remain open under T-129.

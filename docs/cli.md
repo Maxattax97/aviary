@@ -64,8 +64,11 @@ The provisional `operator_record_snapshot` (`kind`, `id`) returns a record,
 revision, seen revision and state from one database snapshot.
 `mark_operator_seen` takes the same kind and ID plus the revision actually
 displayed; it never lowers a newer marker. `operator_seen_state` reads state
-alone and cannot establish which version an operator saw. Terminal
-live terminal verification remains open. The grouped decision and resurfacing queues,
+alone and cannot establish which version an operator saw. `operator_review_page`
+accepts an optional exclusive `after` cursor with `kind` and `id`, and returns
+bounded `items` and `next_after` in kind-and-ID order. Each item carries a
+preview, state and revisions; messages are limited to the operator's addressed
+inbox. Pages are independent snapshots. The grouped decision and resurfacing queues,
 group-member pages,
 operator inbox page and notice page accept `include_seen: true` to return
 snapshot-consistent `operator_seen` metadata; omitting it preserves the prior
@@ -88,6 +91,8 @@ For large claim histories, `get_work_summary` with `id` returns the work payload
 From the terminal's Overview (`v`), press `w` for requests awaiting responses. `j`/`k` select within a page, `n`/`b` change pages, Page Up/Down scroll details, and `H` opens the selected message history. Returning retains the selected page and item where still available. The view updates on change hints and shows a failure with `R` to retry. A missing response does not establish a delivery failure. Participant-reported failures can be read separately in Notices.
 
 In Overview (`v`), `z` opens source activity. It shows lifetime retained counts and the number recorded in the last 24 hours, including inter-agent and group messages. Missing or future timestamps are reported separately and excluded from the recent count; the service clock defines the window. Counts are not quality judgments. Use `j`/`k` to select, `n`/`b` for pages, Enter to inspect that exact source’s records, `f` to record an unhelpful assessment with a reason, and `x` to clear the marker with an optional note. The composer requires Enter and keeps the identity and text locked for an unchanged retry after an uncertain outcome; Ctrl-R displays the full escaped source label. Labels do not authenticate the assessor.
+
+Press `!` from a primary queue to open a separate inspection-state review of retained decisions, operator-addressed messages and notices. Each row labels the record `unseen`, `seen`, or `changed`; Enter opens its history, where `V` loads the record snapshot and `S` explicitly marks that displayed revision seen. Esc returns to the review or queue. A seen marker records inspection, not understanding or action. Pages use a kind-and-ID cursor and are separate snapshots. This view does not add badges to the ordinary decision or notice queues. Older services do not support the review operation and show an unavailable result.
 
 In the terminal's new-instruction composer, Ctrl-T selects a recipient (Ctrl-D in that editor restores group), Ctrl-Y edits the generated submission identity, and Ctrl-B edits the channel. Ctrl-P shows the full escaped identity, channel and recipient across pages; Enter explicitly sends. These overrides apply to the current instruction only. An uncertain submission locks the entire draft; Enter retries the exact submitted fields and identity, and Esc asks before discarding. The service validates channel membership.
 
