@@ -4547,6 +4547,14 @@ impl View {
         }
         if let Some(history) = &mut self.history {
             match key.code {
+                KeyCode::Char('O')
+                    if history.kind == HistoryKind::Message
+                        && !self.connection_unavailable
+                        && !history.loading
+                        && history.error.is_none() =>
+                {
+                    return Action::OpenHistoryWorkspace(history.id);
+                }
                 KeyCode::Char('q') | KeyCode::Esc | KeyCode::Char('H') => {
                     return Action::CloseHistory
                 }
@@ -6434,6 +6442,7 @@ enum Action {
     CopySelection(String),
     ExternalEditor,
     OpenWorkspace(String),
+    OpenHistoryWorkspace(i64),
     Quit,
     ReloadRequests,
     ToggleResurfacing,
@@ -7037,6 +7046,19 @@ pub async fn terminal(address: &str, stale_after: u64) -> Result<()> {
                         }
                         display(&mut screen, &mut view)?;
                     },
+                    Action::OpenHistoryWorkspace(id) => {
+                        view.busy = true;
+                        view.status = None;
+                        let address = address.to_owned();
+                        workspace_task = Some(tokio::spawn(async move {
+                            let page = fetch_history(&address, HistoryKind::Message, id, 1, 0, true).await?;
+                            let root = page.items.first().filter(|item| item.get("id").and_then(serde_json::Value::as_i64) == Some(id))
+                                .ok_or_else(|| crate::error::AppError::Task("root message unavailable; upgrade the service or retry".into()))?;
+                            let message: Message = serde_json::from_value(root.get("message").cloned().ok_or(crate::error::AppError::InvalidFrame)?)?;
+                            open_tmux_workspace(message.context.as_deref().unwrap_or("")).await
+                        }));
+                        display(&mut screen, &mut view)?;
+                    },
                     Action::OpenWorkspace(reference) => {
                         view.busy = true;
                         view.status = None;
@@ -7095,6 +7117,7 @@ pub async fn terminal(address: &str, stale_after: u64) -> Result<()> {
                     Action::Quit => return Ok(()),
                     Action::OpenHistory(kind, id) => {
                         if let Some(task) = correction_target_task.take() { task.abort(); }
+                        if view.status.as_deref().is_some_and(|status| status.starts_with("Workspace ") || status == "Opened tmux workspace") { view.status = None; }
                         generation = generation.wrapping_add(1);
                         view.open_history(kind, id);
                         display(&mut screen, &mut view)?; refresh_trigger.notify_one();
@@ -8579,7 +8602,11 @@ Ctrl-G opens help anywhere; Ctrl-C quits", view.keybindings.label("inbox"), view
                         .collect::<Vec<_>>();
                     frame.render_widget(Paragraph::new(visible), regions[1]);
                 }
-                let footer = if history.section == 4 {
+                let footer = if let Some(status) = view.status.as_deref().filter(|status| {
+                    status.starts_with("Workspace ") || *status == "Opened tmux workspace"
+                }) {
+                    format!("{} · q", safe(status))
+                } else if history.section == 4 {
                     "↑↓ scroll · S seen · 1-3 sections · q".to_owned()
                 } else if history.preparing_correction {
                     "Loading original answer…".to_owned()
@@ -8588,7 +8615,7 @@ Ctrl-G opens help anywhere; Ctrl-C quits", view.keybindings.label("inbox"), view
                 } else if history.kind == HistoryKind::Decision {
                     "↑↓ scroll · 1-4 sections · 5 timeline · V record · C · q".into()
                 } else if history.kind == HistoryKind::Message {
-                    "↑↓ scroll · 1-4 sections · 5 timeline · V record · q".into()
+                    "↑↓ scroll · 1-4 sections · 5 timeline · V record · O workspace · q".into()
                 } else {
                     "↑↓ scroll · 1-3 sections · 5 timeline · V record · q".into()
                 };

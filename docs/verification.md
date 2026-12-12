@@ -2834,3 +2834,7 @@ An intermittent correction-terminal exit was reproduced as a panic when an earli
 ### Workspace context and waiting view (local verification)
 
 `workspace_tmux.py` exercised explicit pane navigation from Awaiting responses and the inbox with a reference alongside ordinary work context, including stale, other-session and ambiguous-client rejection. `workspace_unavailable.py` checked malformed, duplicate and unavailable references and feedback from both views. `communication_terminal.py`, `terminal_pty.py`, `skill_smoke.py`, and `cargo test --locked -- --test-threads=1` passed. References remain unauthenticated; remote workspaces and representative operator acceptance remain open.
+
+### Workspace navigation from message history (local verification)
+
+`workspace_tmux.py` opened a message-rooted history and switched to its verified root workspace, then returned to the original waiting selection. `workspace_unavailable.py` checked that an unavailable root workspace is reported in history. An initial check exposed a previous workspace status lingering on a newly opened record; it is now cleared. `communication_terminal.py`, `history_terminal.py`, `terminal_pty.py`, `skill_smoke.py`, and `cargo test --locked -- --test-threads=1` passed. Remote workspaces, broader races and representative operator acceptance remain open.
