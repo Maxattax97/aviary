@@ -606,12 +606,18 @@ async fn mark_seen_checked(
     };
     let response =
         network::call(address, &Operation::MarkOperatorSeen { kind, id, revision }).await?;
+    let current = response.get("revision").and_then(serde_json::Value::as_i64);
+    let seen = response
+        .get("seen_revision")
+        .and_then(serde_json::Value::as_i64);
+    let state = response.get("state").and_then(serde_json::Value::as_str);
     if response.get("id").and_then(serde_json::Value::as_i64) != Some(id)
         || response.get("kind").and_then(serde_json::Value::as_str) != Some(expected_kind)
-        || response
-            .get("seen_revision")
-            .and_then(serde_json::Value::as_i64)
-            .is_none_or(|seen| seen < revision)
+        || current.zip(seen).is_none_or(|(current, seen)| {
+            seen < revision
+                || seen > current
+                || state != Some(if seen == current { "seen" } else { "changed" })
+        })
     {
         return Err(crate::error::AppError::InvalidFrame);
     }
@@ -7528,9 +7534,16 @@ pub async fn terminal(address: &str, stale_after: u64) -> Result<()> {
             result = async { match seen_task.as_mut() { Some(task) => task.await, None => std::future::pending().await } }, if seen_task.is_some() => {
                 seen_task = None;
                 let result = result.map_err(|error| crate::error::AppError::Task(error.to_string()))?;
-                if let Err(error) = result {
-                    view.status = Some(format!("Seen state unconfirmed: {error}; reopen details or press S to retry"));
-                    view.status_expires = None;
+                match result {
+                    Ok(response) if response.get("state").and_then(serde_json::Value::as_str) == Some("changed") => {
+                        view.status = Some("Seen state: record changed; inspect the latest version".into());
+                        view.status_expires = None;
+                    }
+                    Err(error) => {
+                        view.status = Some(format!("Seen state unconfirmed: {error}; reopen details or press S to retry"));
+                        view.status_expires = None;
+                    }
+                    _ => {}
                 }
                 if let Some(history) = &mut view.history {
                     if history.section == 4 && !view.connection_unavailable {
@@ -8073,6 +8086,7 @@ pub async fn terminal(address: &str, stale_after: u64) -> Result<()> {
                                 view.status = Some("Seen update pending; reopen details to retry".into());
                                 view.status_expires = None;
                             } else {
+                                view.status = None;
                                 let address = address.to_owned();
                                 seen_task = Some(tokio::spawn(async move { mark_seen_checked(&address, HistoryKind::Decision, id, revision).await }));
                             }
@@ -8083,6 +8097,7 @@ pub async fn terminal(address: &str, stale_after: u64) -> Result<()> {
                             view.status = Some("Seen update pending; press S again to retry".into());
                             view.status_expires = None;
                         } else {
+                            view.status = None;
                             let address = address.to_owned();
                             seen_task = Some(tokio::spawn(async move { mark_seen_checked(&address, kind, id, revision).await }));
                         }
@@ -9786,7 +9801,9 @@ Custom: Enter submits; Ctrl-X editor; Ctrl-W transcribe; Shift-arrows select; Ct
                     frame.render_widget(Paragraph::new(visible), regions[1]);
                 }
                 let footer = if let Some(status) = view.status.as_deref().filter(|status| {
-                    status.starts_with("Workspace ") || *status == "Opened tmux workspace"
+                    status.starts_with("Workspace ")
+                        || status.starts_with("Seen ")
+                        || *status == "Opened tmux workspace"
                 }) {
                     format!("{} · q", safe(status))
                 } else if history.section == 4 {
