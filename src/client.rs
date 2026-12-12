@@ -1379,6 +1379,13 @@ struct OverviewView {
     agent_scroll: usize,
     agents: Option<AgentStatusPage>,
     shared_mode: bool,
+    waiting_mode: bool,
+    waiting_offset: usize,
+    waiting_previous: Vec<usize>,
+    waiting_selected: usize,
+    waiting_scroll: usize,
+    waiting: Option<WaitingPage>,
+    waiting_error: Option<String>,
     independent_mode: bool,
     shared_offset: usize,
     shared_previous: Vec<usize>,
@@ -1463,6 +1470,7 @@ impl OverviewView {
             return Action::Redraw;
         }
         self.shared_mode = true;
+        self.waiting_mode = false;
         self.shared_epoch = self.shared_epoch.wrapping_add(1);
         self.independent_mode = independent;
         self.agent_mode = false;
@@ -1685,11 +1693,25 @@ impl OverviewView {
     }
 }
 
+#[derive(serde::Deserialize)]
+struct WaitingItem {
+    id: i64,
+    message: Message,
+    state: String,
+}
+
+#[derive(serde::Deserialize)]
+struct WaitingPage {
+    messages: Vec<WaitingItem>,
+    next_offset: Option<usize>,
+}
+
 type OverviewFetch = (
     Result<OverviewCounts>,
     Result<Vec<ProjectRecord>>,
     Result<AgentStatusPage>,
     Result<SharedWorkReportPage>,
+    Option<Result<WaitingPage>>,
     Option<(String, Option<String>, String)>,
     bool,
     usize,
@@ -1733,6 +1755,7 @@ async fn fetch_overview(
     agent_offset: usize,
     shared_offset: usize,
     independent: bool,
+    waiting_offset: Option<usize>,
 ) -> OverviewFetch {
     let agent_operation = Operation::AgentStatusPage {
         offset: agent_offset,
@@ -1746,11 +1769,39 @@ async fn fetch_overview(
             offset: shared_offset,
         }
     };
-    let (counts, projects, agents, shared, identity) = tokio::join!(
+    let (counts, projects, agents, shared, waiting, identity) = tokio::join!(
         network::call_with_timeout(address, &Operation::Overview, READ_TIMEOUT_MS),
         fetch_active_projects(address),
         network::call_with_timeout(address, &agent_operation, READ_TIMEOUT_MS),
         network::call_with_timeout(address, &shared_operation, READ_TIMEOUT_MS),
+        async {
+            if let Some(offset) = waiting_offset {
+                Some(
+                    network::call_with_timeout(
+                        address,
+                        &Operation::UnansweredMessagesPage { offset },
+                        READ_TIMEOUT_MS,
+                    )
+                    .await
+                    .and_then(|value| {
+                        let page: WaitingPage = serde_json::from_value(value)?;
+                        if page.next_offset.is_some_and(|next| next <= offset)
+                            || page.messages.iter().any(|item| {
+                                item.id <= 0
+                                    || item.state != "awaiting_response"
+                                    || !item.message.expects_reply
+                                    || !matches!(item.message.target, Target::Participant { .. })
+                            })
+                        {
+                            return Err(crate::error::AppError::InvalidFrame);
+                        }
+                        Ok(page)
+                    }),
+                )
+            } else {
+                None
+            }
+        },
         network::call_with_timeout(address, &Operation::ServiceInfo, READ_TIMEOUT_MS)
     );
     let counts = counts.and_then(|value| Ok(serde_json::from_value(value)?));
@@ -1780,6 +1831,7 @@ async fn fetch_overview(
         projects,
         agents,
         shared,
+        waiting,
         identity,
         independent,
         shared_offset,
@@ -4121,6 +4173,7 @@ impl View {
                     Action::CloseOverview
                 }
                 KeyCode::Char('a') => {
+                    overview.waiting_mode = false;
                     overview.build_mode = false;
                     overview.agent_mode = !overview.agent_mode;
                     overview.project_mode = false;
@@ -4135,8 +4188,117 @@ impl View {
                     overview.build_mode = false;
                     overview.open_work_kind(true)
                 }
+                KeyCode::Char('w') => {
+                    overview.waiting_mode = !overview.waiting_mode;
+                    overview.build_mode = false;
+                    overview.agent_mode = false;
+                    overview.project_mode = false;
+                    overview.shared_mode = false;
+                    overview.shared_epoch = overview.shared_epoch.wrapping_add(1);
+                    overview.waiting_offset = 0;
+                    overview.waiting_previous.clear();
+                    overview.waiting_selected = 0;
+                    overview.waiting_scroll = 0;
+                    overview.waiting = None;
+                    overview.waiting_error = None;
+                    overview.dirty = true;
+                    Action::LoadOverview
+                }
+                KeyCode::Char('n')
+                    if overview.waiting_mode
+                        && !overview.loading
+                        && !overview.dirty
+                        && overview.waiting_error.is_none()
+                        && !self.connection_unavailable =>
+                {
+                    if let Some(next) = overview.waiting.as_ref().and_then(|page| page.next_offset)
+                    {
+                        overview.waiting_previous.push(overview.waiting_offset);
+                        overview.waiting_offset = next;
+                        overview.waiting = None;
+                        overview.waiting_selected = 0;
+                        overview.waiting_scroll = 0;
+                        overview.shared_epoch = overview.shared_epoch.wrapping_add(1);
+                        overview.dirty = true;
+                        Action::LoadOverview
+                    } else {
+                        Action::None
+                    }
+                }
                 KeyCode::Char('b')
-                    if !overview.shared_mode && !overview.agent_mode && !overview.project_mode =>
+                    if overview.waiting_mode
+                        && !overview.loading
+                        && !overview.dirty
+                        && overview.waiting_error.is_none()
+                        && !self.connection_unavailable =>
+                {
+                    if let Some(previous) = overview.waiting_previous.pop() {
+                        overview.waiting_offset = previous;
+                        overview.waiting = None;
+                        overview.waiting_selected = 0;
+                        overview.waiting_scroll = 0;
+                        overview.shared_epoch = overview.shared_epoch.wrapping_add(1);
+                        overview.dirty = true;
+                        Action::LoadOverview
+                    } else {
+                        Action::None
+                    }
+                }
+                KeyCode::Down | KeyCode::Char('j')
+                    if overview.waiting_mode
+                        && !overview.loading
+                        && !overview.dirty
+                        && overview.waiting_error.is_none()
+                        && !self.connection_unavailable =>
+                {
+                    let count = overview
+                        .waiting
+                        .as_ref()
+                        .map_or(0, |page| page.messages.len());
+                    overview.waiting_selected =
+                        wrapped_selection(overview.waiting_selected, count, true);
+                    overview.waiting_scroll = 0;
+                    Action::Redraw
+                }
+                KeyCode::Up | KeyCode::Char('k')
+                    if overview.waiting_mode
+                        && !overview.loading
+                        && !overview.dirty
+                        && overview.waiting_error.is_none()
+                        && !self.connection_unavailable =>
+                {
+                    let count = overview
+                        .waiting
+                        .as_ref()
+                        .map_or(0, |page| page.messages.len());
+                    overview.waiting_selected =
+                        wrapped_selection(overview.waiting_selected, count, false);
+                    overview.waiting_scroll = 0;
+                    Action::Redraw
+                }
+                KeyCode::PageDown
+                    if overview.waiting_mode
+                        && !overview.loading
+                        && !overview.dirty
+                        && overview.waiting_error.is_none() =>
+                {
+                    overview.waiting_scroll = overview.waiting_scroll.saturating_add(4);
+                    Action::Redraw
+                }
+                KeyCode::PageUp
+                    if overview.waiting_mode
+                        && !overview.loading
+                        && !overview.dirty
+                        && overview.waiting_error.is_none() =>
+                {
+                    overview.waiting_scroll = overview.waiting_scroll.saturating_sub(4);
+                    Action::Redraw
+                }
+                KeyCode::Char('b')
+                    if !overview.waiting_mode
+                        && !overview.shared_mode
+                        && !overview.agent_mode
+                        && !overview.project_mode =>
                 {
                     overview.build_mode = !overview.build_mode;
                     Action::Redraw
@@ -4349,6 +4511,7 @@ impl View {
                     Action::Redraw
                 }
                 KeyCode::Char('p') if !overview.project_mode => {
+                    overview.waiting_mode = false;
                     overview.build_mode = false;
                     overview.agent_mode = false;
                     overview.shared_mode = false;
@@ -5740,7 +5903,8 @@ pub async fn terminal(address: &str, stale_after: u64) -> Result<()> {
                     let shared_offset = overview.shared_offset;
                     let independent = overview.independent_mode;
                     let epoch = overview.shared_epoch;
-                    overview_task = Some(tokio::spawn(async move { (epoch, fetch_overview(&address, offset, shared_offset, independent).await) }));
+                    let waiting_offset = overview.waiting_mode.then_some(overview.waiting_offset);
+                    overview_task = Some(tokio::spawn(async move { (epoch, fetch_overview(&address, offset, shared_offset, independent, waiting_offset).await) }));
                     display(&mut screen, &mut view)?;
                 }
             }
@@ -5883,7 +6047,7 @@ pub async fn terminal(address: &str, stale_after: u64) -> Result<()> {
                 }
             }, if overview_task.is_some() => {
                 overview_task = None;
-                let (epoch, (counts, projects, agents, shared, identity, independent, shared_offset)) = result.map_err(|error| crate::error::AppError::Task(error.to_string()))?;
+                let (epoch, (counts, projects, agents, shared, waiting, identity, independent, shared_offset)) = result.map_err(|error| crate::error::AppError::Task(error.to_string()))?;
                 if let Some(overview) = &mut view.overview {
                     overview.loading = false;
                     if overview.shared_epoch == epoch { overview.service_build = identity; }
@@ -5903,6 +6067,19 @@ pub async fn terminal(address: &str, stale_after: u64) -> Result<()> {
                             overview.agent_error = None;
                         }
                         Err(error) => { overview.agent_error = Some(error.to_string()); }
+                    }
+                    if overview.shared_epoch == epoch && overview.waiting_mode {
+                        if let Some(result) = waiting {
+                            match result {
+                                Ok(page) => {
+                                    let selected = overview.waiting.as_ref().and_then(|old| old.messages.get(overview.waiting_selected)).map(|item| item.id);
+                                    overview.waiting_selected = selected.and_then(|id| page.messages.iter().position(|item| item.id == id)).unwrap_or_else(|| overview.waiting_selected.min(page.messages.len().saturating_sub(1)));
+                                    overview.waiting = Some(page);
+                                    overview.waiting_error = None;
+                                }
+                                Err(error) => { overview.waiting_error = Some(error.to_string()); }
+                            }
+                        }
                     }
                     overview.accept_shared_fetch(epoch, independent, shared_offset, shared);
                     if overview.dirty && !view.connection_unavailable { overview_trigger.notify_one(); }
@@ -7041,7 +7218,7 @@ r resurfacing; a acknowledge due item; A retry unconfirmed acknowledgment
 Tab focus; d defers to queue bottom
 i inbox; n notices; m instruction; w shared work
 Instruction: Ctrl-T recipient; Ctrl-D selects group; Ctrl-R shows full recipient
-v overview; p projects; s shared work; i independent work; a agent status
+v overview; p projects; s shared work; i independent work; w awaiting responses; a agent status
 Projects: managed records with status and priority, possibly linked to decisions
 Shared work: claimable queue items; multiple agents may contribute
 Independent work: reported work outside projects and the shared queue
@@ -7490,6 +7667,61 @@ Ctrl-G opens help anywhere; Ctrl-C quits";
             println!("\r\nb returns to overview; q returns to queue.");
             return render(screen, view, &output);
         }
+        if overview.waiting_mode {
+            println!("Awaiting responses\r\n");
+            if view.connection_unavailable {
+                println!("Unavailable: live connection disconnected.");
+            } else if overview.loading || overview.dirty {
+                println!("Loading messages...");
+            } else if let Some(error) = &overview.waiting_error {
+                println!("Unavailable: {}\r\nR retries.", safe(error));
+            } else if let Some(page) = &overview.waiting {
+                if let Some(item) = page.messages.get(overview.waiting_selected) {
+                    let target = match &item.message.target {
+                        Target::Participant { name } => safe(name),
+                        Target::Group => "unknown".to_owned(),
+                    };
+                    println!(
+                        "Message #{} · {} of {} on page",
+                        item.id,
+                        overview.waiting_selected + 1,
+                        page.messages.len()
+                    );
+                    println!("No response recorded; delivery status unknown.");
+                    let detail = format!(
+                        "From: {}\nTo: {}\nChannel: {}\n\nMessage:\n{}\n\nContext:\n{}",
+                        safe(&item.message.sender),
+                        target,
+                        safe(&item.message.channel),
+                        safe_multiline(&item.message.body),
+                        item.message
+                            .context
+                            .as_deref()
+                            .map(safe_multiline)
+                            .unwrap_or_else(|| "(none)".into())
+                    );
+                    let width = usize::from(screen.size()?.width).max(1);
+                    let capacity = usize::from(screen.size()?.height.saturating_sub(7)).max(1);
+                    let lines = detail
+                        .lines()
+                        .flat_map(|line| {
+                            wrap_visible(line, width).into_iter().map(|(text, _)| text)
+                        })
+                        .collect::<Vec<_>>();
+                    let scroll = overview.waiting_scroll.min(lines.len().saturating_sub(1));
+                    for line in lines.iter().skip(scroll).take(capacity) {
+                        println!("{}", line);
+                    }
+                } else {
+                    println!("No messages awaiting a response on this page.");
+                }
+                if page.next_offset.is_some() {
+                    println!("More messages available.");
+                }
+            }
+            println!("\r\nj/k select · PgUp/Dn detail · n/b pages · w returns · q closes");
+            return render(screen, view, &output);
+        }
         if overview.shared_mode {
             return display_shared_work(screen, view, current_unix_time());
         }
@@ -7599,7 +7831,8 @@ Ctrl-G opens help anywhere; Ctrl-C quits";
         println!("Overview\r\n");
         println!("p Projects: managed work with status and priority");
         println!("s Shared work: claimable queue items");
-        println!("i Independent work: reports outside projects and the queue\r\n");
+        println!("i Independent work: reports outside projects and the queue");
+        println!("w Awaiting responses: reply-expecting messages without a recorded response\r\n");
         if view.connection_unavailable {
             println!("Unavailable: live connection disconnected.");
         } else if overview.loading || overview.dirty {
@@ -7614,7 +7847,7 @@ Ctrl-G opens help anywhere; Ctrl-C quits";
         } else {
             println!("Loading current counts...");
         }
-        println!("\r\np projects · s shared · i independent · a agents · b builds · q returns.");
+        println!("\r\np projects · s shared · i independent · w waiting · a agents · b builds · q returns.");
         return render(screen, view, &output);
     }
     if let Some(search) = &view.search {

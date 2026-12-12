@@ -2730,3 +2730,7 @@ L-10.1 remains OPEN.
 ### Communication visibility (2026-12-12)
 
 `xvfb-run -a python3 tests/communication_visibility.py` passed local unanswered direct-message listing, explicit participant failure notice display, origin/context inspection, response removal, restart and 101-item paging. `tests/operator_gui.py`, `cargo test --locked -- --test-threads=1`, `tests/terminal_pty.py` and `tests/skill_smoke.py` passed locally. A missing response is not a delivery failure; notices are self-reports. The terminal has no unanswered-message view yet, and remote and representative acceptance remain open. L-09.2 / T-141 are not certified.
+
+### Terminal communication visibility (2026-12-12)
+
+`python3 tests/communication_terminal.py` passed local terminal navigation from Overview to unanswered direct messages, origin/context display, a separate participant-reported failure notice, live removal on reply, service restart and navigation across 101 records. The first test attempt used the wrong notice shortcut and the second exited from the notice view without returning to Decisions; the corrected workflow passed. `tests/overview_terminal.py`, `cargo test --locked -- --test-threads=1`, `tests/terminal_pty.py` and `tests/skill_smoke.py` passed. Reports remain participant claims; structured failure lifecycle, remote and representative operator acceptance remain open. L-09.2 / T-141 are not certified.
