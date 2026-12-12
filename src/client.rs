@@ -54,7 +54,7 @@ async fn submit_checked(address: &str, operation: &Operation) -> Result<serde_js
     let valid = match operation {
         Operation::SendMessage { .. } => crate::protocol::valid_message_ack(&response),
         Operation::SendFollowup { .. } | Operation::SupersedeDecision { .. } => {
-            id.is_some_and(|id| id > 0)
+            crate::protocol::valid_message_ack(&response)
         }
         Operation::SubmitCorrection { decision_id, .. } => {
             id.is_some_and(|id| id > 0)
@@ -79,7 +79,7 @@ async fn submit_checked(address: &str, operation: &Operation) -> Result<serde_js
                 && response.get("note").and_then(serde_json::Value::as_str) == Some(note)
         }
         Operation::ReplyMessage { reply } => {
-            id.is_some_and(|id| id > 0)
+            crate::protocol::valid_message_ack(&response)
                 && response
                     .get("request_id")
                     .and_then(serde_json::Value::as_i64)
@@ -6391,9 +6391,9 @@ pub async fn terminal(address: &str, stale_after: u64) -> Result<()> {
                     match result {
                         Ok(response) => {
                             let label = if view.composer.as_ref().is_some_and(|composer| composer.source_feedback.is_some()) { "Source feedback" } else if view.composer.as_ref().is_some_and(|composer| composer.correction.is_some()) { "Correction" } else if view.composer.as_ref().is_some_and(|composer| composer.reply_to.is_some()) { "Reply" } else if view.composer.as_ref().is_some_and(|composer| composer.shared_work) { "Shared work" } else if view.composer.as_ref().is_some_and(|composer| composer.supersede) { "Superseding message" } else if view.composer.as_ref().is_some_and(|composer| composer.followup.is_some()) { "Follow-up" } else { "Instruction" };
-                            let feedback = if label == "Instruction" {
+                            let feedback = if matches!(label, "Instruction" | "Reply" | "Follow-up" | "Superseding message") {
                                 let audience = response.get("audience_size").and_then(serde_json::Value::as_u64).map_or_else(|| "unknown".to_owned(), |n| n.to_string());
-                                format!("Instruction sent · audience {audience} · listener presence unknown")
+                                format!("{label} sent · audience {audience} · listener presence unknown")
                             } else if label == "Correction" { "Correction recorded; check receipt status".into() } else { format!("{label} sent") };
                             view.composer = None;
                             if label == "Correction" { if let Some(history) = &mut view.history { history.section = 3; history.previous.clear(); history.reload(); } }
@@ -8940,7 +8940,9 @@ fn display_queue_at<B: Backend>(
     }
     if terminal::size().is_ok_and(|(width, _)| width < 60) {
         if let Some(status) = &mut action_status {
-            if status.starts_with("Instruction sent · audience ") {
+            if status.contains(" sent · audience ")
+                && status.contains(" · listener presence unknown")
+            {
                 *status = status.replace(
                     " · listener presence unknown",
                     "\nListener presence: unknown",

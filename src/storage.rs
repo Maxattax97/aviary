@@ -58,6 +58,18 @@ fn history_message(
     Ok(item)
 }
 
+async fn message_audience(connection: &mut sqlx::SqliteConnection, id: i64) -> Result<i64> {
+    let count: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM message_recipients WHERE message_id=?")
+            .bind(id)
+            .fetch_one(connection)
+            .await?;
+    if count <= 0 {
+        return Err(AppError::InvalidFrame);
+    }
+    Ok(count)
+}
+
 struct IndependentWorkInput {
     identity: String,
     work_key: String,
@@ -1623,8 +1635,11 @@ impl Storage {
             .bind(&identity).bind(submission_kind).bind(&payload).execute(&mut *tx).await?.rows_affected() == 1;
         if !inserted {
             let id = Self::retry_id(&mut tx, &identity, submission_kind, &payload).await?;
+            let audience_size = message_audience(&mut tx, id).await?;
             tx.commit().await?;
-            return Ok(json!({"id":id}));
+            return Ok(
+                json!({"id":id,"audience_size":audience_size,"listener_presence":"unknown"}),
+            );
         }
         let source: Option<String> =
             sqlx::query_scalar(&format!("SELECT payload FROM {table} WHERE id=?"))
@@ -1693,8 +1708,9 @@ impl Storage {
             .bind(&identity)
             .execute(&mut *tx)
             .await?;
+        let audience_size = message_audience(&mut tx, id).await?;
         tx.commit().await?;
-        Ok(json!({"id":id}))
+        Ok(json!({"id":id,"audience_size":audience_size,"listener_presence":"unknown"}))
     }
 
     async fn get_followup(&self, id: i64) -> Result<Value> {
@@ -1807,8 +1823,11 @@ impl Storage {
         if !inserted {
             let response_id =
                 Self::retry_id(&mut tx, &reply.identity, "response", &payload).await?;
+            let audience_size = message_audience(&mut tx, response_id).await?;
             tx.commit().await?;
-            return Ok(json!({"id": response_id, "request_id": reply.request_id}));
+            return Ok(
+                json!({"id":response_id,"request_id":reply.request_id,"audience_size":audience_size,"listener_presence":"unknown"}),
+            );
         }
         let original: Option<String> =
             sqlx::query_scalar("SELECT payload FROM messages WHERE id = ?")
@@ -1864,8 +1883,11 @@ impl Storage {
             .bind(reply.identity)
             .execute(&mut *tx)
             .await?;
+        let audience_size = message_audience(&mut tx, id).await?;
         tx.commit().await?;
-        Ok(json!({"id": id, "request_id": reply.request_id}))
+        Ok(
+            json!({"id":id,"request_id":reply.request_id,"audience_size":audience_size,"listener_presence":"unknown"}),
+        )
     }
 
     async fn get_message_response(&self, id: i64) -> Result<Value> {

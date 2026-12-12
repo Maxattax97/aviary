@@ -1,5 +1,5 @@
 //! Linked follow-up requests within a direct peer exchange.
-use super::{PageBuilder, Storage};
+use super::{message_audience, PageBuilder, Storage};
 use crate::{
     error::{AppError, Result},
     protocol::{Message, Target},
@@ -75,8 +75,11 @@ impl Storage {
                     .bind(id)
                     .fetch_one(&mut *tx)
                     .await?;
+            let audience_size = message_audience(&mut tx, id).await?;
             tx.commit().await?;
-            return Ok(json!({"id":id,"root_id":root_id,"parent_id":parent_id}));
+            return Ok(
+                json!({"id":id,"root_id":root_id,"parent_id":parent_id,"audience_size":audience_size,"listener_presence":"unknown"}),
+            );
         }
         let (root_id, root) = exchange_root(&mut tx, parent_id).await?;
         let Target::Participant { name: peer } = root.target else {
@@ -123,8 +126,11 @@ impl Storage {
             .bind(identity)
             .execute(&mut *tx)
             .await?;
+        let audience_size = message_audience(&mut tx, id).await?;
         tx.commit().await?;
-        Ok(json!({"id":id,"root_id":root_id,"parent_id":parent_id}))
+        Ok(
+            json!({"id":id,"root_id":root_id,"parent_id":parent_id,"audience_size":audience_size,"listener_presence":"unknown"}),
+        )
     }
 
     pub(super) async fn peer_exchange_page(&self, id: i64, offset: usize) -> Result<Value> {

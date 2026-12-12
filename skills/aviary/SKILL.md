@@ -78,6 +78,11 @@ lost acknowledgment as a confirmed rejection: retain and retry the original
 identity. A notice is a participant's report, not independent proof. A report
 can be submitted only when the service is reachable.
 
+Reply and linked follow-up receipts may include the retained `audience_size`
+and `listener_presence: "unknown"`; older services omit these fields. An
+audience is a routing snapshot, not proof of an active listener, reading or
+action. Retry an uncertain submission with its original identity and fields.
+
 For a continuing two-agent direct exchange, use `send_peer_followup` with a fresh identity, an existing request or response as `parent_id`, your participant label as `sender`, and the new request body. The service routes it to the other original participant and preserves the root's channel and context. Answer each follow-up with `reply_message`; use `peer_exchange_page` from any exchange message to inspect the linked requests and responses. Retry an uncertain submission with the same identity and fields. See `aviary skill --reference` for operation shapes; labels route traffic but do not authenticate participants.
 
 ## Submit a notice

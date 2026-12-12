@@ -38,7 +38,7 @@ def main():
             service.wait_for(lambda: service.call({"op": "get_message_response", "id": request})["response"] is not None, "reply")
             response = service.call({"op": "get_message_response", "id": request})["response"]["message"]
             assert response["identity"] == "reply-id" and response["body"] == "Ae\u0301X\nlast", response
-            terminal.expect("Reply sent")
+            terminal.expect("Reply sent · audience 1 · listener presence unknown")
             terminal.send("q")
             terminal.expect("No decisions")
             terminal.quit()

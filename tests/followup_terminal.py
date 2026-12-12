@@ -23,7 +23,7 @@ def main():
             terminal.send("Decision follow-up")
             assert service.call({"op": "inbox", "participant": "a"})["messages"] == []
             terminal.send("\r")
-            terminal.expect("Follow-up sent")
+            terminal.expect("Follow-up sent · audience 1 · listener presence unknown")
             terminal.send("n")
             terminal.expect("Build")
             terminal.expect("f Reply")
@@ -31,7 +31,7 @@ def main():
             terminal.expect("Destination: all · b")
             terminal.expect(f"Linked to notice #{notice}")
             terminal.send("Notice follow-up\r")
-            terminal.expect("Follow-up sent")
+            terminal.expect("Follow-up sent · audience 1 · listener presence unknown")
             terminal.send("q")
             terminal.expect("Choose")
             terminal.quit()

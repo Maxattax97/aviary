@@ -160,6 +160,8 @@ The table lists the JSON object supplied to `call` and the success result. Strin
 | Page history | `{"op":"history_page","kind":"message","id":ID,"section":"messages","offset":0}` | `{"id":ID,"section":"messages","messages":[...],"next_offset":N_OR_NULL}`. Section is `decisions`, `messages`, or `outcomes`; traverse each separately. Offset defaults to zero. Optional `root_first: true` puts a root first in its matching section; remaining records retain ID order. |
 | Recover notice dismissal | `{"op":"history_page","kind":"notice","id":ID,"section":"outcomes","offset":0,"root_first":true}` | The first outcome is the requested notice, including its `dismissed` flag. Confirm the ID; dismissal does not prove an action was performed. An error is not a dismissal status. |
 
+Successful `reply_message`, `send_followup`, `supersede_decision` and `send_peer_followup` receipts also include `audience_size` from the retained message-recipient snapshot and `listener_presence: "unknown"`. These fields are additive: older services may omit them, so clients must treat absent audience metadata as unknown. The snapshot count is not proof of a listener, reading, or action. Identical retries return the same retained audience.
+
 Grouped decision and grouped resurfacing results include the representative's
 optional `project_description` alongside `project_id`. The description is
 limited to 256 Unicode characters plus an ellipsis when longer. It can be absent

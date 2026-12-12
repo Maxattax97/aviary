@@ -1043,3 +1043,7 @@ The terminal instruction composer defaults to a generated identity and channel `
 ### Primary navigation keybindings
 
 The optional per-user JSON configuration maps the four primary navigation actions (inbox, notices, compose and overview) to distinct F1–F12 keys. The corresponding default letters are replaced in primary queue views, while subviews and text entry keep their own bindings. This narrow initial surface avoids collisions with existing editing and contextual commands. Missing configuration uses defaults; invalid, duplicate or oversized settings stop terminal startup with a diagnostic before raw mode. Configuration is read on restart, and help shows the selected keys. Broader configurable actions, terminal compatibility and representative acceptance remain open.
+
+### Addressed reply audience feedback
+
+Reply, operator follow-up, supersession and peer follow-up receipts report the retained message-recipient count and unknown listener presence, using the same snapshot as recipient-state reads. Retries recover the stored audience; legacy services may omit these additive fields, which clients treat as unknown. The terminal validates supplied metadata and shows the count and unknown presence for the linked messages it sends. The snapshot does not establish delivery, reading or execution. Known presence and broader acceptance remain open.
