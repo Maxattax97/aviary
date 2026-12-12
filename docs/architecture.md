@@ -183,3 +183,5 @@ An explicit tmux origin reference may be carried as the whole message context or
 Participant-labeled inbox subscriptions may provide transient listener-connection evidence. The service tracks that evidence with the existing bounded subscription connections and clears it on detected disconnect; message acceptance and recipient state remain separate durable records. Labels are unauthenticated and a connection can appear live during a partition.
 
 Opt-in listener observations are matched against each accepted message’s retained recipient snapshot, including group messages and linked replies. The count is distinct recipient labels with observed connections; no observation is not proof of absence. Observation lookup failure does not reverse or obscure an accepted submission.
+
+Structured delegation requests and responses and atomic message-handling replies also support opt-in listener evidence. For handling, evidence is matched to the new reply’s retained audience, not the original message’s audience; handling without a reply has no listener observation.

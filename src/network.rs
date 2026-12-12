@@ -340,6 +340,14 @@ pub async fn serve(database_path: &str, address: &str, ready: bool) -> Result<()
         let Ok(request) = serde_json::from_slice::<RequestEnvelope>(frame) else {
             continue;
         };
+        let observe_handling_reply = matches!(
+            &request.operation,
+            Operation::HandleMessage {
+                observe_listener: true,
+                reply: Some(_),
+                ..
+            }
+        );
         let observe_listener = matches!(
             &request.operation,
             Operation::SendMessage {
@@ -355,6 +363,15 @@ pub async fn serve(database_path: &str, address: &str, ready: bool) -> Result<()
                 observe_listener: true,
                 ..
             } | Operation::ReplyMessage {
+                observe_listener: true,
+                ..
+            } | Operation::DelegateWork {
+                observe_listener: true,
+                ..
+            } | Operation::RespondDelegation {
+                observe_listener: true,
+                ..
+            } | Operation::HandleMessage {
                 observe_listener: true,
                 ..
             }
@@ -466,8 +483,18 @@ pub async fn serve(database_path: &str, address: &str, ready: bool) -> Result<()
                     inbox_subscribers.retain(|peer, _| socket.has_peer(peer.as_ref()));
                     let labels: HashSet<String> = inbox_subscribers.values().cloned().collect();
                     let labels: Vec<String> = labels.into_iter().collect();
-                    let id = value.get("id").and_then(Value::as_i64);
-                    let audience = value.get("audience_size").and_then(Value::as_u64);
+                    let id = value
+                        .get(if observe_handling_reply {
+                            "reply_id"
+                        } else {
+                            "id"
+                        })
+                        .and_then(Value::as_i64);
+                    let audience = if observe_handling_reply {
+                        Some(1)
+                    } else {
+                        value.get("audience_size").and_then(Value::as_u64)
+                    };
                     let count = if let (Some(id), Some(audience)) = (id, audience) {
                         match tokio::time::timeout(
                             Duration::from_millis(500),

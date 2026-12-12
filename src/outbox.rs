@@ -38,8 +38,8 @@ fn validate(entry: &Entry) -> Result<()> {
             }
         }
         Operation::Submit { request } => request.validate()?,
-        Operation::DelegateWork { delegation } => delegation.validate()?,
-        Operation::RespondDelegation { response } => response.validate()?,
+        Operation::DelegateWork { delegation, .. } => delegation.validate()?,
+        Operation::RespondDelegation { response, .. } => response.validate()?,
         Operation::SubmitNotice { notice } => {
             if notice.identity.is_empty()
                 || notice.agent.is_empty()
@@ -124,7 +124,7 @@ pub async fn send(path: PathBuf) -> Result<Value> {
         Operation::SendMessage { .. } | Operation::DelegateWork { .. } => {
             crate::protocol::valid_message_ack(&receipt)
         }
-        Operation::RespondDelegation { response } => {
+        Operation::RespondDelegation { response, .. } => {
             crate::protocol::valid_message_ack(&receipt)
                 && receipt.get("request_id").and_then(Value::as_i64) == Some(response.request_id)
         }

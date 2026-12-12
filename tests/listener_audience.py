@@ -31,6 +31,18 @@ def main():
             assert reply["listener_observation"] == "observed" and reply["listener_observed_recipients"] == 1
             peer = service.call({"op": "send_peer_followup", "observe_listener": True, "identity": "audience-peer", "parent_id": reply["id"], "sender": "b", "body": "Another question"})
             assert peer["listener_observation"] == "observed" and peer["listener_observed_recipients"] == 1
+            delegation = service.call({"op": "delegate_work", "observe_listener": True, "delegation": {"identity": "audience-delegate", "channel": "all", "sender": "operator", "recipient": "a", "work_key": "review-1", "capability": "review", "task": "Review"}})
+            assert delegation["listener_observation"] == "observed" and delegation["listener_observed_recipients"] == 1
+            listeners.append(subscribe(service.address, "operator", "operator-listener"))
+            response = service.call({"op": "respond_delegation", "observe_listener": True, "response": {"identity": "audience-delegate-response", "request_id": delegation["id"], "sender": "a", "work_key": "review-1", "status": "completed", "result": "Done"}})
+            assert response["listener_observation"] == "observed" and response["listener_observed_recipients"] == 1
+            incoming = service.call({"op": "send_message", "message": {"identity": "audience-incoming", "channel": "all", "sender": "a", "target": {"kind": "participant", "name": "operator"}, "body": "Handle"}})["id"]
+            handled = service.call({"op": "handle_message", "observe_listener": True, "identity": "audience-handle", "id": incoming, "participant": "operator", "reply": "Handled"})
+            assert handled["id"] == incoming and handled["reply_id"] > 0
+            assert handled["listener_observation"] == "observed" and handled["listener_observed_recipients"] == 1
+            no_reply = service.call({"op": "send_message", "message": {"identity": "audience-no-reply", "channel": "all", "sender": "a", "target": {"kind": "participant", "name": "operator"}, "body": "No reply"}})["id"]
+            quiet = service.call({"op": "handle_message", "observe_listener": True, "identity": "audience-handle-quiet", "id": no_reply, "participant": "operator"})
+            assert quiet["reply_id"] is None and quiet["listener_observation"] == "unknown" and "listener_observed_recipients" not in quiet
             listeners[0].close()
             listeners[1].close()
             service.wait_for(lambda: service.call({"op": "listener_presence", "participant": "a"})["presence"] == "unknown", "audience listeners disconnect")

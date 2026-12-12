@@ -6978,7 +6978,9 @@ pub async fn terminal(address: &str, stale_after: u64) -> Result<()> {
                                 let observed = response.get("listener_observation").and_then(serde_json::Value::as_str) == Some("observed");
                                 let listener = if observed && named && (valid_count || count.is_none()) { "listener connection observed".to_owned() } else if observed && !named && valid_count { format!("audience listener labels: {}", count.expect("validated listener count")) } else { "listener presence unknown".to_owned() };
                                 format!("{label} sent · audience {audience} · {listener}")
-                            } else if label == "Handling reply" { "Message handled and reply sent".into() } else if label == "Correction" { "Correction recorded; check receipt status".into() } else { format!("{label} sent") };
+                            } else if label == "Handling reply" {
+                                if response.get("listener_observation").and_then(serde_json::Value::as_str) == Some("observed") && response.get("listener_observed_recipients").and_then(serde_json::Value::as_u64) == Some(1) { "Message handled and reply sent · listener connection observed".into() } else { "Message handled and reply sent · listener presence unknown".into() }
+                            } else if label == "Correction" { "Correction recorded; check receipt status".into() } else { format!("{label} sent") };
                             view.composer = None;
                             if label == "Correction" { if let Some(history) = &mut view.history { history.section = 3; history.previous.clear(); history.reload(); } }
                             view.status = Some(feedback);
@@ -7293,7 +7295,7 @@ pub async fn terminal(address: &str, stale_after: u64) -> Result<()> {
                         display(&mut screen, &mut view)?;
                         let address = address.to_owned();
                         submission = Some(tokio::spawn(async move {
-                            (true, false, false, false, submit_checked(&address, &Operation::HandleMessage { identity: reply.identity, id: reply.request_id, participant: reply.sender, reply: Some(reply.body) }).await)
+                            (true, false, false, false, submit_checked(&address, &Operation::HandleMessage { identity: reply.identity, id: reply.request_id, participant: reply.sender, reply: Some(reply.body), observe_listener: true }).await)
                         }));
                     },
                     Action::SendReply(reply) => {
@@ -9678,7 +9680,8 @@ fn display_queue_at<B: Backend>(
     }
     if terminal::size().is_ok_and(|(width, _)| width < 60) {
         if let Some(status) = &mut action_status {
-            if status.contains(" sent · audience ")
+            if (status.contains(" sent · audience ")
+                || status.starts_with("Message handled and reply sent"))
                 && status.contains(" · listener presence unknown")
             {
                 *status = status.replace(
@@ -9692,7 +9695,8 @@ fn display_queue_at<B: Backend>(
                     " · audience listener labels:",
                     "\nAudience listener labels:",
                 );
-            } else if status.contains(" sent · audience ")
+            } else if (status.contains(" sent · audience ")
+                || status.starts_with("Message handled and reply sent"))
                 && status.contains(" · listener connection observed")
             {
                 *status = status.replace(

@@ -116,9 +116,13 @@ pub enum Operation {
     },
     DelegateWork {
         delegation: DelegationRequest,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        observe_listener: bool,
     },
     RespondDelegation {
         response: DelegationResponse,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        observe_listener: bool,
     },
     OperatorSeenState {
         kind: HistoryKind,
@@ -438,6 +442,8 @@ pub enum Operation {
         participant: String,
         #[serde(default)]
         reply: Option<String>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        observe_listener: bool,
     },
     MessageState {
         id: i64,

@@ -505,8 +505,10 @@ impl Storage {
             Operation::UnansweredMessagesPage { offset } => {
                 self.unanswered_messages_page(offset).await
             }
-            Operation::DelegateWork { delegation } => self.delegate_work(delegation).await,
-            Operation::RespondDelegation { response } => self.respond_delegation(response).await,
+            Operation::DelegateWork { delegation, .. } => self.delegate_work(delegation).await,
+            Operation::RespondDelegation { response, .. } => {
+                self.respond_delegation(response).await
+            }
             Operation::OperatorSeenState { kind, id } => self.operator_seen_state(kind, id).await,
             Operation::OperatorRecordSnapshot { kind, id } => {
                 self.operator_record_snapshot(kind, id).await
@@ -794,6 +796,7 @@ impl Storage {
                 id,
                 participant,
                 reply,
+                ..
             } => self.handle_message(identity, id, participant, reply).await,
             Operation::MessageState { id, participant } => {
                 self.message_state(id, participant).await
