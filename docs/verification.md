@@ -2583,3 +2583,18 @@ vertical selection and focus; `tests/primary_navigation.py` and
 on rerun. The first full suite attempt again failed the unrelated sidecar lock
 reacquisition test, whose cause remains unconfirmed. Representative operator
 acceptance remains open; T-164 is not certified.
+
+## Automatic build provenance (SYS-152, 2026-12-12)
+
+`tests/build_provenance.py` passed in a disposable Cargo fixture for clean and
+dirty states, untracked-file removal, two commits rebuilt in one target
+folder, release mode and an exported tree nested under another repository.
+Two actual Aviary binaries built from separate clean temporary Git commits
+reported their respective commits and clean state through the local running
+client/service `build-info` interface. A second actual same-directory build
+also changed its reported commit, and an untracked file changed its state to
+dirty. `cargo test --locked`, `tests/terminal_pty.py` and
+`tests/skill_smoke.py` passed before the final service-state validation change;
+the focused build identity tests and fixture passed afterward. An actual release
+artifact, older-service live comparison, terminal review and maintainer approval
+of release provenance remain open. T-161 is not certified.

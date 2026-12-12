@@ -11,11 +11,14 @@ build-supplied source revision as JSON. Add `--service ADDRESS` to query that
 service's build identity; an older, unreachable or unrecognized service has a
 null identity, with an error string when the query fails. In the terminal,
 open the overview with `v` and press `b` to inspect client and service builds.
-Builds have an unknown revision by default. A builder may set
-`AVIARY_SOURCE_REVISION` to the full 40- or 64-character hexadecimal source
-commit when building from that exact source; otherwise leave it unset. The
-revision is a build-supplied claim, not a checksum of the executable, and the
-service reports its own identity over the trusted, unauthenticated connection.
+Normal Cargo builds inspect the source checkout and embed its HEAD revision and
+`source_state`: `clean`, `dirty`, or `unknown`. Dirty includes tracked changes
+and non-ignored untracked files. A dirty revision identifies the base commit,
+not the exact source contents. Builds outside the checkout or without usable
+Git report unknown provenance. The build script checks on each Cargo build;
+the result is a build-time snapshot, not an executable checksum. The service
+reports its own identity over the trusted, unauthenticated connection. Older
+services can report a revision with unknown source state.
 
 Successful `call` and completed `wait` commands write one JSON object to stdout and exit zero. Errors produce a nonzero exit and diagnostic text on stderr; error strings are not a stable machine-readable error-code API. The CLI uses a version-2 ZeroMQ envelope with a 1 MiB request limit and a 3 MiB response limit, including each envelope. An operation or response can exceed its limit even if an individual field is smaller. Upgrade the service before version-2 clients; version-1 clients remain supported with a 1 MiB response limit. `call` has a ten-second send and receive timeout; an interrupted or timed-out operation may already have committed.
 

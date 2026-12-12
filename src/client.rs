@@ -1350,7 +1350,7 @@ fn agent_status_lines_at(page: &AgentStatusPage, width: usize, now: Option<i64>)
 
 #[derive(Default)]
 struct OverviewView {
-    service_build: Option<(String, Option<String>)>,
+    service_build: Option<(String, Option<String>, String)>,
     build_mode: bool,
     counts: Option<OverviewCounts>,
     projects: Option<Vec<ProjectRecord>>,
@@ -1677,7 +1677,7 @@ type OverviewBase = (OverviewCounts, Vec<ProjectRecord>, AgentStatusPage);
 type OverviewFetch = (
     Result<OverviewBase>,
     Result<SharedWorkReportPage>,
-    Option<(String, Option<String>)>,
+    Option<(String, Option<String>, String)>,
     bool,
     usize,
 );
@@ -1760,7 +1760,11 @@ async fn fetch_overview(
         let build = info
             .get("build")
             .and_then(crate::build_info::from_service)?;
-        Some((build.version.to_owned(), build.revision.map(str::to_owned)))
+        Some((
+            build.version.to_owned(),
+            build.revision.map(str::to_owned),
+            build.source_state.to_owned(),
+        ))
     });
     (base, shared, identity, independent, shared_offset)
 }
@@ -6861,17 +6865,26 @@ fn notice_pages(item: &NoticeItem) -> Vec<String> {
 }
 fn build_identity_text(
     client: &crate::build_info::BuildIdentity<'_>,
-    service: Option<&(String, Option<String>)>,
+    service: Option<&(String, Option<String>, String)>,
 ) -> String {
-    let (version, revision) = service.map_or(("unknown", "unknown"), |(version, revision)| {
-        (version.as_str(), revision.as_deref().unwrap_or("unknown"))
-    });
+    let (version, revision, state) = service.map_or(
+        ("unknown", "unknown", "unknown"),
+        |(version, revision, state)| {
+            (
+                version.as_str(),
+                revision.as_deref().unwrap_or("unknown"),
+                state.as_str(),
+            )
+        },
+    );
     format!(
-        "Client version: {}\nClient revision: {}\nService version: {}\nService revision: {}",
+        "Client version: {}\nClient revision: {}\nClient source: {}\nService version: {}\nService revision: {}\nService source: {}",
         safe(client.version),
         safe(client.revision.unwrap_or("unknown")),
+        safe(client.source_state),
         safe(version),
-        safe(revision)
+        safe(revision),
+        safe(state)
     )
 }
 
@@ -9273,15 +9286,18 @@ mod tests {
         let client = crate::build_info::BuildIdentity {
             version: "1.0.0",
             revision: Some("aaa"),
+            source_state: "dirty",
         };
-        let remote = ("2.0.0".to_owned(), None);
+        let remote = ("2.0.0".to_owned(), None, "unknown".to_owned());
         let display = build_identity_text(&client, Some(&remote));
         assert!(
             display.contains("Client version: 1.0.0") && display.contains("Client revision: aaa")
         );
+        assert!(display.contains("Client source: dirty"));
         assert!(
             display.contains("Service version: 2.0.0")
                 && display.contains("Service revision: unknown")
+                && display.contains("Service source: unknown")
         );
         let missing = build_identity_text(&client, None);
         assert!(

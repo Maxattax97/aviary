@@ -941,3 +941,13 @@ For SYS-155, horizontal queue navigation uses the same boundary wrapping and
 bounded reverse-page scan as vertical list navigation, whether the list or detail
 pane has focus. Text editors retain their own cursor and character handling;
 changing the selected record does not submit or dismiss it.
+
+For SYS-152, normal Cargo builds capture the checkout HEAD and a separate
+`clean`, `dirty`, or `unknown` source state. Dirty includes non-ignored
+untracked files and tracked changes; the commit is then only the base, not an
+exact content identity. The build script checks every Cargo build so checkout
+and dirty-state changes cannot reuse stale embedded metadata. Outside a Git
+checkout, or when Git cannot establish provenance, the value is unknown. This
+is a build-time snapshot, not an artifact checksum or a release attestation.
+The release maintainer's acceptance of dirty labeling and release provenance
+remains open.
