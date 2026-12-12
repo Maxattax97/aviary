@@ -2165,6 +2165,7 @@ async fn fetch_overview(
 #[derive(Default)]
 struct SearchView {
     query: String,
+    source_exact: Option<String>,
     cursor: usize,
     selection_anchor: Option<usize>,
     editing: bool,
@@ -2378,14 +2379,28 @@ async fn fetch_search(
     address: &str,
     query: String,
     after: Option<SearchCursor>,
+    source_exact: Option<String>,
 ) -> Result<SearchPage> {
-    let value = network::call_with_timeout(
-        address,
-        &Operation::SearchRecords { query, after },
-        READ_TIMEOUT_MS,
-    )
-    .await?;
+    let operation = match &source_exact {
+        Some(source) => Operation::SourceRecordsPage {
+            source: source.clone(),
+            after,
+        },
+        None => Operation::SearchRecords { query, after },
+    };
+    let value = network::call_with_timeout(address, &operation, READ_TIMEOUT_MS).await?;
+    if source_exact.as_ref().is_some_and(|source| {
+        value.get("source").and_then(serde_json::Value::as_str) != Some(source.as_str())
+    }) {
+        return Err(crate::error::AppError::InvalidFrame);
+    }
     let page: SearchPage = serde_json::from_value(value)?;
+    if let Some(source) = &source_exact {
+        let expected: String = source.chars().take(160).collect();
+        if page.items.iter().any(|item| item.sender != expected) {
+            return Err(crate::error::AppError::InvalidFrame);
+        }
+    }
     let key = |item: &SearchItem| (item.kind.rank(), item.id);
     if page.items.len() > 25
         || page.items.iter().any(|item| {
@@ -4797,7 +4812,8 @@ impl View {
                 _ => Action::None,
             };
         }
-        if let Some(overview) = &mut self.overview {
+        let search_active = self.search.is_some();
+        if let Some(overview) = self.overview.as_mut().filter(|_| !search_active) {
             return match key.code {
                 KeyCode::Char('O')
                     if overview.waiting_mode
@@ -4900,6 +4916,31 @@ impl View {
                     overview.waiting_error = None;
                     overview.dirty = true;
                     Action::LoadOverview
+                }
+                KeyCode::Enter
+                    if overview.waiting_mode
+                        && overview.sources_mode
+                        && !overview.loading
+                        && !overview.dirty
+                        && overview.waiting_error.is_none()
+                        && !self.connection_unavailable =>
+                {
+                    if let Some(item) = overview
+                        .sources
+                        .as_ref()
+                        .and_then(|page| page.sources.get(overview.waiting_selected))
+                    {
+                        let source = item.source.clone();
+                        self.search = Some(SearchView {
+                            query: source.clone(),
+                            source_exact: Some(source.clone()),
+                            loading: true,
+                            ..SearchView::default()
+                        });
+                        Action::LoadSearch(source, None)
+                    } else {
+                        Action::None
+                    }
                 }
                 KeyCode::Char('f') | KeyCode::Char('x')
                     if overview.waiting_mode
@@ -5401,6 +5442,7 @@ impl View {
             } else {
                 match key.code {
                     KeyCode::Char('e') => {
+                        search.source_exact = None;
                         search.editing = true;
                         search.refresh_target = None;
                         search.refresh_pages = 0;
@@ -6674,8 +6716,9 @@ pub async fn terminal(address: &str, stale_after: u64) -> Result<()> {
                         search.error = None;
                         let address = address.to_owned();
                         let query = search.query.clone();
+                        let source = search.source_exact.clone();
                         let after = search.after;
-                        search_task = Some(tokio::spawn(async move { fetch_search(&address, query, after).await }));
+                        search_task = Some(tokio::spawn(async move { fetch_search(&address, query, after, source).await }));
                     } else {
                         search.loading = false;
                         search.error = Some("Connection unavailable; reconnect or press R to retry".into());
@@ -6921,7 +6964,8 @@ pub async fn terminal(address: &str, stale_after: u64) -> Result<()> {
                             if let Some(next) = search.accept_page(page) {
                                 let address = address.to_owned();
                                 let query = search.query.clone();
-                                search_task = Some(tokio::spawn(async move { fetch_search(&address, query, Some(next)).await }));
+                                let source = search.source_exact.clone();
+                                search_task = Some(tokio::spawn(async move { fetch_search(&address, query, Some(next), source).await }));
                             }
                         }
                         Err(error) => { search.loading = false; search.wrap_scan = None; search.page = None; search.error = Some(error.to_string()); }
@@ -7200,7 +7244,8 @@ pub async fn terminal(address: &str, stale_after: u64) -> Result<()> {
                     Action::LoadSearch(query, after) => {
                         if let Some(task) = search_task.take() { task.abort(); }
                         let address = address.to_owned();
-                        search_task = Some(tokio::spawn(async move { fetch_search(&address, query, after).await }));
+                        let source = view.search.as_ref().and_then(|search| search.source_exact.clone());
+                        search_task = Some(tokio::spawn(async move { fetch_search(&address, query, after, source).await }));
                         display(&mut screen, &mut view)?;
                     },
                     Action::CloseSearch => {
@@ -8720,7 +8765,7 @@ Ctrl-G opens help anywhere; Ctrl-C quits", view.keybindings.label("inbox"), view
         println!("\r\nj/k select · n/b pages · S seen · Enter history · q returns");
         return render(screen, view, &output);
     }
-    if let Some(overview) = &view.overview {
+    if let Some(overview) = view.overview.as_ref().filter(|_| view.search.is_none()) {
         if overview.build_mode {
             let client = crate::build_info::current();
             println!("Build identities\r\n");
@@ -8782,7 +8827,7 @@ Ctrl-G opens help anywhere; Ctrl-C quits", view.keybindings.label("inbox"), view
                     println!("More sources available.");
                 }
             }
-            println!("\r\nj/k select · PgUp/Dn detail · n/b pages · f mark · x clear · z returns · q closes");
+            println!("\r\nj/k select · PgUp/Dn detail · n/b pages · Enter records · f mark · x clear · z returns · q closes");
             return render(screen, view, &output);
         }
         if overview.waiting_mode {
@@ -8990,7 +9035,11 @@ Ctrl-G opens help anywhere; Ctrl-C quits", view.keybindings.label("inbox"), view
                         Constraint::Length(2),
                     ])
                     .split(area);
-                let prefix = "Search records: ";
+                let prefix = if search.source_exact.is_some() {
+                    "Source records: "
+                } else {
+                    "Search records: "
+                };
                 let (visible, column, highlighted) = if search.editing {
                     draft_preview(
                         &search.query,

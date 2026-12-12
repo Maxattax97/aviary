@@ -522,6 +522,9 @@ impl Storage {
                     .await
             }
             Operation::SourceAttentionPage { offset } => self.source_attention_page(offset).await,
+            Operation::SourceRecordsPage { source, after } => {
+                self.source_records_page(source, after).await
+            }
             Operation::ReportDeliveryRejection { report } => {
                 self.report_delivery_rejection(report).await
             }

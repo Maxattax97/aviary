@@ -58,6 +58,50 @@ impl Storage {
         )
     }
 
+    pub(super) async fn source_records_page(
+        &self,
+        source: String,
+        after: Option<crate::protocol::SearchCursor>,
+    ) -> Result<Value> {
+        use crate::protocol::{HistoryKind, SearchCursor};
+        if source.is_empty() || after.is_some_and(|cursor| cursor.id <= 0) {
+            return Err(AppError::InvalidRequest);
+        }
+        let rank = after.map_or(-1_i64, |cursor| i64::from(cursor.kind.rank()));
+        let id = after.map_or(0, |cursor| cursor.id);
+        let mut rows: Vec<(i64, i64, String, String, String)> = sqlx::query_as(r#"
+SELECT kind,id,sender,body,context FROM (
+ SELECT 0 AS kind,id,substr(json_extract(payload,'$.agent'),1,160) AS sender,substr(json_extract(payload,'$.question'),1,160) AS body,substr(coalesce(json_extract(payload,'$.context'),''),1,160) AS context FROM requests WHERE json_extract(payload,'$.agent')=?1
+ UNION ALL SELECT 1,id,substr(json_extract(payload,'$.sender'),1,160),substr(json_extract(payload,'$.body'),1,160),substr(coalesce(json_extract(payload,'$.context'),''),1,160) FROM messages WHERE json_extract(payload,'$.sender')=?1
+ UNION ALL SELECT 2,id,substr(json_extract(payload,'$.agent'),1,160),substr(json_extract(payload,'$.work'),1,160),substr(coalesce(json_extract(payload,'$.result'),''),1,160) FROM completion_notices WHERE json_extract(payload,'$.agent')=?1
+) WHERE kind > ?2 OR (kind = ?2 AND id > ?3) ORDER BY kind,id LIMIT 26
+"#).bind(&source).bind(rank).bind(id).fetch_all(&self.pool).await?;
+        let more = rows.len() > 25;
+        if more {
+            rows.pop();
+        }
+        let kind = |rank| match rank {
+            0 => Ok(HistoryKind::Decision),
+            1 => Ok(HistoryKind::Message),
+            2 => Ok(HistoryKind::Notice),
+            _ => Err(AppError::InvalidFrame),
+        };
+        let next_after = if more {
+            rows.last()
+                .map(|row| -> Result<SearchCursor> {
+                    Ok(SearchCursor {
+                        kind: kind(row.0)?,
+                        id: row.1,
+                    })
+                })
+                .transpose()?
+        } else {
+            None
+        };
+        let items = rows.into_iter().map(|(rank,id,sender,body,context)| -> Result<Value> { Ok(json!({"kind":kind(rank)?,"id":id,"sender":sender,"body":body,"context":context})) }).collect::<Result<Vec<_>>>()?;
+        Ok(json!({"source":source,"items":items,"next_after":next_after}))
+    }
+
     pub(super) async fn source_attention_page(&self, offset: usize) -> Result<Value> {
         let sql_offset = i64::try_from(offset).map_err(|_| AppError::InvalidRequest)?;
         let mut rows = sqlx::query_as::<_, (String, i64, i64, i64, Option<bool>, Option<String>, Option<i64>)>(r#"

@@ -185,3 +185,5 @@ Participant-labeled inbox subscriptions may provide transient listener-connectio
 Opt-in listener observations are matched against each accepted message’s retained recipient snapshot, including group messages and linked replies. The count is distinct recipient labels with observed connections; no observation is not proof of absence. Observation lookup failure does not reverse or obscure an accepted submission.
 
 Structured delegation requests and responses and atomic message-handling replies also support opt-in listener evidence. For handling, evidence is matched to the new reply’s retained audience, not the original message’s audience; handling without a reply has no listener observation.
+
+Source activity can open a bounded, exact-label record list across retained decisions, messages and notices. It uses kind-and-ID cursor paging, not chronological ordering; selecting a result opens the existing history view. The service echoes the requested source so the terminal can reject an incompatible or mismatched response.

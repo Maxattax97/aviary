@@ -97,6 +97,11 @@ pub enum Operation {
         #[serde(default)]
         offset: usize,
     },
+    SourceRecordsPage {
+        source: String,
+        #[serde(default)]
+        after: Option<SearchCursor>,
+    },
     ReportDeliveryRejection {
         report: DeliveryRejectionReport,
     },
