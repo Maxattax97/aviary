@@ -77,6 +77,8 @@ Use `aviary call ADDRESS JSON` with these operations. `submit_work` accepts `{"o
 
 From the terminal's Overview (`v`), press `w` for requests awaiting responses. `j`/`k` select within a page, `n`/`b` change pages, and Page Up/Down scroll details. The view updates on change hints and shows a failure with `R` to retry. A missing response does not establish a delivery failure. Participant-reported failures can be read separately in Notices.
 
+In Overview (`v`), `z` opens source activity. Counts are lifetime retained records, including inter-agent and group messages; they are not rates or quality judgments. Use `j`/`k` to select, `n`/`b` for pages, `f` to record an unhelpful assessment with a reason, and `x` to clear the marker with an optional note. The composer requires Enter and keeps the identity and text locked for an unchanged retry after an uncertain outcome; Ctrl-R displays the full escaped source label. Labels do not authenticate the assessor.
+
 The table lists the JSON object supplied to `call` and the success result. Strings described as required must be nonempty. An `id` is a numeric record ID returned by the service. Payload structs reject unknown fields; the outer operation envelope is provisional. Fields marked optional may be omitted. A field shown as `null` in a result is JSON null.
 
 | Operation | Input object | Success result and notes |

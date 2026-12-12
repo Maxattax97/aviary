@@ -64,6 +64,20 @@ async fn submit_checked(address: &str, operation: &Operation) -> Result<serde_js
                     == Some(*decision_id)
         }
         Operation::SubmitWork { .. } => id.is_some_and(|id| id > 0),
+        Operation::SetSourceFeedback {
+            source,
+            unhelpful,
+            note,
+            ..
+        } => {
+            id.is_some_and(|id| id > 0)
+                && response.get("source").and_then(serde_json::Value::as_str) == Some(source)
+                && response
+                    .get("unhelpful")
+                    .and_then(serde_json::Value::as_bool)
+                    == Some(*unhelpful)
+                && response.get("note").and_then(serde_json::Value::as_str) == Some(note)
+        }
         Operation::ReplyMessage { reply } => {
             id.is_some_and(|id| id > 0)
                 && response
@@ -1380,6 +1394,8 @@ struct OverviewView {
     agents: Option<AgentStatusPage>,
     shared_mode: bool,
     waiting_mode: bool,
+    sources_mode: bool,
+    sources: Option<SourcePage>,
     waiting_offset: usize,
     waiting_previous: Vec<usize>,
     waiting_selected: usize,
@@ -1706,12 +1722,34 @@ struct WaitingPage {
     next_offset: Option<usize>,
 }
 
+#[derive(serde::Deserialize)]
+struct SourceFeedback {
+    unhelpful: bool,
+    note: String,
+}
+
+#[derive(serde::Deserialize)]
+struct SourceItem {
+    source: String,
+    messages: u64,
+    decisions: u64,
+    notices: u64,
+    feedback: Option<SourceFeedback>,
+}
+
+#[derive(serde::Deserialize)]
+struct SourcePage {
+    sources: Vec<SourceItem>,
+    next_offset: Option<usize>,
+}
+
 type OverviewFetch = (
     Result<OverviewCounts>,
     Result<Vec<ProjectRecord>>,
     Result<AgentStatusPage>,
     Result<SharedWorkReportPage>,
     Option<Result<WaitingPage>>,
+    Option<Result<SourcePage>>,
     Option<(String, Option<String>, String)>,
     bool,
     usize,
@@ -1756,6 +1794,7 @@ async fn fetch_overview(
     shared_offset: usize,
     independent: bool,
     waiting_offset: Option<usize>,
+    sources_mode: bool,
 ) -> OverviewFetch {
     let agent_operation = Operation::AgentStatusPage {
         offset: agent_offset,
@@ -1769,13 +1808,13 @@ async fn fetch_overview(
             offset: shared_offset,
         }
     };
-    let (counts, projects, agents, shared, waiting, identity) = tokio::join!(
+    let (counts, projects, agents, shared, waiting, sources, identity) = tokio::join!(
         network::call_with_timeout(address, &Operation::Overview, READ_TIMEOUT_MS),
         fetch_active_projects(address),
         network::call_with_timeout(address, &agent_operation, READ_TIMEOUT_MS),
         network::call_with_timeout(address, &shared_operation, READ_TIMEOUT_MS),
         async {
-            if let Some(offset) = waiting_offset {
+            if let Some(offset) = waiting_offset.filter(|_| !sources_mode) {
                 Some(
                     network::call_with_timeout(
                         address,
@@ -1792,6 +1831,29 @@ async fn fetch_overview(
                                     || !item.message.expects_reply
                                     || !matches!(item.message.target, Target::Participant { .. })
                             })
+                        {
+                            return Err(crate::error::AppError::InvalidFrame);
+                        }
+                        Ok(page)
+                    }),
+                )
+            } else {
+                None
+            }
+        },
+        async {
+            if let Some(offset) = waiting_offset.filter(|_| sources_mode) {
+                Some(
+                    network::call_with_timeout(
+                        address,
+                        &Operation::SourceAttentionPage { offset },
+                        READ_TIMEOUT_MS,
+                    )
+                    .await
+                    .and_then(|value| {
+                        let page: SourcePage = serde_json::from_value(value)?;
+                        if page.next_offset.is_some_and(|next| next <= offset)
+                            || page.sources.iter().any(|item| item.source.is_empty())
                         {
                             return Err(crate::error::AppError::InvalidFrame);
                         }
@@ -1832,6 +1894,7 @@ async fn fetch_overview(
         agents,
         shared,
         waiting,
+        sources,
         identity,
         independent,
         shared_offset,
@@ -2209,6 +2272,7 @@ struct Composer {
     followup: Option<(HistoryKind, i64)>,
     supersede: bool,
     correction: Option<CorrectionTarget>,
+    source_feedback: Option<(String, bool)>,
     shared_work: bool,
     stage: usize,
     review_page: usize,
@@ -2263,7 +2327,9 @@ async fn fetch_correction_target(address: &str, decision_id: i64) -> Result<Corr
 
 impl Composer {
     fn named_destination(&self) -> Option<&str> {
-        if let Some(target) = &self.correction {
+        if let Some((source, _)) = &self.source_feedback {
+            Some(source)
+        } else if let Some(target) = &self.correction {
             Some(&target.recipient)
         } else if self.shared_work || self.fields[2].is_empty() {
             None
@@ -2312,6 +2378,28 @@ impl Composer {
         let mut composer = Self::with_identity("tui-correction-")?;
         composer.correction = Some(target);
         Ok(composer)
+    }
+    fn source_feedback(source: String, unhelpful: bool) -> io::Result<Self> {
+        let mut composer = Self::with_identity("tui-source-feedback-")?;
+        composer.source_feedback = Some((source, unhelpful));
+        Ok(composer)
+    }
+    fn source_feedback_operation(&self) -> Option<Operation> {
+        let (source, unhelpful) = self.source_feedback.as_ref()?;
+        let note = &self.fields[3];
+        if source.trim().is_empty()
+            || source.len() > 256
+            || note.len() > 4096
+            || (*unhelpful && note.trim().is_empty())
+        {
+            return None;
+        }
+        Some(Operation::SetSourceFeedback {
+            identity: self.fields[0].clone(),
+            source: source.clone(),
+            unhelpful: *unhelpful,
+            note: note.clone(),
+        })
     }
     fn shared_work() -> io::Result<Self> {
         let mut composer = Self::with_identity("tui-work-")?;
@@ -3734,6 +3822,7 @@ impl View {
                     && key.modifiers.contains(KeyModifiers::CONTROL)
                     && !composer.shared_work
                     && composer.correction.is_none()
+                    && composer.source_feedback.is_none()
                 {
                     self.suspended_instruction = self.composer.take();
                     return Action::Redraw;
@@ -3788,6 +3877,7 @@ impl View {
                             && !composer.shared_work
                             && composer.followup.is_none()
                             && composer.correction.is_none()
+                            && composer.source_feedback.is_none()
                             && composer.error.is_none() =>
                     {
                         composer.target_draft = Some(composer.fields[2].clone());
@@ -3801,7 +3891,11 @@ impl View {
                         composer.destination_review = Some(0);
                     }
                     KeyCode::Enter => {
-                        if let Some(work) = composer.work() {
+                        if composer.source_feedback.is_some() {
+                            if let Some(operation) = composer.source_feedback_operation() {
+                                return Action::SendCorrection(operation);
+                            }
+                        } else if let Some(work) = composer.work() {
                             return Action::SendWork(work);
                         } else if composer.correction.is_some() {
                             if let Some(operation) = composer.correction_operation() {
@@ -4188,8 +4282,11 @@ impl View {
                     overview.build_mode = false;
                     overview.open_work_kind(true)
                 }
-                KeyCode::Char('w') => {
-                    overview.waiting_mode = !overview.waiting_mode;
+                KeyCode::Char('w') | KeyCode::Char('z') => {
+                    let sources_mode = key.code == KeyCode::Char('z');
+                    overview.waiting_mode =
+                        !overview.waiting_mode || overview.sources_mode != sources_mode;
+                    overview.sources_mode = sources_mode;
                     overview.build_mode = false;
                     overview.agent_mode = false;
                     overview.project_mode = false;
@@ -4200,9 +4297,38 @@ impl View {
                     overview.waiting_selected = 0;
                     overview.waiting_scroll = 0;
                     overview.waiting = None;
+                    overview.sources = None;
                     overview.waiting_error = None;
                     overview.dirty = true;
                     Action::LoadOverview
+                }
+                KeyCode::Char('f') | KeyCode::Char('x')
+                    if overview.waiting_mode
+                        && overview.sources_mode
+                        && !overview.loading
+                        && !overview.dirty
+                        && overview.waiting_error.is_none()
+                        && !self.connection_unavailable =>
+                {
+                    if let Some(item) = overview
+                        .sources
+                        .as_ref()
+                        .and_then(|page| page.sources.get(overview.waiting_selected))
+                    {
+                        match Composer::source_feedback(
+                            item.source.clone(),
+                            key.code == KeyCode::Char('f'),
+                        ) {
+                            Ok(composer) => self.composer = Some(composer),
+                            Err(error) => {
+                                self.status =
+                                    Some(format!("Cannot create feedback identity: {error}"))
+                            }
+                        }
+                        Action::Redraw
+                    } else {
+                        Action::None
+                    }
                 }
                 KeyCode::Char('n')
                     if overview.waiting_mode
@@ -4211,11 +4337,15 @@ impl View {
                         && overview.waiting_error.is_none()
                         && !self.connection_unavailable =>
                 {
-                    if let Some(next) = overview.waiting.as_ref().and_then(|page| page.next_offset)
-                    {
+                    if let Some(next) = if overview.sources_mode {
+                        overview.sources.as_ref().and_then(|page| page.next_offset)
+                    } else {
+                        overview.waiting.as_ref().and_then(|page| page.next_offset)
+                    } {
                         overview.waiting_previous.push(overview.waiting_offset);
                         overview.waiting_offset = next;
                         overview.waiting = None;
+                        overview.sources = None;
                         overview.waiting_selected = 0;
                         overview.waiting_scroll = 0;
                         overview.shared_epoch = overview.shared_epoch.wrapping_add(1);
@@ -4235,6 +4365,7 @@ impl View {
                     if let Some(previous) = overview.waiting_previous.pop() {
                         overview.waiting_offset = previous;
                         overview.waiting = None;
+                        overview.sources = None;
                         overview.waiting_selected = 0;
                         overview.waiting_scroll = 0;
                         overview.shared_epoch = overview.shared_epoch.wrapping_add(1);
@@ -4251,10 +4382,17 @@ impl View {
                         && overview.waiting_error.is_none()
                         && !self.connection_unavailable =>
                 {
-                    let count = overview
-                        .waiting
-                        .as_ref()
-                        .map_or(0, |page| page.messages.len());
+                    let count = if overview.sources_mode {
+                        overview
+                            .sources
+                            .as_ref()
+                            .map_or(0, |page| page.sources.len())
+                    } else {
+                        overview
+                            .waiting
+                            .as_ref()
+                            .map_or(0, |page| page.messages.len())
+                    };
                     overview.waiting_selected =
                         wrapped_selection(overview.waiting_selected, count, true);
                     overview.waiting_scroll = 0;
@@ -4267,10 +4405,17 @@ impl View {
                         && overview.waiting_error.is_none()
                         && !self.connection_unavailable =>
                 {
-                    let count = overview
-                        .waiting
-                        .as_ref()
-                        .map_or(0, |page| page.messages.len());
+                    let count = if overview.sources_mode {
+                        overview
+                            .sources
+                            .as_ref()
+                            .map_or(0, |page| page.sources.len())
+                    } else {
+                        overview
+                            .waiting
+                            .as_ref()
+                            .map_or(0, |page| page.messages.len())
+                    };
                     overview.waiting_selected =
                         wrapped_selection(overview.waiting_selected, count, false);
                     overview.waiting_scroll = 0;
@@ -5904,7 +6049,8 @@ pub async fn terminal(address: &str, stale_after: u64) -> Result<()> {
                     let independent = overview.independent_mode;
                     let epoch = overview.shared_epoch;
                     let waiting_offset = overview.waiting_mode.then_some(overview.waiting_offset);
-                    overview_task = Some(tokio::spawn(async move { (epoch, fetch_overview(&address, offset, shared_offset, independent, waiting_offset).await) }));
+                    let sources_mode = overview.sources_mode;
+                    overview_task = Some(tokio::spawn(async move { (epoch, fetch_overview(&address, offset, shared_offset, independent, waiting_offset, sources_mode).await) }));
                     display(&mut screen, &mut view)?;
                 }
             }
@@ -6047,7 +6193,7 @@ pub async fn terminal(address: &str, stale_after: u64) -> Result<()> {
                 }
             }, if overview_task.is_some() => {
                 overview_task = None;
-                let (epoch, (counts, projects, agents, shared, waiting, identity, independent, shared_offset)) = result.map_err(|error| crate::error::AppError::Task(error.to_string()))?;
+                let (epoch, (counts, projects, agents, shared, waiting, sources, identity, independent, shared_offset)) = result.map_err(|error| crate::error::AppError::Task(error.to_string()))?;
                 if let Some(overview) = &mut view.overview {
                     overview.loading = false;
                     if overview.shared_epoch == epoch { overview.service_build = identity; }
@@ -6075,6 +6221,19 @@ pub async fn terminal(address: &str, stale_after: u64) -> Result<()> {
                                     let selected = overview.waiting.as_ref().and_then(|old| old.messages.get(overview.waiting_selected)).map(|item| item.id);
                                     overview.waiting_selected = selected.and_then(|id| page.messages.iter().position(|item| item.id == id)).unwrap_or_else(|| overview.waiting_selected.min(page.messages.len().saturating_sub(1)));
                                     overview.waiting = Some(page);
+                                    overview.waiting_error = None;
+                                }
+                                Err(error) => { overview.waiting_error = Some(error.to_string()); }
+                            }
+                        }
+                    }
+                    if overview.shared_epoch == epoch && overview.waiting_mode && overview.sources_mode {
+                        if let Some(result) = sources {
+                            match result {
+                                Ok(page) => {
+                                    let selected = overview.sources.as_ref().and_then(|old| old.sources.get(overview.waiting_selected)).map(|item| item.source.clone());
+                                    overview.waiting_selected = selected.and_then(|source| page.sources.iter().position(|item| item.source == source)).unwrap_or_else(|| overview.waiting_selected.min(page.sources.len().saturating_sub(1)));
+                                    overview.sources = Some(page);
                                     overview.waiting_error = None;
                                 }
                                 Err(error) => { overview.waiting_error = Some(error.to_string()); }
@@ -6164,7 +6323,7 @@ pub async fn terminal(address: &str, stale_after: u64) -> Result<()> {
                 if is_instruction {
                     match result {
                         Ok(response) => {
-                            let label = if view.composer.as_ref().is_some_and(|composer| composer.correction.is_some()) { "Correction" } else if view.composer.as_ref().is_some_and(|composer| composer.reply_to.is_some()) { "Reply" } else if view.composer.as_ref().is_some_and(|composer| composer.shared_work) { "Shared work" } else if view.composer.as_ref().is_some_and(|composer| composer.supersede) { "Superseding message" } else if view.composer.as_ref().is_some_and(|composer| composer.followup.is_some()) { "Follow-up" } else { "Instruction" };
+                            let label = if view.composer.as_ref().is_some_and(|composer| composer.source_feedback.is_some()) { "Source feedback" } else if view.composer.as_ref().is_some_and(|composer| composer.correction.is_some()) { "Correction" } else if view.composer.as_ref().is_some_and(|composer| composer.reply_to.is_some()) { "Reply" } else if view.composer.as_ref().is_some_and(|composer| composer.shared_work) { "Shared work" } else if view.composer.as_ref().is_some_and(|composer| composer.supersede) { "Superseding message" } else if view.composer.as_ref().is_some_and(|composer| composer.followup.is_some()) { "Follow-up" } else { "Instruction" };
                             let feedback = if label == "Instruction" {
                                 let audience = response.get("audience_size").and_then(serde_json::Value::as_u64).map_or_else(|| "unknown".to_owned(), |n| n.to_string());
                                 format!("Instruction sent · audience {audience} · listener presence unknown")
@@ -6177,7 +6336,7 @@ pub async fn terminal(address: &str, stale_after: u64) -> Result<()> {
                         Err(error) => { if let Some(composer) = &mut view.composer {
                             composer.error = Some(match error {
                                 crate::error::AppError::Remote(message) if matches!(message.as_str(), "invalid request" | "identity conflict" | "request not found" | "request already answered" | "invalid option") => {
-                                    if composer.reply_to.is_none() && !composer.shared_work && composer.correction.is_none() && composer.followup.is_none() && message == "invalid request" {
+                                    if composer.reply_to.is_none() && !composer.shared_work && composer.correction.is_none() && composer.source_feedback.is_none() && composer.followup.is_none() && message == "invalid request" {
                                         format!("Rejected: {message}. Ensure channel all includes operator and the selected recipient(s).")
                                     } else { format!("Rejected: {message}") }
                                 },
@@ -6495,7 +6654,9 @@ fn named_destination_line(recipient: &str, width: u16) -> String {
 }
 
 fn uncertain_discard_text(composer: &Composer, width: u16) -> String {
-    let destination = if let Some(target) = &composer.correction {
+    let destination = if let Some((source, _)) = &composer.source_feedback {
+        format!("source {}", preview_at(source, width))
+    } else if let Some(target) = &composer.correction {
         format!(
             "decision #{} · {}",
             target.decision_id,
@@ -7218,7 +7379,7 @@ r resurfacing; a acknowledge due item; A retry unconfirmed acknowledgment
 Tab focus; d defers to queue bottom
 i inbox; n notices; m instruction; w shared work
 Instruction: Ctrl-T recipient; Ctrl-D selects group; Ctrl-R shows full recipient
-v overview; p projects; s shared work; i independent work; w awaiting responses; a agent status
+v overview; p projects; s shared work; i independent work; w awaiting responses; z sources; a agent status
 Projects: managed records with status and priority, possibly linked to decisions
 Shared work: claimable queue items; multiple agents may contribute
 Independent work: reported work outside projects and the shared queue
@@ -7276,7 +7437,12 @@ Ctrl-G opens help anywhere; Ctrl-C quits";
             if let Some(page) = composer.destination_review {
                 let pages = composer.destination_pages();
                 let page = page.min(pages.len().saturating_sub(1));
-                println!("Full recipient (escaped) · page {}/{}\r\n{}\r\nj/k pages · Esc/q returns (does not send)", page + 1, pages.len(), pages.get(page).map(String::as_str).unwrap_or(""));
+                let label = if composer.source_feedback.is_some() {
+                    "Full source"
+                } else {
+                    "Full recipient"
+                };
+                println!("{label} (escaped) · page {}/{}\r\n{}\r\nj/k pages · Esc/q returns (does not send)", page + 1, pages.len(), pages.get(page).map(String::as_str).unwrap_or(""));
                 return render(screen, view, &output);
             }
             if let Some(target) = &composer.target_draft {
@@ -7301,50 +7467,66 @@ Ctrl-G opens help anywhere; Ctrl-C quits";
             let width = screen.size()?.width;
             let (visible, cursor_column, highlighted) =
                 draft_preview(body, composer.cursor, composer.selection_anchor, width);
-            let (title, destination, target) = if let Some(correction) = &composer.correction {
-                (
-                    "Correct answer (no rollback)",
-                    format!(
-                        "Decision #{} · to {}",
-                        correction.decision_id,
-                        preview_at(&correction.recipient, width)
-                    ),
-                    format!("Original: {}", preview_at(&correction.original, width)),
-                )
-            } else if composer.shared_work {
-                (
-                    "Compose shared work",
-                    "Destination: shared work queue all · service policy".to_owned(),
-                    "Claim policy is set by the service".to_owned(),
-                )
-            } else if let Some((kind, id)) = composer.followup {
-                (
-                    if composer.supersede {
-                        "Supersede decision with message"
-                    } else {
-                        "Compose follow-up"
-                    },
-                    named_destination_line(&composer.fields[2], width),
-                    format!(
-                        "Linked to {} #{id}",
-                        if kind == HistoryKind::Decision {
-                            "decision"
+            let (title, destination, target) =
+                if let Some((source, unhelpful)) = &composer.source_feedback {
+                    (
+                        if *unhelpful {
+                            "Mark source unhelpful"
                         } else {
-                            "notice"
+                            "Clear source feedback"
+                        },
+                        format!("Source: {}", preview_at(source, width)),
+                        if *unhelpful {
+                            "Enter a reason"
+                        } else {
+                            "Optional note"
                         }
-                    ),
-                )
-            } else {
-                (
-                    "Compose instruction",
-                    if composer.fields[2].is_empty() {
-                        "Destination: all · group".to_owned()
-                    } else {
-                        named_destination_line(&composer.fields[2], width)
-                    },
-                    "Ctrl-T chooses recipient; group is default".to_owned(),
-                )
-            };
+                        .to_owned(),
+                    )
+                } else if let Some(correction) = &composer.correction {
+                    (
+                        "Correct answer (no rollback)",
+                        format!(
+                            "Decision #{} · to {}",
+                            correction.decision_id,
+                            preview_at(&correction.recipient, width)
+                        ),
+                        format!("Original: {}", preview_at(&correction.original, width)),
+                    )
+                } else if composer.shared_work {
+                    (
+                        "Compose shared work",
+                        "Destination: shared work queue all · service policy".to_owned(),
+                        "Claim policy is set by the service".to_owned(),
+                    )
+                } else if let Some((kind, id)) = composer.followup {
+                    (
+                        if composer.supersede {
+                            "Supersede decision with message"
+                        } else {
+                            "Compose follow-up"
+                        },
+                        named_destination_line(&composer.fields[2], width),
+                        format!(
+                            "Linked to {} #{id}",
+                            if kind == HistoryKind::Decision {
+                                "decision"
+                            } else {
+                                "notice"
+                            }
+                        ),
+                    )
+                } else {
+                    (
+                        "Compose instruction",
+                        if composer.fields[2].is_empty() {
+                            "Destination: all · group".to_owned()
+                        } else {
+                            named_destination_line(&composer.fields[2], width)
+                        },
+                        "Ctrl-T chooses recipient; group is default".to_owned(),
+                    )
+                };
             let body_row = output.lines().count() + 3;
             println!(
                 "{title}\r\n{destination}\r\n{target}\r\n{visible}\r\n{}",
@@ -7355,7 +7537,14 @@ Ctrl-G opens help anywhere; Ctrl-C quits";
                 }
             );
             if composer.named_destination().is_some() {
-                println!("Ctrl-R shows full recipient.");
+                println!(
+                    "{}",
+                    if composer.source_feedback.is_some() {
+                        "Ctrl-R shows full source."
+                    } else {
+                        "Ctrl-R shows full recipient."
+                    }
+                );
             }
             if view.busy {
                 println!("Sending — outcome unconfirmed.");
@@ -7667,6 +7856,58 @@ Ctrl-G opens help anywhere; Ctrl-C quits";
             println!("\r\nb returns to overview; q returns to queue.");
             return render(screen, view, &output);
         }
+        if overview.waiting_mode && overview.sources_mode {
+            println!("Source activity · lifetime retained records\r\n");
+            if view.connection_unavailable {
+                println!("Unavailable: live connection disconnected.");
+            } else if overview.loading || overview.dirty {
+                println!("Loading sources...");
+            } else if let Some(error) = &overview.waiting_error {
+                println!("Unavailable: {}\r\nR retries.", safe(error));
+            } else if let Some(page) = &overview.sources {
+                if let Some(item) = page.sources.get(overview.waiting_selected) {
+                    println!(
+                        "Source {} of {} on page",
+                        overview.waiting_selected + 1,
+                        page.sources.len()
+                    );
+                    let feedback = item.feedback.as_ref().map_or_else(
+                        || "None recorded".to_owned(),
+                        |f| {
+                            format!(
+                                "{}\nNote: {}",
+                                if f.unhelpful {
+                                    "Unhelpful (operator reported)"
+                                } else {
+                                    "Cleared (operator reported)"
+                                },
+                                safe_multiline(&f.note)
+                            )
+                        },
+                    );
+                    let detail = format!("Source: {}\nMessages: {}\nDecisions: {}\nNotices: {}\n\nFeedback: {}\n\nCounts are not rates or quality judgments.", safe(&item.source), item.messages, item.decisions, item.notices, feedback);
+                    let width = usize::from(screen.size()?.width).max(1);
+                    let capacity = usize::from(screen.size()?.height.saturating_sub(6)).max(1);
+                    let lines = detail
+                        .lines()
+                        .flat_map(|line| {
+                            wrap_visible(line, width).into_iter().map(|(text, _)| text)
+                        })
+                        .collect::<Vec<_>>();
+                    let scroll = overview.waiting_scroll.min(lines.len().saturating_sub(1));
+                    for line in lines.iter().skip(scroll).take(capacity) {
+                        println!("{}", line);
+                    }
+                } else {
+                    println!("No sources on this page.");
+                }
+                if page.next_offset.is_some() {
+                    println!("More sources available.");
+                }
+            }
+            println!("\r\nj/k select · PgUp/Dn detail · n/b pages · f mark · x clear · z returns · q closes");
+            return render(screen, view, &output);
+        }
         if overview.waiting_mode {
             println!("Awaiting responses\r\n");
             if view.connection_unavailable {
@@ -7832,7 +8073,8 @@ Ctrl-G opens help anywhere; Ctrl-C quits";
         println!("p Projects: managed work with status and priority");
         println!("s Shared work: claimable queue items");
         println!("i Independent work: reports outside projects and the queue");
-        println!("w Awaiting responses: reply-expecting messages without a recorded response\r\n");
+        println!("w Awaiting responses: reply-expecting messages without a recorded response");
+        println!("z Sources: retained activity counts and operator feedback\r\n");
         if view.connection_unavailable {
             println!("Unavailable: live connection disconnected.");
         } else if overview.loading || overview.dirty {
@@ -7847,7 +8089,7 @@ Ctrl-G opens help anywhere; Ctrl-C quits";
         } else {
             println!("Loading current counts...");
         }
-        println!("\r\np projects · s shared · i independent · w waiting · a agents · b builds · q returns.");
+        println!("\r\np projects · s shared · i independent · w waiting · z sources · a agents · b builds · q returns.");
         return render(screen, view, &output);
     }
     if let Some(search) = &view.search {
@@ -11416,6 +11658,32 @@ mod tests {
         }
         assert_eq!(view.custom, "inm");
         assert!(!view.inbox_view && !view.notice_view && view.composer.is_none());
+    }
+
+    #[test]
+    fn uncertain_source_feedback_retry_preserves_identity_and_fields() {
+        let mut composer =
+            Composer::source_feedback("agent-a".into(), true).expect("random identity");
+        composer.fields[3] = "Repeated requests".into();
+        let identity = composer.fields[0].clone();
+        composer.error = Some("Outcome unknown".into());
+        let mut view = View::new();
+        view.composer = Some(composer);
+        view.key(key(KeyCode::Char('x')));
+        match view.key(key(KeyCode::Enter)) {
+            Action::SendCorrection(Operation::SetSourceFeedback {
+                identity: actual,
+                source,
+                unhelpful,
+                note,
+            }) => {
+                assert_eq!(actual, identity);
+                assert_eq!(source, "agent-a");
+                assert!(unhelpful);
+                assert_eq!(note, "Repeated requests");
+            }
+            _ => panic!("expected unchanged source feedback retry"),
+        }
     }
 
     #[test]
