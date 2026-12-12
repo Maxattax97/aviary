@@ -66,7 +66,9 @@ async fn submit_checked(address: &str, operation: &Operation) -> Result<serde_js
     let id = response.get("id").and_then(serde_json::Value::as_i64);
     let valid = match operation {
         Operation::SendMessage { .. } => valid_message_ack(&response),
-        Operation::SendFollowup { .. } => id.is_some_and(|id| id > 0),
+        Operation::SendFollowup { .. } | Operation::SupersedeDecision { .. } => {
+            id.is_some_and(|id| id > 0)
+        }
         Operation::SubmitCorrection { decision_id, .. } => {
             id.is_some_and(|id| id > 0)
                 && response
@@ -137,7 +139,15 @@ pub async fn watch(address: &str) -> Result<()> {
 pub async fn wait_for_answer(address: &str, id: i64, after: i64) -> Result<()> {
     let (_watch, mut changes) = network::watch_changes(address);
     loop {
-        let response = network::call(address, &Operation::DecisionStatus { id, after }).await?;
+        let response = network::call(
+            address,
+            &Operation::DecisionStatus {
+                id,
+                after,
+                include_supersession: true,
+            },
+        )
+        .await?;
         if response.get("id").and_then(serde_json::Value::as_i64) != Some(id) {
             return Err(crate::error::AppError::InvalidFrame);
         }
@@ -147,6 +157,20 @@ pub async fn wait_for_answer(address: &str, id: i64, after: i64) -> Result<()> {
         let event = response
             .get("deferred_event")
             .ok_or(crate::error::AppError::InvalidFrame)?;
+        if let Some(superseded) = response.get("superseded_message_id") {
+            let message_id = superseded
+                .as_i64()
+                .filter(|id| *id > 0)
+                .ok_or(crate::error::AppError::InvalidFrame)?;
+            if !answer.is_null() || !event.is_null() {
+                return Err(crate::error::AppError::InvalidFrame);
+            }
+            println!(
+                "{}",
+                serde_json::json!({"id":id,"superseded_message_id":message_id})
+            );
+            return Ok(());
+        }
         if !answer.is_null() {
             println!("{}", serde_json::json!({"id": id, "answer": answer}));
             return Ok(());
@@ -2144,6 +2168,7 @@ impl Drop for TerminalGuard {
 struct Composer {
     reply_to: Option<i64>,
     followup: Option<(HistoryKind, i64)>,
+    supersede: bool,
     correction: Option<CorrectionTarget>,
     shared_work: bool,
     stage: usize,
@@ -2315,6 +2340,17 @@ impl Composer {
         let [identity, _, recipient, body] = &self.fields;
         if identity.is_empty() || recipient.is_empty() || body.trim().is_empty() {
             return None;
+        }
+        if self.supersede {
+            if kind != HistoryKind::Decision {
+                return None;
+            }
+            return Some(Operation::SupersedeDecision {
+                identity: identity.clone(),
+                decision_id: source_id,
+                recipient: recipient.clone(),
+                body: body.clone(),
+            });
         }
         Some(Operation::SendFollowup {
             identity: identity.clone(),
@@ -5191,14 +5227,21 @@ impl View {
             }
             return Action::Redraw;
         }
-        if key.code == KeyCode::Char('f') && self.suspended_instruction.is_none() {
+        if matches!(key.code, KeyCode::Char('f' | 'X'))
+            && self.suspended_instruction.is_none()
+            && (key.code != KeyCode::Char('X')
+                || (self.request_loaded && !self.connection_unavailable))
+        {
             if let Some(request) = self.current() {
                 match Composer::followup(
                     HistoryKind::Decision,
                     request.id,
                     request.request.agent.clone(),
                 ) {
-                    Ok(composer) => self.composer = Some(composer),
+                    Ok(mut composer) => {
+                        composer.supersede = key.code == KeyCode::Char('X');
+                        self.composer = Some(composer);
+                    }
                     Err(error) => {
                         self.status = Some(format!("Cannot create follow-up identity: {error}"))
                     }
@@ -5957,7 +6000,7 @@ pub async fn terminal(address: &str, stale_after: u64) -> Result<()> {
                 if is_instruction {
                     match result {
                         Ok(response) => {
-                            let label = if view.composer.as_ref().is_some_and(|composer| composer.correction.is_some()) { "Correction" } else if view.composer.as_ref().is_some_and(|composer| composer.reply_to.is_some()) { "Reply" } else if view.composer.as_ref().is_some_and(|composer| composer.shared_work) { "Shared work" } else if view.composer.as_ref().is_some_and(|composer| composer.followup.is_some()) { "Follow-up" } else { "Instruction" };
+                            let label = if view.composer.as_ref().is_some_and(|composer| composer.correction.is_some()) { "Correction" } else if view.composer.as_ref().is_some_and(|composer| composer.reply_to.is_some()) { "Reply" } else if view.composer.as_ref().is_some_and(|composer| composer.shared_work) { "Shared work" } else if view.composer.as_ref().is_some_and(|composer| composer.supersede) { "Superseding message" } else if view.composer.as_ref().is_some_and(|composer| composer.followup.is_some()) { "Follow-up" } else { "Instruction" };
                             let feedback = if label == "Instruction" {
                                 let audience = response.get("audience_size").and_then(serde_json::Value::as_u64).map_or_else(|| "unknown".to_owned(), |n| n.to_string());
                                 format!("Instruction sent · audience {audience} · listener presence unknown")
@@ -6455,6 +6498,17 @@ fn history_record_text(item: &serde_json::Value, kind: HistoryKind, fallback_id:
         );
         let answer = match item.get("answer") {
             Some(value) if value.is_null() => "pending".to_owned(),
+            Some(value)
+                if value.get("type").and_then(serde_json::Value::as_str) == Some("superseded") =>
+            {
+                value
+                    .get("message_id")
+                    .and_then(serde_json::Value::as_i64)
+                    .map_or_else(
+                        || "superseded (message unavailable)".to_owned(),
+                        |id| format!("superseded by message #{id}"),
+                    )
+            }
             Some(value) => value
                 .get("value")
                 .and_then(serde_json::Value::as_str)
@@ -6992,7 +7046,7 @@ fn display<B: Backend>(screen: &mut Terminal<B>, view: &mut View) -> Result<()> 
     }
     if view.help {
         let help = "Mouse: drag across text; release copies the selection
-Decisions: h/l request; j/k or 1-9 choose; Enter confirms; f Reply
+Decisions: h/l request; j/k or 1-9 choose; Enter confirms; f Reply; X supersede
 F filter decisions by maximum importance; 0-5 applies, a clears
 G inspect grouped requesters; each answer targets only the displayed request
 d defer; U retry unconfirmed deferral; p importance; c context; o answer detail
@@ -7101,7 +7155,11 @@ Ctrl-G opens help anywhere; Ctrl-C quits";
                 )
             } else if let Some((kind, id)) = composer.followup {
                 (
-                    "Compose follow-up",
+                    if composer.supersede {
+                        "Supersede decision with message"
+                    } else {
+                        "Compose follow-up"
+                    },
                     named_destination_line(&composer.fields[2], width),
                     format!(
                         "Linked to {} #{id}",
@@ -7124,7 +7182,14 @@ Ctrl-G opens help anywhere; Ctrl-C quits";
                 )
             };
             let body_row = output.lines().count() + 3;
-            println!("{title}\r\n{destination}\r\n{target}\r\n{visible}\r\nEnter sends; Ctrl-N newline; ←/→ moves; Esc discards.");
+            println!(
+                "{title}\r\n{destination}\r\n{target}\r\n{visible}\r\n{}",
+                if composer.supersede {
+                    "Enter sends and resolves this decision; Ctrl-N newline; Esc discards."
+                } else {
+                    "Enter sends; Ctrl-N newline; ←/→ moves; Esc discards."
+                }
+            );
             if composer.named_destination().is_some() {
                 println!("Ctrl-R shows full recipient.");
             }
@@ -8594,7 +8659,7 @@ fn display_queue_at<B: Backend>(
                 )
             } else {
                 if view.current().is_some() && view.suspended_instruction.is_none() {
-                    "f Reply · Tab focus · Enter confirms · ?".to_owned()
+                    "f Reply · X supersede · Tab · Enter · ?".to_owned()
                 } else {
                     "Tab focus · ↑↓ · Enter confirms · ?".to_owned()
                 }

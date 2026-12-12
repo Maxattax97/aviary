@@ -44,7 +44,7 @@ id=$(printf '%s' "$accepted" | python3 -c 'import json,sys; print(json.load(sys.
 aviary call "$AVIARY_ADDR" "{\"op\":\"get\",\"id\":$id}"
 ```
 
-`get` returns `answer: null` while pending. Use `aviary wait ADDRESS ID` to wait for an answer or deferral. A deferral is not an answer; retain its `deferred_event` ID and resume with `aviary wait ADDRESS ID --after-event EVENT_ID`. Do not answer on the operator's behalf unless explicitly authorized.
+`get` returns `answer: null` while pending. Use `aviary wait ADDRESS ID` to wait for an answer, deferral or explicit supersession. A deferral is not an answer; retain its `deferred_event` ID and resume with `aviary wait ADDRESS ID --after-event EVENT_ID`. A `superseded_message_id` is not an answer or approval: read that linked message through the recipient inbox or `history_page` with kind `message`, section `messages`, that ID and `root_first: true`. Older `get` and `decision_status` calls return an explicit error for superseded decisions. Do not answer on the operator's behalf unless explicitly authorized.
 
 When a decision concerns an existing managed project, associate it when that context would help the operator: after submission, call `associate_decision` with the decision `id` and the existing `project_id`. The association is optional; decisions without a relevant project remain valid. A linked decision uses the project's default importance unless the operator has set an explicit override. See `aviary skill --reference` for the operation shape and project management commands.
 
@@ -103,7 +103,7 @@ Keep the service database identity, participant label, last **processed** inbox 
 ```sh
 inbox_next=$(python3 -c 'import json,os; print(json.dumps({"op":"inbox_next","participant":os.environ["AVIARY_AGENT"],"after":int(os.environ["AVIARY_AFTER"])}))')
 events=$(python3 -c 'import json,os; print(json.dumps({"op":"decision_events","agent":os.environ["AVIARY_AGENT"],"after":int(os.environ["AVIARY_EVENT_AFTER"])}))')
-decision=$(python3 -c 'import json,os; print(json.dumps({"op":"get","id":int(os.environ["AVIARY_DECISION_ID"])}))')
+decision=$(python3 -c 'import json,os; print(json.dumps({"op":"decision_status","id":int(os.environ["AVIARY_DECISION_ID"]),"after":int(os.environ["AVIARY_EVENT_AFTER"]),"include_supersession":True}))')
 reply=$(python3 -c 'import json,os; print(json.dumps({"op":"get_message_response","id":int(os.environ["AVIARY_REQUEST_ID"])}))')
 aviary call "$AVIARY_ADDR" "$inbox_next"
 aviary call "$AVIARY_ADDR" "$events"
@@ -111,7 +111,7 @@ aviary call "$AVIARY_ADDR" "$decision"
 aviary call "$AVIARY_ADDR" "$reply"
 ```
 
-Process an inbox item before saving its `id` as the next exclusive position, then repeat `inbox_next` until `message` is null. Process decision events in ID order, persist the last processed event ID, and follow `next_after` when present. Decision events currently report deferrals; answers are recovered by `get` for retained decision IDs, and message replies by `get_message_response` for retained request IDs. Null answers and replies are still pending. Unknown submissions must be retried with their original identity and exact payload to recover their IDs. After draining the inbox, `aviary wait-inbox "$AVIARY_ADDR" "$AVIARY_AGENT" --after "$AVIARY_AFTER"` blocks for the next message; restart it from the last processed position after a disconnect. Cursor positions belong to one participant and database and do not mark work handled. Replaying after a crash is possible, so processing must tolerate duplicates.
+Process an inbox item before saving its `id` as the next exclusive position, then repeat `inbox_next` until `message` is null. Process decision events in ID order, persist the last processed event ID, and follow `next_after` when present. Decision events report deferrals; use `decision_status` with `include_supersession` for each retained decision ID and `get_message_response` for retained message requests. A null answer is pending only when there is no `superseded_message_id`. Read a superseding message before acting. Unknown submissions must be retried with their original identity and exact payload to recover their IDs. After draining the inbox, `aviary wait-inbox "$AVIARY_ADDR" "$AVIARY_AGENT" --after "$AVIARY_AFTER"` blocks for the next message; restart it from the last processed position after a disconnect. Cursor positions belong to one participant and database and do not mark work handled. Replaying after a crash is possible, so processing must tolerate duplicates.
 
 To find unhandled messages without a saved position, use `pending_inbox_page` with `participant` and `offset: 0`, then follow `next_offset` until null. Each item includes `unread` or `read` state. Use `set_message_state` with its `id`, the recipient `participant`, and `state` of `read` or `handled` after the corresponding action. State moves forward independently for each recipient; repeating a transition is safe. Paging is not a snapshot: concurrent handling or arrivals can shift offsets, so restart traversal after changes. Reading or using the separate `reply_message` operation does not automatically mark a message handled.
 

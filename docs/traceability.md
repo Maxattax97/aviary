@@ -129,7 +129,7 @@
 | SYS-121 | US-071 | V3 | T-130 | L-18 | Planned / not run |
 | SYS-122 | US-100 | V2 | T-131 | L-19 | Planned / not run |
 | SYS-123 | US-106 | V2 | T-132 | L-20.1 | Recipient states and history view locally exercised; broader acceptance open |
-| SYS-124 | US-109 | V2 | T-133 | L-21.1 | Planned / not run |
+| SYS-124 | US-109 | V2 | T-133 | L-21.1 | Local supersession, conflict and compatibility workflows exercised; broader acceptance open |
 | SYS-125 | US-110 | V2 | T-134 | L-21.2 | Planned / not run |
 | SYS-126 | US-115 | V2 | T-135 | L-20.2 | Direct and group acknowledgment counts locally exercised; broader acceptance open |
 | SYS-127 | US-115 | V2 | T-136 | L-20.2 | Unknown presence locally reported; known-presence evidence remains open |

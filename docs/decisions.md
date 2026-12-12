@@ -990,3 +990,16 @@ Build provenance always overrides inherited metadata variables, including when
 Git is unavailable, and ignores caller-supplied Git environment redirection
 when identifying the checkout. Unknown provenance therefore cannot be replaced
 by an unrelated inherited revision or clean-state label.
+
+## Explicit decision supersession (SYS-124, 2026-12-12)
+
+The operator can explicitly send a source-linked message that supersedes one
+pending decision. The message, recipient snapshot, source link, supersession
+outcome and retry identity commit together; an already resolved decision rejects
+the action and leaves no message. Ordinary follow-ups do not resolve decisions.
+The terminal uses a separate X composer, names the selected decision and warns
+that Enter sends and resolves it. Supersession is a distinct outcome, not an
+answer or approval; upgraded `decision_status` and `aviary wait` return the
+linked message ID. Legacy get/status calls receive an explicit error instead
+of a false answer or indefinite pending state. Schema 18 rejects older services
+that cannot understand the outcome; upgrade clients and service together.

@@ -2669,3 +2669,23 @@ export nested in another repository. The focused build identity test passed.
 before the final Git-environment hardening; the fixture and focused test passed
 again afterward. Release provenance and maintainer acceptance remain open;
 T-161 is not certified.
+
+## Explicit decision supersession (SYS-124, 2026-12-12)
+
+`tests/decision_supersession.py` passed locally for the terminal action,
+normal follow-up, waiter, retained history, invalid route rollback, discarded
+receipt and identical retry, changed-identity conflict, answered-item rejection,
+one answer/supersession race and service restart. `tests/supersession_compat.py`
+passed using binaries built from the pre-change HEAD and this candidate: an old
+waiter received the explicit error, the new waiter read an old service answer,
+and the old service refused the version-18 store. `tests/followup_terminal.py`,
+`tests/decision_slice.py`, `tests/terminal_pty.py` and `tests/skill_smoke.py`
+passed. The default parallel `cargo test --locked` encountered the previously
+observed sidecar-lock reacquisition failure; `cargo test --locked --
+--test-threads=1` passed. Local process restart and a single controlled race do
+not establish OS-crash, remote, representative agent or operator acceptance;
+L-21.1 remains OPEN.
+`cargo clippy --locked --all-targets` and the binary-only variant did not pass:
+the repository's denied `indexing_slicing` lint reports many existing errors
+across the binary and tests, including `BasicColorWriter` and terminal layout.
+These lint failures were not corrected by this increment.

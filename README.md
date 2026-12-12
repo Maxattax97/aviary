@@ -104,6 +104,8 @@ An instruction defaults to the `all` group. In its composer, Ctrl-T opens the re
 
 From a decision or completion notice, `f` composes a follow-up to its originating agent. The composer displays the agent and source before Enter sends. Both `operator` and the originating label must be members of `all`; an unavailable route is rejected. The retained source link is available through history and `get_followup`.
 
+From a pending decision, `X` composes a linked message that explicitly supersedes it; the composer states that Enter sends the message and resolves the decision. The message and distinct supersession outcome commit together. A normal `f` follow-up leaves the decision pending. Upgrade service and clients together: schema 18 prevents older services from opening the upgraded database, and older wait or get calls receive an explicit error for superseded decisions.
+
 ## Messages and notices
 
 Create a channel with its participant labels, then send a direct message:

@@ -495,7 +495,12 @@ impl Storage {
         Ok(json!({"first": first, "second": second}))
     }
 
-    pub(super) async fn decision_status(&self, id: i64, after: i64) -> Result<Value> {
+    pub(super) async fn decision_status(
+        &self,
+        id: i64,
+        after: i64,
+        include_supersession: bool,
+    ) -> Result<Value> {
         if id <= 0 || after < 0 {
             return Err(AppError::InvalidRequest);
         }
@@ -505,6 +510,22 @@ impl Storage {
         let answer = answer
             .map(|value| serde_json::from_str::<Value>(&value))
             .transpose()?;
+        if let Some(outcome) = answer
+            .as_ref()
+            .filter(|answer| answer.get("type").and_then(Value::as_str) == Some("superseded"))
+        {
+            if !include_supersession {
+                return Err(AppError::DecisionSuperseded);
+            }
+            let message_id = outcome
+                .get("message_id")
+                .and_then(Value::as_i64)
+                .filter(|id| *id > 0)
+                .ok_or(AppError::InvalidFrame)?;
+            return Ok(
+                json!({"id":id,"answer":null,"deferred_event":null,"superseded_message_id":message_id}),
+            );
+        }
         Ok(json!({"id": id, "answer": answer, "deferred_event": event}))
     }
 

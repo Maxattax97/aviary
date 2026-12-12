@@ -12,6 +12,8 @@ pub enum AppError {
     RequestNotFound,
     #[error("request already answered")]
     AlreadyAnswered,
+    #[error("decision superseded; use decision_status with include_supersession")]
+    DecisionSuperseded,
     #[error("decision queue index is incomplete")]
     QueueIndexIncomplete,
     #[error("queue changed; refresh before retrying")]

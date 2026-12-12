@@ -134,7 +134,7 @@ impl Storage {
     }
 
     async fn migrate(pool: &SqlitePool) -> Result<()> {
-        const CURRENT_SCHEMA_VERSION: i64 = 17;
+        const CURRENT_SCHEMA_VERSION: i64 = 18;
         let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
         let version: i64 = sqlx::query_scalar("PRAGMA user_version")
             .fetch_one(&mut *tx)
@@ -333,6 +333,12 @@ impl Storage {
                 .execute(&mut *tx)
                 .await?;
         }
+        if version < 18 {
+            // Older services do not understand supersession outcomes.
+            sqlx::query("PRAGMA user_version = 18")
+                .execute(&mut *tx)
+                .await?;
+        }
         tx.commit().await?;
         Ok(())
     }
@@ -383,8 +389,24 @@ impl Storage {
                 recipient,
                 body,
             } => {
-                self.send_followup(identity, kind, source_id, recipient, body)
+                self.send_followup(identity, kind, source_id, recipient, body, false)
                     .await
+            }
+            Operation::SupersedeDecision {
+                identity,
+                decision_id,
+                recipient,
+                body,
+            } => {
+                self.send_followup(
+                    identity,
+                    HistoryKind::Decision,
+                    decision_id,
+                    recipient,
+                    body,
+                    true,
+                )
+                .await
             }
             Operation::GetFollowup { id } => self.get_followup(id).await,
             Operation::SendPeerFollowup {
@@ -493,7 +515,11 @@ impl Storage {
                     .await
             }
             Operation::DecisionEvents { agent, after } => self.decision_events(agent, after).await,
-            Operation::DecisionStatus { id, after } => self.decision_status(id, after).await,
+            Operation::DecisionStatus {
+                id,
+                after,
+                include_supersession,
+            } => self.decision_status(id, after, include_supersession).await,
             Operation::NoticesPage {
                 include_dismissed,
                 offset,
@@ -1486,6 +1512,7 @@ impl Storage {
         source_id: i64,
         recipient: String,
         body: String,
+        supersede: bool,
     ) -> Result<Value> {
         let (table, source_kind) = match kind {
             HistoryKind::Decision => ("requests", "decision"),
@@ -1503,10 +1530,15 @@ impl Storage {
             &json!({"identity":identity,"kind":kind,"source_id":source_id,"recipient":recipient,"body":body}),
         )?;
         let mut tx = self.pool.begin().await?;
-        let inserted = sqlx::query("INSERT INTO submission_keys(identity,kind,payload) VALUES (?, 'followup', ?) ON CONFLICT(identity) DO NOTHING")
-            .bind(&identity).bind(&payload).execute(&mut *tx).await?.rows_affected() == 1;
+        let submission_kind = if supersede {
+            "supersede_followup"
+        } else {
+            "followup"
+        };
+        let inserted = sqlx::query("INSERT INTO submission_keys(identity,kind,payload) VALUES (?, ?, ?) ON CONFLICT(identity) DO NOTHING")
+            .bind(&identity).bind(submission_kind).bind(&payload).execute(&mut *tx).await?.rows_affected() == 1;
         if !inserted {
-            let id = Self::retry_id(&mut tx, &identity, "followup", &payload).await?;
+            let id = Self::retry_id(&mut tx, &identity, submission_kind, &payload).await?;
             tx.commit().await?;
             return Ok(json!({"id":id}));
         }
@@ -1561,6 +1593,17 @@ impl Storage {
         .bind(source_id)
         .execute(&mut *tx)
         .await?;
+        if supersede {
+            let outcome = json!({"type":"superseded", "message_id":id}).to_string();
+            let updated = sqlx::query("UPDATE requests SET answer=? WHERE id=? AND answer IS NULL")
+                .bind(outcome)
+                .bind(source_id)
+                .execute(&mut *tx)
+                .await?;
+            if updated.rows_affected() != 1 {
+                return Err(AppError::AlreadyAnswered);
+            }
+        }
         sqlx::query("UPDATE submission_keys SET record_id=? WHERE identity=?")
             .bind(id)
             .bind(&identity)
@@ -2486,6 +2529,12 @@ impl Storage {
             .0
             .map(|answer| serde_json::from_str::<Value>(&answer))
             .transpose()?;
+        if answer
+            .as_ref()
+            .is_some_and(|answer| answer.get("type").and_then(Value::as_str) == Some("superseded"))
+        {
+            return Err(AppError::DecisionSuperseded);
+        }
         Ok(json!({"id": id, "answer": answer}))
     }
 
@@ -4299,7 +4348,7 @@ mod tests {
         )
         .fetch_one(&second.pool)
         .await?;
-        assert_eq!(version, 17);
+        assert_eq!(version, 18);
         assert_eq!(keys, 1);
         assert_eq!(positions, 1);
         first.pool.close().await;

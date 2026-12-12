@@ -44,7 +44,9 @@ impl Storage {
                     .fetch_optional(&mut *tx)
                     .await?;
             let (request, answer) = row.ok_or(AppError::RequestNotFound)?;
-            if answer.is_none() {
+            let answer = answer.ok_or(AppError::InvalidRequest)?;
+            let answer: Value = serde_json::from_str(&answer)?;
+            if answer.get("type").and_then(Value::as_str) == Some("superseded") {
                 return Err(AppError::InvalidRequest);
             }
             let request: DecisionRequest = serde_json::from_str(&request)?;
