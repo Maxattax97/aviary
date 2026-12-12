@@ -2714,3 +2714,7 @@ L-10.1 remains OPEN.
 ### Independent operator client reference (2026-12-12)
 
 `python3 tests/operator_reference.py` passed on local loopback with the standalone Python/system-libzmq client: list the pending queue, inspect the submitted context and options, explicitly answer, retrieve the answer from the requester, and reject a second answer. `python3 tests/zeromq_interop.py` also passed. This does not establish a graphical client, remote operation, representative operator acceptance, or a stable future compatibility policy. L-12 / T-143 remain open.
+
+### Graphical operator reference (2026-12-12)
+
+`xvfb-run -a python3 tests/operator_gui.py` passed against a local service: pending decision display, context inspection, no implicit answer, explicit suggested and custom answers, requester retrieval and manual refresh. The first run exposed a disabled-widget population error, which was fixed before the passing run. `python3 tests/operator_reference.py` also passed. Xvfb automation is not representative operator, remote, platform or full-interface acceptance; L-12 remains open.

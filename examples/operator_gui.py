@@ -1,0 +1,190 @@
+#!/usr/bin/env python3
+"""Small graphical reference client for Aviary's provisional trusted-network API."""
+import argparse
+import queue
+import threading
+import tkinter as tk
+from tkinter import ttk
+
+from operator_client import Client
+
+
+class OperatorApp:
+    def __init__(self, root, address):
+        self.root, self.address = root, address
+        self.events = queue.Queue()
+        self.items = []
+        self.current = None
+        self.offset = 0
+        self.next_offset = None
+        self.busy = False
+        root.title("Aviary reference operator")
+        root.geometry("850x600")
+        outer = ttk.Frame(root, padding=10)
+        outer.pack(fill="both", expand=True)
+        toolbar = ttk.Frame(outer)
+        toolbar.pack(fill="x")
+        self.refresh_button = ttk.Button(toolbar, text="Refresh", command=self.refresh)
+        self.refresh_button.pack(side="left")
+        self.previous_button = ttk.Button(toolbar, text="First page", command=self.previous)
+        self.previous_button.pack(side="left")
+        self.next_button = ttk.Button(toolbar, text="Next page", command=self.next)
+        self.next_button.pack(side="left")
+        self.status = tk.StringVar(value="Loading pending decisions")
+        ttk.Label(toolbar, textvariable=self.status).pack(side="left", padx=10)
+        content = ttk.Panedwindow(outer, orient="horizontal")
+        content.pack(fill="both", expand=True, pady=8)
+        left = ttk.Frame(content)
+        right = ttk.Frame(content)
+        content.add(left, weight=1)
+        content.add(right, weight=3)
+        ttk.Label(left, text="Pending decisions").pack(anchor="w")
+        self.listbox = tk.Listbox(left, exportselection=False)
+        self.listbox.pack(fill="both", expand=True)
+        self.listbox.bind("<<ListboxSelect>>", self.select)
+        ttk.Label(right, text="Decision and context").pack(anchor="w")
+        self.detail = tk.Text(right, wrap="word", height=12, state="disabled")
+        self.detail.pack(fill="both", expand=True)
+        ttk.Label(right, text="Select an option before answering").pack(anchor="w", pady=(8, 0))
+        self.options = tk.Listbox(right, exportselection=False, height=4)
+        self.options.pack(fill="x")
+        self.answer_button = ttk.Button(right, text="Submit selected answer", command=self.answer)
+        self.answer_button.pack(anchor="w", pady=4)
+        ttk.Label(right, text="Or enter a custom answer").pack(anchor="w")
+        self.custom = ttk.Entry(right)
+        self.custom.pack(fill="x")
+        self.custom_button = ttk.Button(right, text="Submit custom answer", command=self.answer_custom)
+        self.custom_button.pack(anchor="w", pady=4)
+        self.root.after(50, self.process_events)
+        self.refresh()
+
+    def submit(self, operation, callback, *, answering=False):
+        if self.busy:
+            return
+        self.busy = True
+        self.update_controls()
+        self.status.set("Contacting service…")
+        def worker():
+            client = None
+            try:
+                client = Client(self.address)
+                result = client.call(operation)
+                self.events.put((callback, result, None, answering))
+            except Exception as exc:
+                self.events.put((callback, None, str(exc), answering))
+            finally:
+                if client is not None:
+                    client.close()
+        threading.Thread(target=worker, daemon=True).start()
+
+    def process_events(self):
+        try:
+            while True:
+                callback, result, error, answering = self.events.get_nowait()
+                self.busy = False
+                self.update_controls()
+                if error:
+                    self.status.set(("Answer outcome may be unknown; check status before retrying: " if answering else "Request failed: ") + error)
+                else:
+                    callback(result)
+                self.update_controls()
+        except queue.Empty:
+            pass
+        self.root.after(50, self.process_events)
+
+    def update_controls(self):
+        for widget in (self.refresh_button, self.listbox, self.options, self.custom):
+            widget.configure(state="disabled" if self.busy else "normal")
+        self.previous_button.configure(state="normal" if not self.busy and self.offset > 0 else "disabled")
+        self.next_button.configure(state="normal" if not self.busy and self.next_offset is not None else "disabled")
+        state = "normal" if not self.busy and self.current is not None else "disabled"
+        self.answer_button.configure(state=state)
+        self.custom_button.configure(state=state)
+
+    def load_page(self, offset):
+        def loaded(result):
+            self.offset = offset
+            self.next_offset = result["next_offset"]
+            self.items = result["requests"]
+            self.current = None
+            self.listbox.delete(0, "end")
+            self.options.delete(0, "end")
+            self.custom.delete(0, "end")
+            self.show_detail("")
+            for item in self.items:
+                request = item["request"]
+                self.listbox.insert("end", f'{item["id"]}: {request["question"]}')
+            self.status.set(f'{len(self.items)} decisions on this page; pages can change')
+        self.submit({"op": "decision_queue", "offset": offset}, loaded)
+
+    def refresh(self):
+        self.load_page(0)
+
+    def next(self):
+        if self.next_offset is not None:
+            self.load_page(self.next_offset)
+
+    def previous(self):
+        # Page sizes vary with payload bytes; restart rather than guess an earlier offset.
+        self.refresh()
+
+    def show_detail(self, text):
+        self.detail.configure(state="normal")
+        self.detail.delete("1.0", "end")
+        self.detail.insert("1.0", text)
+        self.detail.configure(state="disabled")
+
+    def select(self, _event=None):
+        selection = self.listbox.curselection()
+        if self.busy or not selection:
+            return
+        selected_item = self.items[selection[0]]
+        if self.current is None or self.current["id"] != selected_item["id"]:
+            self.custom.delete(0, "end")
+        self.current = selected_item
+        request = self.current["request"]
+        labels = [("Requester", request.get("agent")), ("Question", request.get("question")),
+                  ("Context", request.get("context")), ("Explanation", request.get("explanation")),
+                  ("Reason", request.get("reason")), ("Action details", request.get("action_detail")),
+                  ("Recommendation (option index)", request.get("recommendation")),
+                  ("Effective importance", self.current.get("importance"))]
+        self.show_detail("\n\n".join(f"{label}:\n{value}" for label, value in labels if value is not None and value != ""))
+        self.options.delete(0, "end")
+        for index, value in enumerate(request["options"]):
+            self.options.insert("end", f"{index}: {value}")
+        self.status.set(f'Selected decision {self.current["id"]}; no answer has been submitted')
+        self.update_controls()
+
+    def answer(self):
+        selected = self.options.curselection()
+        if self.current is None or not selected:
+            self.status.set("Select a decision and an option first")
+            return
+        self.send_answer({"op": "answer", "id": self.current["id"], "index": selected[0]})
+
+    def answer_custom(self):
+        value = self.custom.get()
+        if self.current is None or not value.strip():
+            self.status.set("Select a decision and enter a custom answer first")
+            return
+        self.send_answer({"op": "answer_custom", "id": self.current["id"], "value": value})
+
+    def send_answer(self, operation):
+        def answered(result):
+            self.status.set(f'Answer accepted for decision {result["id"]}; refresh to update the queue')
+            self.current = None
+            self.custom.delete(0, "end")
+        self.submit(operation, answered, answering=True)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("address", help="trusted service host:port")
+    args = parser.parse_args()
+    root = tk.Tk()
+    OperatorApp(root, args.address)
+    root.mainloop()
+
+
+if __name__ == "__main__":
+    main()
