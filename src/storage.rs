@@ -807,7 +807,11 @@ impl Storage {
                 participant,
                 offset,
                 include_seen,
-            } => self.inbox_page(participant, offset, include_seen).await,
+                include_state,
+            } => {
+                self.inbox_page(participant, offset, include_seen, include_state)
+                    .await
+            }
             Operation::SearchMessages { query, after } => self.search_messages(query, after).await,
             Operation::SearchRecords { query, after } => self.search_records(query, after).await,
             Operation::ReplyMessage { reply } => self.reply_message(reply).await,
@@ -2378,6 +2382,7 @@ impl Storage {
         participant: String,
         offset: usize,
         include_seen: bool,
+        include_state: bool,
     ) -> Result<Value> {
         if participant.is_empty() {
             return Err(AppError::InvalidRequest);
@@ -2387,10 +2392,18 @@ impl Storage {
             return Ok(page.finish("messages", false));
         };
         let show_seen = include_seen && participant == "operator";
-        let mut rows = sqlx::query_as::<_, (i64, String, i64, Option<i64>)>("SELECT m.id, m.payload, s.revision, s.seen_revision FROM messages m JOIN message_recipients r ON r.message_id = m.id JOIN operator_record_revisions s ON s.kind='message' AND s.record_id=m.id WHERE r.participant = ? ORDER BY m.id LIMIT -1 OFFSET ?")
+        let mut rows = sqlx::query_as::<_, (i64, String, i64, Option<i64>, i64)>("SELECT m.id, m.payload, s.revision, s.seen_revision, COALESCE(rs.state,0) FROM messages m JOIN message_recipients r ON r.message_id = m.id JOIN operator_record_revisions s ON s.kind='message' AND s.record_id=m.id LEFT JOIN message_recipient_state rs ON rs.message_id=r.message_id AND rs.participant=r.participant WHERE r.participant = ? ORDER BY m.id LIMIT -1 OFFSET ?")
             .bind(participant).bind(sql_offset).fetch(&self.pool);
-        while let Some((id, payload, revision, seen_revision)) = rows.try_next().await? {
+        while let Some((id, payload, revision, seen_revision, state)) = rows.try_next().await? {
             let mut item = json!({"id":id, "message":serde_json::from_str::<Message>(&payload)?});
+            if include_state {
+                item["recipient_state"] = json!(match state {
+                    0 => "unread",
+                    1 => "read",
+                    2 => "handled",
+                    _ => return Err(AppError::InvalidFrame),
+                });
+            }
             if show_seen {
                 item["operator_seen"] = json!({"revision":revision,"seen_revision":seen_revision});
             }

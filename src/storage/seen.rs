@@ -457,9 +457,9 @@ mod tests {
             .await?["id"]
             .as_i64()
             .ok_or("message")?;
-        let legacy = db.inbox_page("operator".into(), 0, false).await?;
+        let legacy = db.inbox_page("operator".into(), 0, false, false).await?;
         assert!(legacy["messages"][0].get("operator_seen").is_none());
-        let page = db.inbox_page("operator".into(), 0, true).await?;
+        let page = db.inbox_page("operator".into(), 0, true, false).await?;
         assert_eq!(page["messages"][0]["operator_seen"]["revision"], 1);
         assert_eq!(
             db.mark_operator_seen(HistoryKind::Message, message, 1)

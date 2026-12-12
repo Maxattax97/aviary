@@ -473,6 +473,7 @@ async fn fetch_operator_inbox(address: &str, offset: usize) -> Result<InboxPage>
                 participant: "operator".into(),
                 offset,
                 include_seen: true,
+                include_state: true,
             },
             READ_TIMEOUT_MS,
         )
@@ -8907,7 +8908,7 @@ fn display_queue_at<B: Backend>(
                 let reply = if view.suspended_instruction.is_none() && item.message.expects_reply
                     && matches!(&item.message.target, Target::Participant { name } if name == "operator") { "r reply · " } else { "" };
                 format!(
-                    "From: {}\nWork: {}\nMessage: {}\nActivity: {}\n\nR read · D handled · {reply}{} history",
+                    "From: {}\nWork: {}\nMessage: {}\nActivity: {}\nRecipient state: {}\n\nR read · D handled · {reply}{} history",
                     safe(&item.message.sender),
                     safe(item.message.context.as_deref().unwrap_or("(none supplied)")),
                     safe(&item.message.body),
@@ -8917,6 +8918,7 @@ fn display_queue_at<B: Backend>(
                             .as_deref()
                             .unwrap_or("(none supplied)")
                     ),
+                    if view.connection_unavailable || view.poll_error.is_some() { "unknown" } else { match item.recipient_state { Some(crate::protocol::RecipientState::Unread) => "no state recorded", Some(crate::protocol::RecipientState::Read) => "read", Some(crate::protocol::RecipientState::Handled) => "handled", None => "unknown" } },
                     view.keybindings.label("history")
                 )
             })

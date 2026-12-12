@@ -451,6 +451,8 @@ pub enum Operation {
         offset: usize,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         include_seen: bool,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        include_state: bool,
     },
     SearchMessages {
         query: String,
@@ -655,12 +657,22 @@ pub struct CompletionNotice {
     pub activity: Option<String>,
 }
 
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum RecipientState {
+    Unread,
+    Read,
+    Handled,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct InboxItem {
     pub id: i64,
     pub message: Message,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub operator_seen: Option<OperatorSeen>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recipient_state: Option<RecipientState>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
