@@ -2706,3 +2706,7 @@ L-10.1 remains OPEN.
 ### Structured delegation local verification (2026-12-12)
 
 `python3 tests/delegation.py` passed capability discovery, direct delegation, structured correlated response, rejection of wrong work keys and senders, identical concurrent retries, changed-content rejection, peer follow-up and service restart using independent local CLI processes. `cargo test --locked -- --test-threads=1`, `python3 tests/terminal_pty.py`, and `python3 tests/skill_smoke.py` passed. This local evidence does not establish independent-runtime or remote operation, operator acceptance, or authenticated identity. T-140 and L-10.2 remain open pending their full acceptance criteria.
+
+### Local outbound retention verification (2026-12-12)
+
+`python3 tests/outbox.py` passed local staging while the service was down, failed send retention, non-overwrite, retry after restart, duplicate retry and one recipient inbox message. `cargo test --locked -- --test-threads=1` and `python3 tests/skill_smoke.py` passed. `python3 tests/terminal_pty.py` timed out waiting for a notice dismissal during the concurrent Rust suite; a subsequent isolated run passed. This does not establish remote, OS-crash, filesystem/platform or representative agent acceptance. L-11 / T-142 remain open.

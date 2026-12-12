@@ -89,6 +89,15 @@ These reads expose notices to clients on the trusted service and do not
 authenticate the agent label. See `aviary skill --reference` for operation
 shapes.
 
+For an outbound message that must survive service unavailability, use
+`aviary outbox-stage FILE ADDRESS JSON` before sending, then
+`aviary outbox-send FILE`. Stage accepts a `send_message` operation and retains
+the exact identity and destination in a private local file. A failed or
+interrupted send may have an unknown outcome; retry the unchanged file against
+the same service database. Record the returned acceptance receipt before
+removing the file. Retention and acceptance do not mean the recipient read it.
+See the CLI reference for limits and failure details.
+
 ## Send and retrieve a message
 
 The operator's default composer uses the `all` channel for group fan-out. On a new deployment, explicitly provision it with `operator` and the intended participant labels, for example:

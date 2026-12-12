@@ -1019,3 +1019,7 @@ operation. Known presence and richer delegation remain open.
 ### Structured direct delegation
 
 Structured delegation uses existing durable direct messages and their single correlated reply. The request context and response body carry versioned JSON with a work key; capability declarations are advisory and do not establish presence. This avoids a second queue or schema migration and preserves existing peer follow-ups. Generic messages can carry similar JSON and generic replies can be unstructured, so consumers validate the response and treat sender labels as unauthenticated. A reported status does not change a separate work item. New operations require an upgraded service.
+
+### Explicit local outbound retention
+
+For SYS-133, a sender can stage one validated `send_message` and its service address in an owner-protected file, then explicitly send or retry that unchanged file. Publication never overwrites another file; the retained record remains after acceptance until the caller records the receipt and removes it. An error or interruption may leave acceptance unknown; service retry identities resolve that ambiguity when the same database is available. Staging is not delivery, a receipt is not a read, and this initial workflow does not schedule retries or provide an operator failure dashboard. Local files need appropriate protection and are not a substitute for replicated storage.

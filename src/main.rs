@@ -4,6 +4,7 @@ mod build_info;
 mod client;
 mod error;
 mod network;
+mod outbox;
 mod protocol;
 mod startup;
 mod storage;
@@ -61,6 +62,14 @@ enum Command {
     },
     /// Send a JSON operation, or read it from standard input with -.
     Call { address: String, operation: String },
+    /// Retain a message locally before attempting delivery.
+    OutboxStage {
+        path: std::path::PathBuf,
+        address: String,
+        operation: String,
+    },
+    /// Retry a retained message against its original service.
+    OutboxSend { path: std::path::PathBuf },
     /// Wait for a decision.
     Wait {
         address: String,
@@ -141,6 +150,21 @@ impl Command {
             Self::Call { address, operation } => {
                 let response = network::call(&address, &parse_operation(&operation)?).await?;
                 println!("{response}");
+                Ok(())
+            }
+            Self::OutboxStage {
+                path,
+                address,
+                operation,
+            } => {
+                println!(
+                    "{}",
+                    outbox::stage(&path, address, parse_operation(&operation)?)?
+                );
+                Ok(())
+            }
+            Self::OutboxSend { path } => {
+                println!("{}", outbox::send(path).await?);
                 Ok(())
             }
             Self::Wait {
