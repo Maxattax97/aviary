@@ -2926,3 +2926,7 @@ An intermittent correction-terminal exit was reproduced as a panic when an earli
 ### Reference HTTP transcription adapter (SYS-122, 2026-12-12)
 
 `tests/transcription_http.py` exercised the terminal, reference adapter, simulated ALSA output and a local HTTP service: multipart model/audio and bearer token, insertion and explicit review in instruction and custom-answer drafts, service error preserving editable text, and rejection of an HTTP redirect. `tests/transcription_terminal.py` also passed. This does not test a microphone, speech recognition quality, an external service or representative operator acceptance; T-131 remains open.
+
+### Reference recorder shutdown (SYS-122, 2026-12-12)
+
+`tests/transcription_signals.py` interrupted an active reference adapter with SIGINT and SIGTERM and observed its recorder stop, terminal settings restored and no submission. `tests/transcription_http.py` and `tests/transcription_terminal.py` passed after the change. This Linux process test uses a simulated recorder; real audio and external service acceptance remain open.

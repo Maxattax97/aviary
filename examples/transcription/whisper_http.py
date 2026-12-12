@@ -3,6 +3,7 @@
 import json
 import os
 import secrets
+import signal
 import subprocess
 import sys
 import urllib.error
@@ -14,6 +15,16 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
+def stop_recorder_with_parent(parent_pid):
+    """Ask Linux to kill the recorder if this adapter exits unexpectedly."""
+    import ctypes
+    libc = ctypes.CDLL(None, use_errno=True)
+    if libc.prctl(1, signal.SIGKILL, 0, 0, 0) != 0:  # PR_SET_PDEATHSIG
+        os._exit(127)
+    if os.getppid() != parent_pid:
+        os._exit(127)
+
+
 def main():
     endpoint = os.environ.get("AVIARY_TRANSCRIPTION_URL", "")
     model = os.environ.get("AVIARY_TRANSCRIPTION_MODEL", "")
@@ -23,9 +34,11 @@ def main():
     if not 1 <= duration <= 60:
         raise ValueError("AVIARY_TRANSCRIPTION_SECONDS must be between 1 and 60")
     print(f"Recording for {duration} seconds...", file=sys.stderr, flush=True)
+    parent_pid = os.getpid()
     recording = subprocess.run(
         ["arecord", "-q", "-t", "wav", "-f", "S16_LE", "-r", "16000", "-c", "1", "-d", str(duration)],
         stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, check=True, timeout=duration + 15,
+        preexec_fn=lambda: stop_recorder_with_parent(parent_pid),
     ).stdout
     if not recording or len(recording) > 4_000_000:
         raise ValueError("recording is empty or too large")
