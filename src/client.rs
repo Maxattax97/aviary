@@ -96,6 +96,11 @@ async fn submit_checked(address: &str, operation: &Operation) -> Result<serde_js
                     .is_some_and(|id| id > 0)
         }
         Operation::AcknowledgeResurfacing { id: expected, .. } => id == Some(*expected),
+        Operation::GrantStandingApproval { .. } => {
+            id.is_some_and(|id| id > 0)
+                && response.get("outcome").and_then(serde_json::Value::as_str)
+                    == Some("standing_approval_recorded")
+        }
         Operation::RevokeStandingApproval { id: expected, .. } => {
             id == Some(*expected)
                 && response.get("outcome").and_then(serde_json::Value::as_str)
@@ -2055,6 +2060,88 @@ struct ApprovalRecord {
     revoked_at: Option<i64>,
 }
 
+struct ApprovalGrantDraft {
+    identity: String,
+    fields: [String; 3],
+    stage: usize,
+    cursor: usize,
+    selection_anchor: Option<usize>,
+    review_page: usize,
+    error: Option<String>,
+    rejected: bool,
+    confirm_discard: bool,
+}
+
+impl ApprovalGrantDraft {
+    fn new() -> io::Result<Self> {
+        let identity = Composer::with_identity("tui-grant-")?.fields[0].clone();
+        Ok(Self {
+            identity,
+            fields: Default::default(),
+            stage: 0,
+            cursor: 0,
+            selection_anchor: None,
+            review_page: 0,
+            error: None,
+            rejected: false,
+            confirm_discard: false,
+        })
+    }
+    fn operation(&self) -> Operation {
+        Operation::GrantStandingApproval {
+            identity: self.identity.clone(),
+            participant: self.fields[0].clone(),
+            action_class: self.fields[1].clone(),
+            report_back: self.fields[2].clone(),
+        }
+    }
+    fn pages(&self) -> Vec<String> {
+        let mut pages = Vec::new();
+        let mut page = String::new();
+        for (label, value) in [
+            ("Participant: ", &self.fields[0]),
+            ("\nAction class: ", &self.fields[1]),
+            ("\nReport back: ", &self.fields[2]),
+            ("\nIdentity: ", &self.identity),
+        ] {
+            let label_tokens = label.chars().map(|ch| ch.to_string());
+            let value_tokens = value.chars().map(|ch| {
+                if ch == ' ' {
+                    "\\x20".to_owned()
+                } else if !ch.is_ascii() {
+                    ch.escape_unicode().to_string()
+                } else {
+                    ch.escape_debug().to_string()
+                }
+            });
+            for token in label_tokens.chain(value_tokens) {
+                if page.len() + token.len() > 96 {
+                    pages.push(std::mem::take(&mut page));
+                }
+                page.push_str(&token);
+            }
+        }
+        if !page.is_empty() {
+            pages.push(page);
+        }
+        pages
+    }
+    fn insert(&mut self, text: &str) {
+        if self.stage >= 3 || self.error.is_some() || self.confirm_discard {
+            return;
+        }
+        let field = &mut self.fields[self.stage];
+        let old = (field.clone(), self.cursor, self.selection_anchor);
+        insert_draft(field, &mut self.cursor, &mut self.selection_anchor, text);
+        let limit = if self.stage == 2 { 4096 } else { 256 };
+        if field.len() > limit {
+            *field = old.0;
+            self.cursor = old.1;
+            self.selection_anchor = old.2;
+        }
+    }
+}
+
 #[derive(serde::Deserialize)]
 struct ApprovalPage {
     approvals: Vec<ApprovalRecord>,
@@ -3399,6 +3486,8 @@ struct View {
     resurfacing_retry: Option<(i64, String)>,
     approval_retry: Option<(i64, String)>,
     approval_submitting: bool,
+    grant_submitting: bool,
+    approval_grant: Option<ApprovalGrantDraft>,
     decision_count: Option<u64>,
     rendered: Option<RenderedScreen>,
     mouse_start: Option<MouseStart>,
@@ -3495,6 +3584,9 @@ impl View {
         self.history = Some(history);
     }
     fn mouse(&mut self, mouse: MouseEvent, width: u16, height: u16) -> Action {
+        if self.approval_grant.is_some() {
+            return Action::None;
+        }
         match mouse.kind {
             MouseEventKind::ScrollUp | MouseEventKind::ScrollDown => {
                 self.mouse_scroll(mouse, width, height)
@@ -4083,6 +4175,8 @@ impl View {
             resurfacing_retry: None,
             approval_retry: None,
             approval_submitting: false,
+            grant_submitting: false,
+            approval_grant: None,
             decision_count: None,
             rendered: None,
             mouse_start: None,
@@ -4477,6 +4571,10 @@ impl View {
         if self.help || self.busy {
             return Action::None;
         }
+        if let Some(draft) = &mut self.approval_grant {
+            draft.insert(text);
+            return Action::Redraw;
+        }
         if let Some(action) = self.cancel_navigation_scan() {
             return action;
         }
@@ -4642,6 +4740,7 @@ impl View {
         if (key.code == KeyCode::Char('g') && key.modifiers.contains(KeyModifiers::CONTROL))
             || (key.code == KeyCode::Char('?')
                 && self.composer.is_none()
+                && self.approval_grant.is_none()
                 && !self.editing
                 && self.history_lookup.is_none()
                 && !self.search.as_ref().is_some_and(|search| search.editing))
@@ -4658,6 +4757,82 @@ impl View {
                 }))
         {
             return self.paste("\n");
+        }
+        if let Some(draft) = &mut self.approval_grant {
+            if draft.confirm_discard {
+                if key.code == KeyCode::Char('y') {
+                    self.approval_grant = None;
+                } else if matches!(key.code, KeyCode::Esc | KeyCode::Char('n')) {
+                    draft.confirm_discard = false;
+                }
+                return Action::Redraw;
+            }
+            if draft.error.is_some() {
+                match key.code {
+                    KeyCode::Esc => {
+                        draft.confirm_discard = true;
+                        return Action::Redraw;
+                    }
+                    KeyCode::Enter if !draft.rejected && !self.connection_unavailable => {
+                        return Action::Submit(draft.operation())
+                    }
+                    _ => return Action::None,
+                }
+            }
+            if draft.stage == 3 {
+                let last = draft.pages().len().saturating_sub(1);
+                match key.code {
+                    KeyCode::Esc => {
+                        draft.stage = 2;
+                        draft.cursor = draft.fields[2].graphemes(true).count();
+                        draft.selection_anchor = None;
+                    }
+                    KeyCode::Char('n') | KeyCode::Right if draft.review_page < last => {
+                        draft.review_page += 1
+                    }
+                    KeyCode::Char('p') | KeyCode::Left if draft.review_page > 0 => {
+                        draft.review_page -= 1
+                    }
+                    KeyCode::Enter if draft.review_page < last => draft.review_page += 1,
+                    KeyCode::Enter if !self.connection_unavailable => {
+                        return Action::Submit(draft.operation())
+                    }
+                    _ => return Action::None,
+                }
+                return Action::Redraw;
+            }
+            match key.code {
+                KeyCode::Esc if draft.stage == 0 => {
+                    self.approval_grant = None;
+                    return Action::Redraw;
+                }
+                KeyCode::Esc => {
+                    draft.stage -= 1;
+                    draft.cursor = draft.fields[draft.stage].graphemes(true).count();
+                    draft.selection_anchor = None;
+                }
+                KeyCode::Enter if !draft.fields[draft.stage].trim().is_empty() => {
+                    draft.stage += 1;
+                    draft.cursor = 0;
+                    draft.selection_anchor = None;
+                    draft.review_page = 0;
+                }
+                KeyCode::Char(c)
+                    if !c.is_control()
+                        && !key
+                            .modifiers
+                            .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) =>
+                {
+                    draft.insert(&c.to_string())
+                }
+                _ => edit_draft_key(
+                    &mut draft.fields[draft.stage],
+                    &mut draft.cursor,
+                    &mut draft.selection_anchor,
+                    key,
+                ),
+            }
+            return Action::Redraw;
         }
         if let Some(composer) = &mut self.composer {
             if composer.reply_to.is_none() {
@@ -5180,6 +5355,21 @@ impl View {
                     KeyCode::Char('R') if !overview.loading => {
                         overview.dirty = true;
                         return Action::LoadOverview;
+                    }
+                    KeyCode::Char('g')
+                        if self.approval_retry.is_none()
+                            && !self.connection_unavailable
+                            && !overview.loading
+                            && !overview.dirty
+                            && overview.approval_error.is_none() =>
+                    {
+                        match ApprovalGrantDraft::new() {
+                            Ok(draft) => self.approval_grant = Some(draft),
+                            Err(error) => {
+                                self.status = Some(format!("Cannot create identity: {error}"))
+                            }
+                        }
+                        return Action::Redraw;
                     }
                     KeyCode::Char('r')
                         if self.approval_retry.is_some() && !self.connection_unavailable =>
@@ -7562,7 +7752,14 @@ pub async fn terminal(address: &str, stale_after: u64) -> Result<()> {
                 view.busy = false;
                 view.status_expires = None;
                 let (is_instruction, is_notice, is_defer, is_resurfacing_ack, result) = result.map_err(|error| crate::error::AppError::Task(error.to_string()))?;
-                if view.approval_submitting {
+                if view.grant_submitting {
+                    view.grant_submitting = false;
+                    match result {
+                        Ok(_) => { view.approval_grant = None; view.status = Some("Standing approval recorded".into()); }
+                        Err(error) => { if let Some(draft) = &mut view.approval_grant { draft.rejected = rejection(&error); draft.error = Some(if draft.rejected { format!("Rejected: {error}") } else { format!("Unconfirmed: {error}") }); } }
+                    }
+                    if let Some(overview) = &mut view.overview { overview.dirty = true; overview_trigger.notify_one(); }
+                } else if view.approval_submitting {
                     view.approval_submitting = false;
                     match result {
                         Ok(_) => { view.approval_retry = None; view.status = Some("Standing approval revoked".into()); }
@@ -7920,6 +8117,7 @@ pub async fn terminal(address: &str, stale_after: u64) -> Result<()> {
                         display(&mut screen, &mut view)?;
                         let address = address.to_owned();
                         view.approval_submitting = matches!(&operation, Operation::RevokeStandingApproval { .. });
+                        view.grant_submitting = matches!(&operation, Operation::GrantStandingApproval { .. });
                         let is_notice = matches!(&operation, Operation::DismissNotice { .. });
                         let is_defer = matches!(&operation, Operation::DeferDecision { .. });
                         let is_resurfacing_ack = matches!(&operation, Operation::AcknowledgeResurfacing { .. });
@@ -8765,6 +8963,88 @@ Ctrl-G opens help anywhere; Ctrl-C quits", view.keybindings.label("filter"), vie
         )?);
         return Ok(());
     }
+    if let Some(draft) = &view.approval_grant {
+        let width = screen.size()?.width;
+        let mut cursor_column = None;
+        let mut input_selection = None;
+        if draft.confirm_discard {
+            println!("Discard this grant draft?\r\nThe submission may have been accepted.\r\nY discards · N/Esc keeps it.");
+        } else if draft.stage < 3 {
+            let label = [
+                "Participant (exact label)",
+                "Action class (exact label)",
+                "Report-back instruction",
+            ][draft.stage];
+            let (preview, column, highlighted) = draft_preview(
+                &draft.fields[draft.stage],
+                draft.cursor,
+                draft.selection_anchor,
+                width.saturating_sub(7),
+            );
+            println!("Grant standing approval\r\n{}\r\nValue: {}\r\n\r\nEnter continues · Esc back/cancel", label, preview);
+            cursor_column = Some(7usize.saturating_add(column));
+            input_selection = highlighted;
+        } else {
+            let pages = draft.pages();
+            let page = draft.review_page.min(pages.len().saturating_sub(1));
+            println!(
+                "Review standing approval {}/{}\r\n{}",
+                page + 1,
+                pages.len(),
+                pages.get(page).map(String::as_str).unwrap_or("")
+            );
+            if view.busy {
+                println!("\r\nAction in progress; outcome unconfirmed.");
+            } else if let Some(error) = &draft.error {
+                println!("\r\n{}", safe(error));
+                println!(
+                    "{}",
+                    if draft.rejected {
+                        "Esc discards this rejected draft."
+                    } else {
+                        "Enter retries unchanged · Esc discards."
+                    }
+                );
+            } else if view.connection_unavailable {
+                println!("\r\nConnection unavailable; grant disabled.");
+            } else if page + 1 < pages.len() {
+                println!("\r\nEnter/n next · p previous · Esc edit");
+            } else {
+                println!("\r\nEnter grants · p previous · Esc edit");
+            }
+        }
+        view.rendered = Some(draw_with_selection(
+            screen,
+            view.mouse_selection.clone(),
+            |frame| {
+                frame.render_widget(
+                    Paragraph::new(output.as_str()).wrap(Wrap { trim: false }),
+                    frame.area(),
+                );
+                if let Some((lo, hi)) = input_selection {
+                    if lo < hi
+                        && 7 + hi <= usize::from(frame.area().width)
+                        && frame.area().height > 2
+                    {
+                        let area = frame.area();
+                        frame.buffer_mut().set_style(
+                            Rect::new(area.x + 7 + lo as u16, area.y + 2, (hi - lo) as u16, 1),
+                            Style::default().add_modifier(Modifier::REVERSED),
+                        );
+                    }
+                }
+                if let Some(column) = cursor_column {
+                    if column < usize::from(frame.area().width) && frame.area().height > 2 {
+                        frame.set_cursor_position((
+                            frame.area().x + column as u16,
+                            frame.area().y + 2,
+                        ));
+                    }
+                }
+            },
+        )?);
+        return Ok(());
+    }
     if view.busy {
         println!("Action in progress; outcome unconfirmed. Ctrl-C quits.\r");
     }
@@ -9388,7 +9668,7 @@ Ctrl-G opens help anywhere; Ctrl-C quits", view.keybindings.label("filter"), vie
                 println!("\r\nRevoke this approval? Enter confirms · Esc cancels · PgUp/Dn scroll");
             } else {
                 println!(
-                    "\r\nj/k select · PgUp/Dn detail · n/b pages · r revoke · R refresh · P/q back"
+                    "\r\nj/k select · PgUp/Dn detail · n/b pages · g grant · r revoke · R refresh · P/q back"
                 );
             }
             return render(screen, view, &output);
@@ -13192,6 +13472,25 @@ mod tests {
     }
     fn key(c: KeyCode) -> KeyEvent {
         KeyEvent::new(c, KeyModifiers::NONE)
+    }
+
+    #[test]
+    fn standing_grant_review_preserves_escaped_scope_across_pages() {
+        let mut draft = ApprovalGrantDraft::new().expect("identity");
+        draft.fields = [
+            format!("{} 雪", "a".repeat(80)),
+            "push project".into(),
+            "report\nback".into(),
+        ];
+        let pages = draft.pages();
+        assert!(pages.len() > 1 && pages.iter().all(|page| page.len() <= 96));
+        let joined = pages.concat();
+        assert!(joined.contains("\\x20\\u{96ea}"));
+        assert!(joined.contains("push\\x20project"));
+        assert!(joined.contains("report\\nback"));
+        for page in &pages {
+            assert!(!page.ends_with('\\') && !page.ends_with("\\x") && !page.ends_with("\\u{"));
+        }
     }
 
     #[test]
