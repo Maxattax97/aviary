@@ -2646,3 +2646,15 @@ also describes coordinating ownership, meaningful progress and no-op reads.
 passed; the full suite passed on rerun after the previously observed intermittent
 sidecar lock reacquisition failure. The example is local execution evidence,
 not representative agent or operator acceptance; T-162 remains OPEN.
+
+## Follow-up sources in history (SYS-154, 2026-12-12)
+
+`tests/followup_terminal.py` passed for retained decision and notice links in
+paged and unpaged history and their labeled terminal display after restart.
+`tests/history_terminal.py` passed with shared activity that is not mislabeled
+as a direct source. The `near_limit_history_preserves_message_when_source_does_not_fit`
+test passed, as did the history parity integration test. `cargo test --locked`,
+`tests/terminal_pty.py` and `tests/skill_smoke.py` passed on rerun. The first
+full suite attempt had an `ExecutableFileBusy` error in the installed-binary
+integration test; its cause was not established. Global cross-kind chronology
+and representative review remain open; T-163 is not certified.

@@ -53,9 +53,27 @@ def main():
             assert service.call({"op": "get_followup", "id": message})["source"] == {"kind": kind, "id": source}
             history = service.call({"op": "history_page", "kind": kind, "id": source, "section": "messages"})["messages"]
             assert [item["id"] for item in history] == [message]
+            assert history[0]["source"] == {"kind": kind, "id": source}
+            unpaged = service.call({"op": "history", "kind": kind, "id": source})["messages"]
+            assert unpaged[0]["source"] == {"kind": kind, "id": source}
             section = "decisions" if kind == "decision" else "outcomes"
             reverse = service.call({"op": "history_page", "kind": "message", "id": message, "section": section})[section]
             assert [item["id"] for item in reverse] == [source]
+        with Terminal(service) as terminal:
+            terminal.expect("Choose")
+            terminal.send(f"gm{a[0]['id']}\r")
+            terminal.expect("History | decisions")
+            terminal.send("2")
+            terminal.expect(f"Linked source: decision #{decision}")
+            terminal.send("q")
+            terminal.expect("Choose")
+            terminal.send(f"gm{b[0]['id']}\r")
+            terminal.expect("History | decisions")
+            terminal.send("2")
+            terminal.expect(f"Linked source: notice #{notice}")
+            terminal.send("q")
+            terminal.expect("Choose")
+            terminal.quit()
         missing = service.call({"op": "submit_notice", "notice": {"identity": "missing-route", "agent": "missing", "work": "Missing", "result": "Done"}})["id"]
         with Terminal(service) as terminal:
             terminal.expect("Choose")

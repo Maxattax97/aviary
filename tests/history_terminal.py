@@ -98,6 +98,7 @@ def main() -> None:
             screen = terminal.expect("Second linked message")
             assert b"Linked message" in screen and b"Second linked message" in screen
             assert b"From: agent" in screen and b"To: operator" in screen and b'"sender"' not in screen
+            assert b"Linked source:" not in screen  # Shared activity alone is not a direct follow-up.
             terminal.send("]")
             terminal.expect(next_marker)
             terminal.send("[")

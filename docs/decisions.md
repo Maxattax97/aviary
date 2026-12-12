@@ -978,3 +978,10 @@ For SYS-153, the bundled skill includes a runnable project handoff report after
 an active-project read, using caller-provided project, owner and retry identity.
 It distinguishes a project report from a status or priority update and
 instructs the caller to reuse the exact report after an uncertain result.
+
+For SYS-154, message history includes the retained direct decision or notice
+source of a follow-up when it fits in the bounded response. The terminal labels
+that link separately from shared activity and message reply relationships.
+When the optional link would exceed the frame limit, history retains the message
+and `get_followup` remains the explicit source lookup. Older services omit the
+field; clients must not infer a direct link from matching activity alone.

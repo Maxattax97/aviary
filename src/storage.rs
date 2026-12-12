@@ -31,6 +31,30 @@ struct PageBuilder {
     items: Vec<Value>,
 }
 
+fn history_message(
+    id: i64,
+    payload: &str,
+    reply_to: Option<i64>,
+    source_kind: Option<String>,
+    source_id: Option<i64>,
+) -> Result<Value> {
+    let mut item =
+        json!({"id":id,"message":serde_json::from_str::<Value>(payload)?,"reply_to":reply_to});
+    if let (Some(kind), Some(source_id)) = (source_kind, source_id) {
+        item["source"] = json!({"kind":kind,"id":source_id});
+        // Keep a near-limit historical message readable if the optional link
+        // would exceed the bounded history response. get_followup retains it.
+        if serde_json::to_vec(&item)?.len() + 1
+            > crate::protocol::MAX_RESPONSE_BYTES as usize - 2048
+        {
+            item.as_object_mut()
+                .ok_or(AppError::InvalidFrame)?
+                .remove("source");
+        }
+    }
+    Ok(item)
+}
+
 struct IndependentWorkInput {
     identity: String,
     work_key: String,
@@ -1741,11 +1765,14 @@ impl Storage {
             let answer = answer.map(|value| serde_json::from_str::<Value>(&value)).transpose()?;
             Ok(json!({"id":id, "request":serde_json::from_str::<Value>(&payload)?, "answer":answer}))
         }).collect::<Result<Vec<_>>>()?;
-        let messages: Vec<(i64, String, Option<i64>)> = sqlx::query_as("SELECT m.id, m.payload, COALESCE(r.request_id,h.message_id) FROM messages m LEFT JOIN message_responses r ON r.response_id = m.id LEFT JOIN message_handlings h ON h.reply_id=m.id WHERE (m.id = ? AND ? = 'message') OR (COALESCE(r.request_id,h.message_id) = ? AND ? = 'message') OR (m.id = COALESCE((SELECT request_id FROM message_responses WHERE response_id = ?),(SELECT message_id FROM message_handlings WHERE reply_id = ?)) AND ? = 'message') OR (m.id IN (SELECT message_id FROM message_followups WHERE source_kind=? AND source_id=?)) OR (? IS NOT NULL AND json_extract(m.payload, '$.activity') = ?) ORDER BY m.id")
+        let messages: Vec<(i64, String, Option<i64>, Option<String>, Option<i64>)> = sqlx::query_as("SELECT m.id, m.payload, COALESCE(r.request_id,h.message_id), f.source_kind, f.source_id FROM messages m LEFT JOIN message_responses r ON r.response_id = m.id LEFT JOIN message_handlings h ON h.reply_id=m.id LEFT JOIN message_followups f ON f.message_id=m.id WHERE (m.id = ? AND ? = 'message') OR (COALESCE(r.request_id,h.message_id) = ? AND ? = 'message') OR (m.id = COALESCE((SELECT request_id FROM message_responses WHERE response_id = ?),(SELECT message_id FROM message_handlings WHERE reply_id = ?)) AND ? = 'message') OR (m.id IN (SELECT message_id FROM message_followups WHERE source_kind=? AND source_id=?)) OR (? IS NOT NULL AND json_extract(m.payload, '$.activity') = ?) ORDER BY m.id")
             .bind(id).bind(root_kind).bind(id).bind(root_kind).bind(id).bind(id).bind(root_kind).bind(root_kind).bind(id).bind(activity).bind(activity).fetch_all(&mut *tx).await?;
-        let messages = messages.into_iter().map(|(id, payload, reply_to)| -> Result<Value> {
-            Ok(json!({"id":id, "message":serde_json::from_str::<Value>(&payload)?, "reply_to":reply_to}))
-        }).collect::<Result<Vec<_>>>()?;
+        let messages = messages
+            .into_iter()
+            .map(|(id, payload, reply_to, source_kind, source_id)| {
+                history_message(id, &payload, reply_to, source_kind, source_id)
+            })
+            .collect::<Result<Vec<_>>>()?;
         let notices: Vec<(i64, String, bool)> = sqlx::query_as("SELECT id, payload, dismissed FROM completion_notices WHERE (id = ? AND ? = 'notice') OR (id=(SELECT source_id FROM message_followups WHERE message_id=? AND source_kind='notice') AND ?='message') OR (? IS NOT NULL AND json_extract(payload, '$.activity') = ?) ORDER BY id")
             .bind(id).bind(root_kind).bind(id).bind(root_kind).bind(activity).bind(activity).fetch_all(&mut *tx).await?;
         let outcomes = notices.into_iter().map(|(id, payload, dismissed)| -> Result<Value> {
@@ -1809,12 +1836,18 @@ impl Storage {
                     }
                 }
                 HistorySection::Messages => {
-                    let mut rows = sqlx::query_as::<_, (i64, String, Option<i64>)>("SELECT m.id, m.payload, COALESCE(r.request_id,h.message_id) FROM messages m LEFT JOIN message_responses r ON r.response_id = m.id LEFT JOIN message_handlings h ON h.reply_id=m.id WHERE (m.id = ? AND ? = 'message') OR (COALESCE(r.request_id,h.message_id) = ? AND ? = 'message') OR (m.id = COALESCE((SELECT request_id FROM message_responses WHERE response_id = ?),(SELECT message_id FROM message_handlings WHERE reply_id = ?)) AND ? = 'message') OR (m.id IN (SELECT message_id FROM message_followups WHERE source_kind=? AND source_id=?)) OR (? IS NOT NULL AND json_extract(m.payload, '$.activity') = ?) ORDER BY CASE WHEN ? AND ? = 'message' AND m.id = ? THEN 0 ELSE 1 END, m.id LIMIT -1 OFFSET ?")
+                    let mut rows = sqlx::query_as::<_, (i64, String, Option<i64>, Option<String>, Option<i64>)>("SELECT m.id, m.payload, COALESCE(r.request_id,h.message_id), f.source_kind, f.source_id FROM messages m LEFT JOIN message_responses r ON r.response_id = m.id LEFT JOIN message_handlings h ON h.reply_id=m.id LEFT JOIN message_followups f ON f.message_id=m.id WHERE (m.id = ? AND ? = 'message') OR (COALESCE(r.request_id,h.message_id) = ? AND ? = 'message') OR (m.id = COALESCE((SELECT request_id FROM message_responses WHERE response_id = ?),(SELECT message_id FROM message_handlings WHERE reply_id = ?)) AND ? = 'message') OR (m.id IN (SELECT message_id FROM message_followups WHERE source_kind=? AND source_id=?)) OR (? IS NOT NULL AND json_extract(m.payload, '$.activity') = ?) ORDER BY CASE WHEN ? AND ? = 'message' AND m.id = ? THEN 0 ELSE 1 END, m.id LIMIT -1 OFFSET ?")
                         .bind(id).bind(root_kind).bind(id).bind(root_kind).bind(id).bind(id).bind(root_kind).bind(root_kind).bind(id).bind(activity).bind(activity).bind(root_first).bind(root_kind).bind(id).bind(sql_offset).fetch(&mut *tx);
                     loop {
                         match rows.try_next().await? {
-                            Some((id, payload, reply_to)) => {
-                                let item = json!({"id":id,"message":serde_json::from_str::<Value>(&payload)?,"reply_to":reply_to});
+                            Some((id, payload, reply_to, source_kind, source_id)) => {
+                                let item = history_message(
+                                    id,
+                                    &payload,
+                                    reply_to,
+                                    source_kind,
+                                    source_id,
+                                )?;
                                 if !page.push(item)? {
                                     break true;
                                 }
@@ -2519,6 +2552,18 @@ impl Storage {
 mod tests {
     use super::*;
     use crate::protocol::Operation;
+
+    #[test]
+    fn near_limit_history_preserves_message_when_source_does_not_fit() -> Result<()> {
+        let limit = crate::protocol::MAX_RESPONSE_BYTES as usize - 2048;
+        let base = json!({"body": "x".repeat(limit - 60)}).to_string();
+        let item = history_message(1, &base, None, Some("decision".into()), Some(2))?;
+        assert_eq!(item["id"], 1);
+        assert!(item.get("source").is_none());
+        let mut page = PageBuilder::new(0);
+        assert!(page.push(item)?);
+        Ok(())
+    }
 
     #[tokio::test]
     async fn inbox_cursor_replays_addressed_arrivals_after_storage_reopen(

@@ -6400,6 +6400,15 @@ fn history_record_text(item: &serde_json::Value, kind: HistoryKind, fallback_id:
                 _ => Some("unknown".to_owned()),
             };
             line("To", destination);
+            if let Some(source) = item.get("source") {
+                let kind = source.get("kind").and_then(serde_json::Value::as_str);
+                let id = source.get("id").and_then(serde_json::Value::as_i64);
+                if let (Some(kind @ ("decision" | "notice")), Some(id)) =
+                    (kind, id.filter(|id| *id > 0))
+                {
+                    line("Linked source", Some(format!("{kind} #{id}")));
+                }
+            }
             line("Message", field("body"));
             line("Context", field("context"));
             line(
