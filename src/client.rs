@@ -1252,7 +1252,7 @@ fn display_shared_work<B: Backend>(
                     .to_owned(),
                 )
             } else if let Some(error) = &overview.shared_error {
-                Some(format!("Unavailable: {}", safe(error)))
+                Some(format!("Unavailable: {}. R retries.", safe(error)))
             } else if overview.shared.is_none() {
                 Some("Loading work...".to_owned())
             } else {
@@ -1310,9 +1310,7 @@ fn display_shared_work<B: Backend>(
                 }
             }
             frame.render_widget(
-                Paragraph::new(
-                    "j/k select · PgUp/Dn detail\nH decision · n/b pages · R · i/s/q back",
-                ),
+                Paragraph::new("j/k select · PgUp/Dn detail\nH decision · n/b pages · i/s/q back"),
                 footer,
             );
         },
@@ -1354,6 +1352,9 @@ struct OverviewView {
     build_mode: bool,
     counts: Option<OverviewCounts>,
     projects: Option<Vec<ProjectRecord>>,
+    counts_error: Option<String>,
+    agent_error: Option<String>,
+    // Project failures do not invalidate the counts, agent or work views.
     error: Option<String>,
     dirty: bool,
     loading: bool,
@@ -1673,9 +1674,10 @@ impl OverviewView {
     }
 }
 
-type OverviewBase = (OverviewCounts, Vec<ProjectRecord>, AgentStatusPage);
 type OverviewFetch = (
-    Result<OverviewBase>,
+    Result<OverviewCounts>,
+    Result<Vec<ProjectRecord>>,
+    Result<AgentStatusPage>,
     Result<SharedWorkReportPage>,
     Option<(String, Option<String>, String)>,
     bool,
@@ -1733,24 +1735,20 @@ async fn fetch_overview(
             offset: shared_offset,
         }
     };
-    let (base, shared, identity) = tokio::join!(
-        async {
-            tokio::try_join!(
-                network::call_with_timeout(address, &Operation::Overview, READ_TIMEOUT_MS),
-                fetch_active_projects(address),
-                network::call_with_timeout(address, &agent_operation, READ_TIMEOUT_MS),
-            )
-        },
+    let (counts, projects, agents, shared, identity) = tokio::join!(
+        network::call_with_timeout(address, &Operation::Overview, READ_TIMEOUT_MS),
+        fetch_active_projects(address),
+        network::call_with_timeout(address, &agent_operation, READ_TIMEOUT_MS),
         network::call_with_timeout(address, &shared_operation, READ_TIMEOUT_MS),
         network::call_with_timeout(address, &Operation::ServiceInfo, READ_TIMEOUT_MS)
     );
-    let base = base.and_then(|(counts, projects, agents)| {
-        let counts = serde_json::from_value(counts)?;
+    let counts = counts.and_then(|value| Ok(serde_json::from_value(value)?));
+    let agents = agents.and_then(|agents| {
         let agents: AgentStatusPage = serde_json::from_value(agents)?;
         if agents.next_offset.is_some_and(|next| next <= agent_offset) {
             return Err(crate::error::AppError::InvalidFrame);
         }
-        Ok((counts, projects, agents))
+        Ok(agents)
     });
     let shared = shared.and_then(|value| decode_work_page(value, independent, shared_offset));
     let identity = identity.ok().and_then(|info| {
@@ -1766,7 +1764,15 @@ async fn fetch_overview(
             build.source_state.to_owned(),
         ))
     });
-    (base, shared, identity, independent, shared_offset)
+    (
+        counts,
+        projects,
+        agents,
+        shared,
+        identity,
+        independent,
+        shared_offset,
+    )
 }
 
 #[derive(Default)]
@@ -4221,7 +4227,13 @@ impl View {
                     overview.shared_detail_scroll = overview.shared_detail_scroll.saturating_sub(4);
                     Action::Redraw
                 }
-                KeyCode::Char('n') if overview.agent_mode && !overview.loading => {
+                KeyCode::Char('n')
+                    if overview.agent_mode
+                        && !overview.loading
+                        && !overview.dirty
+                        && overview.agent_error.is_none()
+                        && !self.connection_unavailable =>
+                {
                     if let Some(next) = overview.agents.as_ref().and_then(|page| page.next_offset) {
                         overview.agent_previous.push(overview.agent_offset);
                         overview.agent_offset = next;
@@ -4232,7 +4244,13 @@ impl View {
                         Action::None
                     }
                 }
-                KeyCode::Char('b') if overview.agent_mode && !overview.loading => {
+                KeyCode::Char('b')
+                    if overview.agent_mode
+                        && !overview.loading
+                        && !overview.dirty
+                        && overview.agent_error.is_none()
+                        && !self.connection_unavailable =>
+                {
                     if let Some(previous) = overview.agent_previous.pop() {
                         overview.agent_offset = previous;
                         overview.agent_scroll = 0;
@@ -4242,7 +4260,13 @@ impl View {
                         Action::None
                     }
                 }
-                KeyCode::Down | KeyCode::Char('j') if overview.agent_mode => {
+                KeyCode::Down | KeyCode::Char('j')
+                    if overview.agent_mode
+                        && !overview.loading
+                        && !overview.dirty
+                        && overview.agent_error.is_none()
+                        && !self.connection_unavailable =>
+                {
                     let width = usize::from(terminal::size().map(|(w, _)| w).unwrap_or(80));
                     let len = overview
                         .agents
@@ -4254,7 +4278,13 @@ impl View {
                         .min(len.saturating_sub(1));
                     Action::Redraw
                 }
-                KeyCode::Up | KeyCode::Char('k') if overview.agent_mode => {
+                KeyCode::Up | KeyCode::Char('k')
+                    if overview.agent_mode
+                        && !overview.loading
+                        && !overview.dirty
+                        && overview.agent_error.is_none()
+                        && !self.connection_unavailable =>
+                {
                     overview.agent_scroll = overview.agent_scroll.saturating_sub(1);
                     Action::Redraw
                 }
@@ -4263,9 +4293,6 @@ impl View {
                     overview.agent_mode = false;
                     overview.shared_mode = false;
                     overview.project_mode = true;
-                    overview.project_selected = 0;
-                    overview.project_scroll = 0;
-                    overview.project_detail_scroll = 0;
                     Action::Redraw
                 }
                 KeyCode::Char('p') => {
@@ -5623,7 +5650,6 @@ pub async fn terminal(address: &str, stale_after: u64) -> Result<()> {
                 if let Some(overview) = &mut view.overview {
                     overview.dirty = false;
                     overview.loading = true;
-                    overview.error = None;
                     let address = address.to_owned();
                     let offset = overview.agent_offset;
                     let shared_offset = overview.shared_offset;
@@ -5772,20 +5798,26 @@ pub async fn terminal(address: &str, stale_after: u64) -> Result<()> {
                 }
             }, if overview_task.is_some() => {
                 overview_task = None;
-                let (epoch, (base, shared, identity, independent, shared_offset)) = result.map_err(|error| crate::error::AppError::Task(error.to_string()))?;
+                let (epoch, (counts, projects, agents, shared, identity, independent, shared_offset)) = result.map_err(|error| crate::error::AppError::Task(error.to_string()))?;
                 if let Some(overview) = &mut view.overview {
                     overview.loading = false;
                     if overview.shared_epoch == epoch { overview.service_build = identity; }
-                    match base {
-                        Ok((counts, projects, agents)) => {
-                            overview.update_projects(projects);
+                    match counts {
+                        Ok(counts) => { overview.counts = Some(counts); overview.counts_error = None; }
+                        Err(error) => { overview.counts = None; overview.counts_error = Some(error.to_string()); }
+                    }
+                    match projects {
+                        Ok(projects) => { overview.update_projects(projects); overview.error = None; }
+                        Err(error) => { overview.error = Some(error.to_string()); }
+                    }
+                    match agents {
+                        Ok(agents) => {
                             let width = usize::from(terminal::size().map(|(w, _)| w).unwrap_or(80));
                             overview.agent_scroll = overview.agent_scroll.min(agent_status_lines(&agents, width).len().saturating_sub(1));
-                            overview.counts = Some(counts);
                             overview.agents = Some(agents);
-                            overview.error = None;
+                            overview.agent_error = None;
                         }
-                        Err(error) => { overview.counts = None; overview.agents = None; overview.error = Some(error.to_string()); }
+                        Err(error) => { overview.agent_error = Some(error.to_string()); }
                     }
                     overview.accept_shared_fetch(epoch, independent, shared_offset, shared);
                     if overview.dirty && !view.connection_unavailable { overview_trigger.notify_one(); }
@@ -7351,7 +7383,7 @@ Ctrl-G opens help anywhere; Ctrl-C quits";
                 println!("Unavailable: live connection disconnected.");
             } else if overview.loading || overview.dirty {
                 println!("Loading agent status...");
-            } else if let Some(error) = &overview.error {
+            } else if let Some(error) = &overview.agent_error {
                 println!("Unavailable: {}\r\nR retries.", safe(error));
             } else if let Some(page) = &overview.agents {
                 if page.agents.is_empty() {
@@ -7376,7 +7408,7 @@ Ctrl-G opens help anywhere; Ctrl-C quits";
                     println!("More agents available.");
                 }
             }
-            println!("\r\nj/k scroll · n/b pages · a returns · R refreshes · q closes.");
+            println!("\r\nj/k scroll · n/b pages · a returns · q closes.");
             return render(screen, view, &output);
         }
         if overview.project_mode {
@@ -7445,7 +7477,7 @@ Ctrl-G opens help anywhere; Ctrl-C quits";
             } else {
                 println!("Loading projects...");
             }
-            println!("\r\nj/k select · PgUp/PgDn details · H decision · R refresh · p returns · q closes.");
+            println!("\r\nj/k select · PgUp/PgDn details · H decision · p returns · q closes.");
             return render(screen, view, &output);
         }
         println!("Overview\r\n");
@@ -7456,7 +7488,7 @@ Ctrl-G opens help anywhere; Ctrl-C quits";
             println!("Unavailable: live connection disconnected.");
         } else if overview.loading || overview.dirty {
             println!("Loading current counts...");
-        } else if let Some(error) = &overview.error {
+        } else if let Some(error) = &overview.counts_error {
             println!("Unavailable: {}\r\nR retries.", safe(error));
         } else if let Some(counts) = &overview.counts {
             println!("Pending decisions: {}", counts.decisions);
@@ -7466,7 +7498,7 @@ Ctrl-G opens help anywhere; Ctrl-C quits";
         } else {
             println!("Loading current counts...");
         }
-        println!("\r\np projects · s shared · i independent · a agents · b builds · R refreshes; q returns.");
+        println!("\r\np projects · s shared · i independent · a agents · b builds · q returns.");
         return render(screen, view, &output);
     }
     if let Some(search) = &view.search {

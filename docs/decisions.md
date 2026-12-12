@@ -951,3 +951,11 @@ checkout, or when Git cannot establish provenance, the value is unknown. This
 is a build-time snapshot, not an artifact checksum or a release attestation.
 The release maintainer's acceptance of dirty labeling and release provenance
 remains open.
+
+For SYS-147, overview counts, active projects, agent status and work reports
+are fetched and reported independently. A failed section displays its own
+error and retry path without hiding successful sections; project selection is
+retained through a failed read and a return to the project view. Normal
+overview footers no longer advertise routine refresh, while R remains available
+to retry a failed read. The parallel reads still finish as a group before the
+view updates.

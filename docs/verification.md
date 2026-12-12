@@ -2598,3 +2598,17 @@ dirty. `cargo test --locked`, `tests/terminal_pty.py` and
 the focused build identity tests and fixture passed afterward. An actual release
 artifact, older-service live comparison, terminal review and maintainer approval
 of release provenance remain open. T-161 is not certified.
+
+## Independent overview recovery (SYS-147, 2026-12-12)
+
+`tests/overview_partial_recovery.py` passed locally after separately making
+project and agent tables temporarily unavailable in a disposable database:
+healthy counts, agent or project data and shared work remained accessible,
+and retry restored the selected project. `tests/shared_work_overview.py`,
+`tests/terminal_reconnect.py`, `tests/terminal_partial_refresh.py`,
+`tests/project_work.py`, `tests/agent_status.py`, `cargo test --locked` and
+`tests/skill_smoke.py` passed. The first `tests/terminal_pty.py` run timed out
+waiting for a notice dismissal following a page shift; a rerun passed and the
+cause of the first failure was not established. History and search refresh
+behavior and the full retry/draft acceptance remain to be assessed; T-156
+remains OPEN.
