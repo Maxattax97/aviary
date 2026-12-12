@@ -923,3 +923,8 @@ extra context would exceed the response item limit, omit the description and
 keep the decision; the terminal labels missing linked context unavailable. An
 unassociated decision has no project property. Older services omit the new
 field, so the terminal likewise treats their linked description as unavailable.
+
+For SYS-146, the agent list shows elapsed report age in human units beside the
+reported state and redraws while open. Missing reports are identified as such;
+a future report time or unavailable clock yields unknown age. Report age is
+not a health or connectivity indication.

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Verify durable independent status reports and the operator view."""
 import sqlite3
+import os
 import time
 from pathlib import Path
 
@@ -23,15 +24,27 @@ def main():
             terminal.expect("alpha: building")
             terminal.expect("beta: blocked")
             terminal.expect("quiet: unknown")
-            terminal.expect(f"reported at Unix {original['reported_at']}")
+            terminal.expect("alpha: building · age")
+            terminal.expect("beta: blocked · age")
             time.sleep(1.1)  # Reports use whole seconds; make the displayed update distinguishable.
             second = service.call({"op": "report_agent_status", "identity": "status-alpha-2", "agent": "alpha", "status": "testing"})
             terminal.expect("alpha: testing")
             assert second["id"] > original["id"] and second["reported_at"] > original["reported_at"]
-            terminal.expect(f"reported at Unix {second['reported_at']}")
+            terminal.expect("alpha: testing · age")
             assert service.call(first) == original
             conflict = service.run({"op": "report_agent_status", "identity": "status-alpha-1", "agent": "alpha", "status": "other"})
             assert conflict.returncode != 0 and "identity conflict" in conflict.stderr
+            terminal.send("q")
+            terminal.expect("No decisions")
+            terminal.quit()
+        with Terminal(service, columns=40, env=dict(os.environ, NO_COLOR="1")) as terminal:
+            terminal.expect("No decisions")
+            terminal.send("v")
+            terminal.expect("Pending decisions")
+            terminal.send("a")
+            terminal.expect("alpha: testing · age")
+            terminal.expect("beta: blocked · age")
+            terminal.expect("quiet: unknown (no status report)")
             terminal.send("q")
             terminal.expect("No decisions")
             terminal.quit()

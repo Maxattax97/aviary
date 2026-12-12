@@ -1321,16 +1321,23 @@ fn display_shared_work<B: Backend>(
 }
 
 fn agent_status_lines(page: &AgentStatusPage, width: usize) -> Vec<String> {
+    agent_status_lines_at(page, width, current_unix_time())
+}
+
+fn agent_status_lines_at(page: &AgentStatusPage, width: usize, now: Option<i64>) -> Vec<String> {
     page.agents
         .iter()
         .flat_map(|agent| {
             let text = match (&agent.status, agent.reported_at) {
                 (Some(status), Some(time)) => format!(
-                    "{}: {} (reported at Unix {})",
+                    "{}: {} · age {}",
                     safe(&agent.agent),
                     safe(status),
-                    time
+                    receipt_labels(Some(time), now).1
                 ),
+                (Some(status), None) => {
+                    format!("{}: {} · age unknown", safe(&agent.agent), safe(status))
+                }
                 _ => format!("{}: unknown (no status report)", safe(&agent.agent)),
             };
             wrap_visible(&text, width.max(1))
@@ -5520,7 +5527,7 @@ pub async fn terminal(address: &str, stale_after: u64) -> Result<()> {
                 view.restart_resurfacing_page();
                 refresh_trigger.notify_one();
             }
-            _ = freshness_tick.tick(), if !view.help && (view.overview.as_ref().is_some_and(|overview| overview.project_mode || overview.shared_mode) || (view.overview.is_none() && view.history.is_none() && view.composer.is_none())) => {
+            _ = freshness_tick.tick(), if !view.help && (view.overview.as_ref().is_some_and(|overview| overview.project_mode || overview.shared_mode || overview.agent_mode) || (view.overview.is_none() && view.history.is_none() && view.composer.is_none())) => {
                 display(&mut screen, &mut view)?;
             }
             _ = async { if let Some(deadline) = status_deadline { time::sleep_until(deadline.into()).await } else { std::future::pending().await } }, if status_deadline.is_some() => {
@@ -9143,6 +9150,24 @@ mod tests {
             &json!({"id": 7, "listener_presence": "listening"})
         ));
         assert!(!valid_message_ack(&json!({"id": 0})));
+    }
+
+    #[test]
+    fn agent_status_age_is_readable_and_does_not_invent_clock_values() -> Result<()> {
+        let page: AgentStatusPage = serde_json::from_value(serde_json::json!({
+            "agents": [
+                {"agent":"alpha", "status":"building", "reported_at":90},
+                {"agent":"beta", "status":"blocked", "reported_at":99},
+                {"agent":"quiet", "status":null, "reported_at":null},
+                {"agent":"future", "status":"working", "reported_at":101}
+            ], "next_offset":null
+        }))?;
+        let text = agent_status_lines_at(&page, 40, Some(100)).join("\n");
+        assert!(text.contains("alpha: building · age 10s"), "{text}");
+        assert!(text.contains("beta: blocked · age 1s"), "{text}");
+        assert!(text.contains("quiet: unknown (no status report)"), "{text}");
+        assert!(text.contains("future: working · age unknown"), "{text}");
+        Ok(())
     }
 
     #[test]

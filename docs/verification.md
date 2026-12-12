@@ -2544,3 +2544,16 @@ tests passed; after adding the separate frame-limit regression,
 `oversized_project_context_is_omitted_without_losing_the_request` passed.
 This is local PTY and service evidence, not representative operator or remote
 acceptance; T-158 remains OPEN.
+
+## Agent status ages (SYS-146, 2026-12-12)
+
+`tests/agent_status.py` passed with multiple reported and unreported agents,
+updates, restart and 80-column and 40-column `NO_COLOR=1` PTYs. The controlled
+`agent_status_age_is_readable_and_does_not_invent_clock_values` test checks
+distinct ages, no report and a future timestamp. `cargo test --locked`,
+`tests/terminal_pty.py` and `tests/skill_smoke.py` passed on rerun. The first
+full suite run failed `sidecar_lock_is_shared_by_canonical_and_symlink_paths`
+when a released lock could not immediately be reacquired; the isolated test
+and subsequent full suite passed, and its cause was not established. Local
+terminal checks do not establish representative operator acceptance; T-155
+remains OPEN.
