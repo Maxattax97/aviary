@@ -2914,3 +2914,7 @@ An intermittent correction-terminal exit was reproduced as a panic when an earli
 ### Decision workspace navigation (local, 2026-12-12)
 
 `O` follows a decision's supported tmux reference from the pending queue or its root history. `tests/workspace_tmux.py` switched an isolated client to the referenced local pane from both views and confirmed the decision remained unanswered. `tests/workspace_unavailable.py` rejected malformed decision references in both views; its other checks cover unavailable and ambiguous message references. `tests/history_terminal.py`, `tests/terminal_pty.py`, and `tests/skill_smoke.py` passed, as did `cargo test --locked -- --test-threads=1` and a locked binary build. These local checks do not establish remote workspace support or representative operator acceptance; L-06 remains open.
+
+### Seen-state terminal regressions (SYS-150, 2026-12-12)
+
+`tests/seen_decision_terminal.py` and `tests/seen_inbox_notice_terminal.py` passed at 40 and 100 columns on local PTYs: decision queue and detail and notice queue omit seen badges while decision unseen/seen/changed state and notice unseen/seen state persist across terminal restart. Inbox seen badges remain visible. `tests/seen_history_terminal.py` also passed. These checks do not establish service-restart persistence, every unavailable-state presentation, or the separate V2 seen-state acceptance; T-159 remains open.
