@@ -2818,3 +2818,7 @@ An intermittent correction-terminal exit was reproduced as a panic when an earli
 ### External editor interruption (local verification)
 
 `external_editor_signals.py` sent SIGINT and SIGTERM to the terminal while a directly launched editor process was running; both stopped and reaped that process, restored terminal settings and removed the draft file without submitting. `external_editor_terminal.py`, `terminal_signals.py`, `terminal_pty.py`, `skill_smoke.py`, and `cargo test --locked -- --test-threads=1` passed. Attempts to automate a Vim round trip in the pseudo-terminal did not complete, so real-editor compatibility remains unverified. Descendant process trees, uncatchable termination, other platforms and representative operator acceptance remain open.
+
+### Vim external editor in tmux (local verification)
+
+`external_editor_vim_tmux.py` used installed Vim in an isolated tmux server to edit and save an instruction draft, then exited a second edit with `:cq` and confirmed the prior draft was retained. The first test assertion confused the existing discard hint with discarded text; the corrected check passed. This resolves the earlier pseudo-terminal Vim attempt locally; other editor and terminal combinations, abrupt termination and representative operator acceptance remain open.

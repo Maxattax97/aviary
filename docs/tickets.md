@@ -96,7 +96,7 @@ These are later-release discovery and implementation outlines. See [traceability
 | L-15 | P1 | L-14 | Design and test multi-user isolation across listing, retrieval and modification, including direct identifiers. | SYS-037 / T-037; US-055 | V3; L-13, L-14; account and sharing design open |
 | L-16 | P2 | P-10.3 | Design per-message overrides for the generated compose identity, channel and recipient, preserving safe retries and clear routing. | US-057; SYS-119 / T-128 | Local terminal editing, full routing review and unchanged retry implemented; broader acceptance open. |
 | L-17 | P1 | V1-24 | Define seen/new/changed semantics, persistence and operator controls without confusing arrivals with unread state. | US-070; SYS-120 / T-129 | [Candidate design](operator-seen-design.md), revision/marker storage and provisional terminal controls; live terminal, race and broader verification remain open. |
-| L-18 | P3 | V1-30 | Design preferred-editor integration for substantial text, including failure and unsent-draft handling. | US-071; SYS-121 / T-130 | Local Ctrl-X external editor integration for instruction, reply and custom-answer drafts; broader editor and operator acceptance open. V3; V1-09, V1-30 |
+| L-18 | P3 | V1-30 | Design preferred-editor integration for substantial text, including failure and unsent-draft handling. | US-071; SYS-121 / T-130 | Local Ctrl-X integration exercised for instruction, reply and custom-answer drafts; Vim save/cancel exercised for an instruction in isolated tmux. Broader editor and operator acceptance open. V3; V1-09, V1-30 |
 
 ## Workflow follow-up
 
