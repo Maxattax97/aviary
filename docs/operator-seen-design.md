@@ -121,5 +121,6 @@ read in T-129. The revision and marker store continues to support that work.
 The terminal now offers a separate `!` inspection-state review, leaving the
 ordinary decision and notice queues without badges. Rows expose unseen, seen
 and changed labels and open the existing history snapshot for explicit marking.
+The optional `u` filter requests unseen and changed records before pagination.
 The local prototype still needs the full race, failure and representative
 operator checks above before L-17 acceptance.

@@ -35,6 +35,12 @@ def main():
             terminal.send("q")
             terminal.expect("Inspection states:")
             terminal.expect("seen · Decision a: First review decision")
+            terminal.send("u")
+            terminal.expect("Inspection states (unseen/changed)")
+            filtered = terminal.expect("unseen · Decision b: Second review decision")
+            assert b"First review decision" not in filtered
+            terminal.send("u")
+            terminal.expect("seen · Decision a: First review decision")
             terminal.send("\x1b")
             terminal.expect("First review decision")
             terminal.quit()
@@ -43,11 +49,61 @@ def main():
         items = service.call({"op": "operator_review_page"})["items"]
         assert items[0]["state"] == "seen" and items[1]["state"] == "unseen"
         for i in range(26):
-            service.call({"op": "submit", "request": {"identity": f"review-page-{i}", "agent": "a", "question": f"Review page {i}", "options": []}})
+            page_id = service.call({"op": "submit", "request": {"identity": f"review-page-{i}", "agent": "a", "question": f"Review page {i}", "options": []}})["id"]
+            version = service.call({"op": "operator_seen_state", "kind": "decision", "id": page_id})["revision"]
+            service.call({"op": "mark_operator_seen", "kind": "decision", "id": page_id, "revision": version})
         page = service.call({"op": "operator_review_page"})
         assert len(page["items"]) == 25 and page["next_after"] is not None
         next_page = service.call({"op": "operator_review_page", "after": page["next_after"]})
         assert next_page["items"] and next_page["items"][0]["id"] != page["items"][-1]["id"]
+        pending = service.call({"op": "operator_review_page", "attention_only": True})
+        assert pending["attention_filter_applied"] is True
+        assert [(item["kind"], item["id"]) for item in pending["items"]] == [("decision", second), ("message", visible), ("notice", notice)]
+        assert pending["next_after"] is None and all(item["state"] != "seen" for item in pending["items"])
+    with Service() as service:
+        first = service.call({"op": "submit", "request": {"identity": "filtered-first", "agent": "a", "question": "Filtered first", "options": []}})["id"]
+        service.call({"op": "submit", "request": {"identity": "filtered-second", "agent": "b", "question": "Filtered second", "options": []}})
+        with Terminal(service) as terminal:
+            terminal.expect("Filtered first")
+            terminal.send("!")
+            terminal.expect("unseen · Decision a: Filtered first")
+            terminal.send("u")
+            terminal.expect("Inspection states (unseen/changed)")
+            terminal.expect("unseen · Decision a: Filtered first")
+            terminal.send("\r")
+            terminal.expect("History | decisions")
+            terminal.send("V")
+            terminal.expect("Filtered first")
+            terminal.send("S")
+            service.wait_for(lambda: service.call({"op": "operator_seen_state", "kind": "decision", "id": first})["state"] == "seen", "filtered item marked")
+            terminal.send("q")
+            terminal.expect("unseen · Decision b: Filtered second")
+            terminal.send("\x1b")
+            terminal.expect("Filtered first")
+            terminal.quit()
+    with Service() as service:
+        ids = [service.call({"op": "submit", "request": {"identity": f"filtered-page-{i}", "agent": "a", "question": f"Filtered page {i:02}", "options": []}})["id"] for i in range(26)]
+        with Terminal(service) as terminal:
+            terminal.expect("Filtered page 00")
+            terminal.send("!")
+            terminal.expect("Inspection states:")
+            terminal.expect("unseen · Decision a: Filtered page 00")
+            terminal.send("u")
+            terminal.expect("Inspection states (unseen/changed)")
+            terminal.expect("unseen · Decision a: Filtered page 00")
+            terminal.send("n")
+            terminal.expect("Filtered page 25")
+            terminal.send("\r")
+            terminal.expect("History | decisions")
+            terminal.send("V")
+            terminal.expect("Filtered page 25")
+            terminal.send("S")
+            service.wait_for(lambda: service.call({"op": "operator_seen_state", "kind": "decision", "id": ids[25]})["state"] == "seen", "last filtered item marked")
+            terminal.send("q")
+            terminal.expect("Filtered page 00")
+            terminal.send("\x1b")
+            terminal.expect("Filtered page 00")
+            terminal.quit()
     print("Inspection review states, explicit marking, restart and pagination passed")
 
 

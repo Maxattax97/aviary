@@ -2370,6 +2370,7 @@ struct SearchView {
     query: String,
     source_exact: Option<String>,
     operator_review: bool,
+    review_attention_only: bool,
     cursor: usize,
     selection_anchor: Option<usize>,
     editing: bool,
@@ -2397,6 +2398,15 @@ impl SearchView {
                 self.selected = position;
                 self.refresh_target = None;
                 self.refresh_pages = 0;
+                self.select_last = false;
+                self.page = Some(page);
+                self.error = None;
+                return None;
+            }
+            if self.operator_review && self.review_attention_only {
+                self.refresh_target = None;
+                self.refresh_pages = 0;
+                self.selected = 0;
                 self.select_last = false;
                 self.page = Some(page);
                 self.error = None;
@@ -2585,9 +2595,13 @@ async fn fetch_search(
     after: Option<SearchCursor>,
     source_exact: Option<String>,
     operator_review: bool,
+    review_attention_only: bool,
 ) -> Result<SearchPage> {
     let operation = match (&source_exact, operator_review) {
-        (_, true) => Operation::OperatorReviewPage { after },
+        (_, true) => Operation::OperatorReviewPage {
+            after,
+            attention_only: review_attention_only,
+        },
         (Some(source), false) => Operation::SourceRecordsPage {
             source: source.clone(),
             after,
@@ -2595,6 +2609,17 @@ async fn fetch_search(
         (None, false) => Operation::SearchRecords { query, after },
     };
     let value = network::call_with_timeout(address, &operation, READ_TIMEOUT_MS).await?;
+    if operator_review
+        && review_attention_only
+        && value
+            .get("attention_filter_applied")
+            .and_then(serde_json::Value::as_bool)
+            != Some(true)
+    {
+        return Err(crate::error::AppError::Task(
+            "Inspection filter unavailable; upgrade the service".into(),
+        ));
+    }
     if source_exact.as_ref().is_some_and(|source| {
         value.get("source").and_then(serde_json::Value::as_str) != Some(source.as_str())
     }) {
@@ -2645,6 +2670,7 @@ async fn fetch_search(
             item.id <= 0
                 || (operator_review
                     && !matches!(item.context.as_str(), "unseen" | "seen" | "changed"))
+                || (operator_review && review_attention_only && item.context == "seen")
                 || after.is_some_and(|cursor| key(item) <= (cursor.kind.rank(), cursor.id))
         })
         || page.items.windows(2).any(|pair| {
@@ -6293,11 +6319,23 @@ impl View {
                     KeyCode::Char('e') => {
                         search.source_exact = None;
                         search.operator_review = false;
+                        search.review_attention_only = false;
                         search.editing = true;
                         search.refresh_target = None;
                         search.refresh_pages = 0;
                         search.cursor = search.query.graphemes(true).count();
                         search.selection_anchor = None;
+                    }
+                    KeyCode::Char('u') if search.operator_review => {
+                        search.review_attention_only = !search.review_attention_only;
+                        search.after = None;
+                        search.previous.clear();
+                        search.selected = 0;
+                        search.refresh_target = None;
+                        search.refresh_pages = 0;
+                        search.error = None;
+                        search.loading = true;
+                        return Action::LoadSearch(search.query.clone(), None);
                     }
                     KeyCode::Char('R') if search.error.is_some() => {
                         search.loading = true;
@@ -7594,8 +7632,9 @@ pub async fn terminal(address: &str, stale_after: u64) -> Result<()> {
                         let query = search.query.clone();
                         let source = search.source_exact.clone();
                         let review = search.operator_review;
+                        let attention = search.review_attention_only;
                         let after = search.after;
-                        search_task = Some(tokio::spawn(async move { fetch_search(&address, query, after, source, review).await }));
+                        search_task = Some(tokio::spawn(async move { fetch_search(&address, query, after, source, review, attention).await }));
                     } else {
                         search.loading = false;
                         search.error = Some("Connection unavailable; reconnect or press R to retry".into());
@@ -7852,12 +7891,25 @@ pub async fn terminal(address: &str, stale_after: u64) -> Result<()> {
                 if let Some(search) = &mut view.search {
                     match result {
                         Ok(page) => {
+                            if search.operator_review && search.review_attention_only && page.items.is_empty() && search.after.is_some() {
+                                search.after = None;
+                                search.previous.clear();
+                                search.selected = 0;
+                                search.refresh_target = None;
+                                search.refresh_pages = 0;
+                                search.loading = true;
+                                let address = address.to_owned();
+                                search_task = Some(tokio::spawn(async move { fetch_search(&address, String::new(), None, None, true, true).await }));
+                                display(&mut screen, &mut view)?;
+                                continue;
+                            }
                             if let Some(next) = search.accept_page(page) {
                                 let address = address.to_owned();
                                 let query = search.query.clone();
                                 let source = search.source_exact.clone();
                                 let review = search.operator_review;
-                                search_task = Some(tokio::spawn(async move { fetch_search(&address, query, Some(next), source, review).await }));
+                                let attention = search.review_attention_only;
+                                search_task = Some(tokio::spawn(async move { fetch_search(&address, query, Some(next), source, review, attention).await }));
                             }
                         }
                         Err(error) => { search.loading = false; search.wrap_scan = None; search.page = None; search.error = Some(error.to_string()); }
@@ -8188,7 +8240,8 @@ pub async fn terminal(address: &str, stale_after: u64) -> Result<()> {
                         let address = address.to_owned();
                         let source = view.search.as_ref().and_then(|search| search.source_exact.clone());
                         let review = view.search.as_ref().is_some_and(|search| search.operator_review);
-                        search_task = Some(tokio::spawn(async move { fetch_search(&address, query, after, source, review).await }));
+                        let attention = view.search.as_ref().is_some_and(|search| search.review_attention_only);
+                        search_task = Some(tokio::spawn(async move { fetch_search(&address, query, after, source, review, attention).await }));
                         display(&mut screen, &mut view)?;
                     },
                     Action::CloseSearch => {
@@ -10197,7 +10250,9 @@ Custom: Enter submits; Ctrl-X editor; Ctrl-W transcribe; Shift-arrows select; Ct
                         Constraint::Length(2),
                     ])
                     .split(area);
-                let prefix = if search.operator_review {
+                let prefix = if search.operator_review && search.review_attention_only {
+                    "Inspection states (unseen/changed): "
+                } else if search.operator_review {
                     "Inspection states: "
                 } else if search.source_exact.is_some() {
                     "Source records: "
@@ -10318,6 +10373,8 @@ Custom: Enter submits; Ctrl-X editor; Ctrl-W transcribe; Shift-arrows select; Ct
                 frame.render_widget(
                     Paragraph::new(if search.editing {
                         "Enter search · Esc cancel"
+                    } else if search.operator_review {
+                        "↑↓ select · Enter open · n/p pages\nu unseen/changed · Esc close"
                     } else {
                         "↑↓ select · Enter open · n/p pages\ne edit · Esc close"
                     }),

@@ -2982,3 +2982,7 @@ The Rust selection test exercises an emptied notice page, preserves a non-last s
 ### Separate inspection-state review (SYS-120, 2026-12-12)
 
 `tests/operator_review_terminal.py` passed local unseen/changed review, operator-addressed message scoping, no marking from listing, explicit snapshot marking, restart and cursor pagination. Decision and notice badge-removal checks, terminal search, the serialized locked Rust suite, `tests/terminal_pty.py` and `tests/skill_smoke.py` passed. Pages are independent snapshots; concurrent update versus mark, unavailable reads across each kind, remote and representative operator acceptance remain open under T-129.
+
+### Filtered inspection-state review (SYS-120, 2026-12-12)
+
+`tests/operator_review_terminal.py` passed local server-side unseen/changed filtering ahead of pagination, toggling, removal after explicit marking, empty later-page recovery and restart. `tests/operator_review_compat.py` verified that an older-style response without filter confirmation is rejected. The initial combined run sent a key before loading completed; after the test waited for a row, it passed. Terminal search, the serialized locked Rust suite, `tests/terminal_pty.py` and `tests/skill_smoke.py` passed. Full race, remote and representative operator acceptance remain open.

@@ -12,6 +12,7 @@ impl Storage {
     pub(super) async fn operator_review_page(
         &self,
         after: Option<crate::protocol::SearchCursor>,
+        attention_only: bool,
     ) -> Result<Value> {
         if after.is_some_and(|cursor| cursor.id <= 0) {
             return Err(AppError::InvalidRequest);
@@ -31,9 +32,10 @@ WHERE ((v.kind='decision' AND d.id IS NOT NULL) OR (v.kind='notice' AND n.id IS 
  OR (v.kind='message' AND m.id IS NOT NULL AND EXISTS(SELECT 1 FROM message_recipients r WHERE r.message_id=m.id AND r.participant='operator')))
  AND (CASE v.kind WHEN 'decision' THEN 0 WHEN 'message' THEN 1 ELSE 2 END > ?1
  OR (CASE v.kind WHEN 'decision' THEN 0 WHEN 'message' THEN 1 ELSE 2 END = ?1 AND v.record_id > ?2))
+ AND (?3 = 0 OR v.seen_revision IS NULL OR v.seen_revision < v.revision)
 ORDER BY CASE v.kind WHEN 'decision' THEN 0 WHEN 'message' THEN 1 ELSE 2 END,v.record_id
 LIMIT 26
-"#).bind(rank).bind(after_id).fetch(&self.pool);
+"#).bind(rank).bind(after_id).bind(attention_only).fetch(&self.pool);
         let mut page = PageBuilder::new(0);
         let mut count = 0;
         let mut last = None;
@@ -46,12 +48,18 @@ LIMIT 26
                 Some(_) => "changed",
             };
             if count == 25 || !page.push(json!({"kind":kind,"id":id,"sender":source,"body":preview,"context":state,"state":state,"revision":revision,"seen_revision":seen_revision}))? {
-                return Ok(json!({"items":page.items,"next_after":last}));
+                let mut result = json!({"items":page.items,"next_after":last});
+                if attention_only { result["attention_filter_applied"] = json!(true); }
+                return Ok(result);
             }
             last = Some(json!({"kind":kind,"id":id}));
             count += 1;
         }
-        Ok(json!({"items":page.items,"next_after":null}))
+        let mut result = json!({"items":page.items,"next_after":null});
+        if attention_only {
+            result["attention_filter_applied"] = json!(true);
+        }
+        Ok(result)
     }
 }
 

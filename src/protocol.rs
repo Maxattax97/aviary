@@ -166,6 +166,8 @@ pub enum Operation {
     OperatorReviewPage {
         #[serde(default)]
         after: Option<SearchCursor>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        attention_only: bool,
     },
     OperatorRecordSnapshot {
         kind: HistoryKind,
