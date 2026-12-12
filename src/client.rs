@@ -487,7 +487,39 @@ async fn fetch_notices(address: &str, offset: usize) -> Result<NoticePage> {
     Ok(page)
 }
 
-async fn fetch_operator_inbox(address: &str, offset: usize) -> Result<InboxPage> {
+async fn fetch_operator_inbox(address: &str, offset: usize, pending: bool) -> Result<InboxPage> {
+    if pending {
+        let mut response = network::call_with_timeout(
+            address,
+            &Operation::PendingInboxPage {
+                participant: "operator".into(),
+                offset,
+            },
+            READ_TIMEOUT_MS,
+        )
+        .await?;
+        let items = response
+            .get_mut("messages")
+            .and_then(serde_json::Value::as_array_mut)
+            .ok_or(crate::error::AppError::InvalidFrame)?;
+        for item in items {
+            let object = item
+                .as_object_mut()
+                .ok_or(crate::error::AppError::InvalidFrame)?;
+            let state = object
+                .remove("state")
+                .ok_or(crate::error::AppError::InvalidFrame)?;
+            if !matches!(state.as_str(), Some("unread" | "read")) {
+                return Err(crate::error::AppError::InvalidFrame);
+            }
+            object.insert("recipient_state".into(), state);
+        }
+        let page: InboxPage = serde_json::from_value(response)?;
+        if page.next_offset.is_some_and(|next| next <= offset) {
+            return Err(crate::error::AppError::InvalidFrame);
+        }
+        return Ok(page);
+    }
     let page: InboxPage = serde_json::from_value(
         network::call_with_timeout(
             address,
@@ -3085,6 +3117,7 @@ struct View {
     notice_next: Option<usize>,
     notice_select_last: Option<bool>,
     inbox_view: bool,
+    inbox_pending: bool,
     inbox_loaded: bool,
     inbox_offset: usize,
     inbox_previous: Vec<usize>,
@@ -3562,6 +3595,7 @@ impl View {
             notice_next: None,
             notice_select_last: None,
             inbox_view: false,
+            inbox_pending: false,
             inbox_loaded: false,
             inbox_offset: 0,
             inbox_previous: Vec::new(),
@@ -5372,6 +5406,18 @@ impl View {
         }
         if self.inbox_view {
             match key.code {
+                KeyCode::Char('U') => {
+                    self.inbox_pending = !self.inbox_pending;
+                    self.inbox_offset = 0;
+                    self.inbox_previous.clear();
+                    self.inbox_next = None;
+                    self.inbox.clear();
+                    self.inbox_current = 0;
+                    self.inbox_page = 0;
+                    self.inbox_loaded = false;
+                    self.inbox_select_last = None;
+                    return Action::ReloadInbox;
+                }
                 KeyCode::Char(state @ ('R' | 'D'))
                     if self.inbox_loaded
                         && !self.connection_unavailable
@@ -6381,6 +6427,7 @@ pub async fn terminal(address: &str, stale_after: u64) -> Result<()> {
                     let request_filter = view.request_filter;
                     let inbox_view = view.inbox_view;
                     let inbox_offset = view.inbox_offset;
+                    let inbox_pending = view.inbox_pending;
                     let notice_offset = view.notice_offset;
                     let resurfacing = view.resurfacing;
                     let current_generation = generation;
@@ -6395,7 +6442,7 @@ pub async fn terminal(address: &str, stale_after: u64) -> Result<()> {
                                 }
                             },
                             fetch_notices(&address, notice_offset),
-                            async { if inbox_view { Some(fetch_operator_inbox(&address, inbox_offset).await) } else { None } },
+                            async { if inbox_view { Some(fetch_operator_inbox(&address, inbox_offset, inbox_pending).await) } else { None } },
                             fetch_decision_count(&address),
                         );
                         (current_generation, inbox_view, result)
@@ -7724,7 +7771,7 @@ Projects: managed records with status and priority, possibly linked to decisions
 Shared work: claimable queue items; multiple agents may contribute
 Independent work: reported work outside projects and the shared queue
 / search retained records
-Inbox: Tab focus; arrows move; S mark seen; R read; D handled; A handle with reply; r reply
+Inbox: Tab focus; U toggles unhandled; arrows move; S mark seen; R read; D handled; A handle with reply; r reply
 Notices: Tab focus; arrows move; S mark seen; d dismiss; f Reply
 History: {} selected; {} lookup; 1-3 sections; 4 recipients/corrections; 5 timeline; V record; S seen
 Decision history: C corrects the original answer without undoing it
@@ -8976,7 +9023,11 @@ fn display_queue_at<B: Backend>(
             })
             .unwrap_or_else(|| "No messages".into());
         (
-            "Operator inbox",
+            if view.inbox_pending {
+                "Operator inbox · unhandled"
+            } else {
+                "Operator inbox"
+            },
             "Messages",
             item.map(|i| format!("Message #{}", i.id))
                 .unwrap_or_else(|| "Message".into()),
@@ -9549,7 +9600,14 @@ fn display_queue_at<B: Backend>(
                         format!("Decisions: {count} · S seen · d dismiss · ?")
                     }
                 } else {
-                    format!("Decisions: {count} · S seen · Tab · ?")
+                    format!(
+                        "U {} · Decisions: {count} · Tab · ?",
+                        if view.inbox_pending {
+                            "all"
+                        } else {
+                            "unhandled"
+                        }
+                    )
                 }
             } else if view.resurfacing {
                 view.current().map_or_else(
