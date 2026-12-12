@@ -2970,3 +2970,7 @@ After two timeouts at the notice-dismissal assertion, `tests/terminal_pty.py` wa
 ### Notice page fallback (SYS-147, 2026-12-12)
 
 The Rust selection test exercises an emptied notice page, preserves a non-last selected notice on the fallback page, rejects dismissal while loading with a retry message, and targets that same notice once loaded. The serialized locked Rust suite, `tests/notice_order.py`, `tests/terminal_pty.py` and `tests/skill_smoke.py` passed locally. This addresses a reproduced selection invariant; it does not establish that every cause of the previously intermittent terminal smoke timeout is resolved. A selected notice that moves beyond the fallback page is not searched for.
+
+### Capability listener observation (SYS-130, 2026-12-12)
+
+`tests/capability_presence.py` exercised opt-in participant listener observations, unknown group and absent-listener states, default response compatibility, disconnect, restart and the independent Python client. `tests/capability_discovery.py`, `tests/listener_presence.py`, the serialized locked Rust suite, `tests/terminal_pty.py` and `tests/skill_smoke.py` passed locally. Observations are unauthenticated connection evidence, not verified availability; remote and representative acceptance remain open.

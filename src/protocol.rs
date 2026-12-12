@@ -86,6 +86,8 @@ pub enum Operation {
         capability: String,
         #[serde(default)]
         offset: usize,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        observe_listener: bool,
     },
     SetSourceFeedback {
         identity: String,

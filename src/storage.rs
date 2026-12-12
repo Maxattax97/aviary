@@ -572,9 +572,9 @@ impl Storage {
                 self.publish_capabilities(identity, kind, name, capabilities)
                     .await
             }
-            Operation::DiscoverCapabilities { capability, offset } => {
-                self.discover_capabilities(capability, offset).await
-            }
+            Operation::DiscoverCapabilities {
+                capability, offset, ..
+            } => self.discover_capabilities(capability, offset).await,
             Operation::SetSourceFeedback {
                 identity,
                 source,

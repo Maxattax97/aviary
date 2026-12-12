@@ -44,9 +44,10 @@ def main():
     publish = sub.add_parser("publish", help="publish one capability declaration")
     for name in ("identity", "participant", "capability"):
         publish.add_argument(name)
-    discover = sub.add_parser("discover", help="list exact capability declarations; presence is unknown")
+    discover = sub.add_parser("discover", help="list exact capability declarations and optional listener observations")
     discover.add_argument("capability")
     discover.add_argument("--offset", type=int, default=0)
+    discover.add_argument("--observe-listener", action="store_true", help="request transient participant listener evidence")
     delegate = sub.add_parser("delegate", help="submit a direct work request")
     for name in ("identity", "channel", "sender", "recipient", "work_key", "capability", "task"):
         delegate.add_argument(name)
@@ -68,7 +69,10 @@ def main():
             if result.get("kind") != "participant" or result.get("name") != args.participant or result.get("capabilities") != [args.capability]:
                 raise RuntimeError("mismatched declaration receipt; acceptance unknown, retry unchanged")
         elif args.command == "discover":
-            result = read_page(client, {"op":"discover_capabilities", "capability":args.capability}, "matches", args.offset)
+            operation = {"op":"discover_capabilities", "capability":args.capability}
+            if args.observe_listener:
+                operation["observe_listener"] = True
+            result = read_page(client, operation, "matches", args.offset)
         elif args.command == "delegate":
             result = client.call({"op":"delegate_work", "delegation":{"identity":args.identity, "channel":args.channel, "sender":args.sender, "recipient":args.recipient, "work_key":args.work_key, "capability":args.capability, "task":args.task}})
             message_receipt(result)

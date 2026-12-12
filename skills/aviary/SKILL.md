@@ -22,6 +22,11 @@ identity for each changed snapshot and retry an uncertain report unchanged.
 `discover_capabilities` finds exact, case-sensitive matches across bounded
 pages. An empty snapshot withdraws earlier capabilities. Declarations do not
 prove presence, authority or successful delivery; availability is unknown.
+On a compatible service, set `observe_listener:true` to request a separate
+participant `listener_observation` of `observed` or `unknown`. An observation
+is an unauthenticated, potentially stale inbox subscription, not proof of
+availability, delivery or action; groups remain unknown. Older services reject
+the opt-in field, so omit it when using them.
 See `aviary skill --reference` for operation shapes and limits.
 
 To delegate work directly, use `delegate_work` with the channel, sender,

@@ -348,6 +348,13 @@ pub async fn serve(database_path: &str, address: &str, ready: bool) -> Result<()
                 ..
             }
         );
+        let observe_discovery = matches!(
+            &request.operation,
+            Operation::DiscoverCapabilities {
+                observe_listener: true,
+                ..
+            }
+        );
         let observe_listener = matches!(
             &request.operation,
             Operation::SendMessage {
@@ -486,6 +493,26 @@ pub async fn serve(database_path: &str, address: &str, ready: bool) -> Result<()
         let accepted = result.is_ok();
         let result = match result {
             Ok(mut value) => {
+                if observe_discovery {
+                    inbox_subscribers.retain(|peer, _| socket.has_peer(peer.as_ref()));
+                    if let Some(matches) = value.get_mut("matches").and_then(Value::as_array_mut) {
+                        for item in matches {
+                            let observed =
+                                item.get("kind").and_then(Value::as_str) == Some("participant")
+                                    && item.get("name").and_then(Value::as_str).is_some_and(
+                                        |name| {
+                                            inbox_subscribers.values().any(|label| label == name)
+                                        },
+                                    );
+                            if let Some(object) = item.as_object_mut() {
+                                object.insert(
+                                    "listener_observation".into(),
+                                    json!(if observed { "observed" } else { "unknown" }),
+                                );
+                            }
+                        }
+                    }
+                }
                 if observe_listener {
                     inbox_subscribers.retain(|peer, _| socket.has_peer(peer.as_ref()));
                     let labels: HashSet<String> = inbox_subscribers.values().cloned().collect();
