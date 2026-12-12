@@ -81,6 +81,10 @@ pub enum Operation {
         #[serde(default)]
         offset: usize,
     },
+    UnansweredMessagesPage {
+        #[serde(default)]
+        offset: usize,
+    },
     DelegateWork {
         delegation: DelegationRequest,
     },

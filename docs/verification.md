@@ -2726,3 +2726,7 @@ L-10.1 remains OPEN.
 ### Graphical answer recovery (2026-12-12)
 
 `xvfb-run -a python3 tests/operator_gui.py` passed local graphical list, explicit suggested/custom answers and refresh. It also simulated a lost receipt after a real committed answer, verified resubmission controls were disabled, and recovered the recorded answer through the status button. A separate simulated interrupted send returned pending and displayed that the earlier submission could still complete. `python3 tests/operator_reference.py` passed. This is not remote or representative operator acceptance; L-12 remains open.
+
+### Communication visibility (2026-12-12)
+
+`xvfb-run -a python3 tests/communication_visibility.py` passed local unanswered direct-message listing, explicit participant failure notice display, origin/context inspection, response removal, restart and 101-item paging. `tests/operator_gui.py`, `cargo test --locked -- --test-threads=1`, `tests/terminal_pty.py` and `tests/skill_smoke.py` passed locally. A missing response is not a delivery failure; notices are self-reports. The terminal has no unanswered-message view yet, and remote and representative acceptance remain open. L-09.2 / T-141 are not certified.

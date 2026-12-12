@@ -372,6 +372,9 @@ impl Storage {
             Operation::DiscoverCapabilities { capability, offset } => {
                 self.discover_capabilities(capability, offset).await
             }
+            Operation::UnansweredMessagesPage { offset } => {
+                self.unanswered_messages_page(offset).await
+            }
             Operation::DelegateWork { delegation } => self.delegate_work(delegation).await,
             Operation::RespondDelegation { response } => self.respond_delegation(response).await,
             Operation::OperatorSeenState { kind, id } => self.operator_seen_state(kind, id).await,
@@ -1652,6 +1655,21 @@ impl Storage {
         .await?
         .ok_or(AppError::RequestNotFound)?;
         Ok(json!({"id":id,"source":{"kind":kind,"id":source_id}}))
+    }
+
+    async fn unanswered_messages_page(&self, offset: usize) -> Result<Value> {
+        let sql_offset = i64::try_from(offset).map_err(|_| AppError::InvalidRequest)?;
+        let mut rows = sqlx::query_as::<_, (i64, String)>("SELECT m.id, m.payload FROM messages m WHERE json_extract(m.payload, '$.expects_reply') = 1 AND json_extract(m.payload, '$.target.kind') = 'participant' AND NOT EXISTS (SELECT 1 FROM message_responses r WHERE r.request_id=m.id) ORDER BY m.id LIMIT 101 OFFSET ?")
+            .bind(sql_offset).fetch(&self.pool);
+        let mut page = PageBuilder::new(offset);
+        let mut count = 0;
+        while let Some((id, payload)) = rows.try_next().await? {
+            if count == 100 || !page.push(json!({"id":id, "message":serde_json::from_str::<Message>(&payload)?, "state":"awaiting_response"}))? {
+                return Ok(page.finish("messages", true));
+            }
+            count += 1;
+        }
+        Ok(page.finish("messages", false))
     }
 
     async fn send_message(&self, message: Message) -> Result<Value> {

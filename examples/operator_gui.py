@@ -14,6 +14,7 @@ class OperatorApp:
         self.root, self.address = root, address
         self.events = queue.Queue()
         self.items = []
+        self.mode = "decisions"
         self.current = None
         self.offset = 0
         self.next_offset = None
@@ -25,6 +26,12 @@ class OperatorApp:
         outer.pack(fill="both", expand=True)
         toolbar = ttk.Frame(outer)
         toolbar.pack(fill="x")
+        self.decisions_button = ttk.Button(toolbar, text="Decisions", command=lambda: self.set_mode("decisions"))
+        self.decisions_button.pack(side="left")
+        self.waiting_button = ttk.Button(toolbar, text="Awaiting replies", command=lambda: self.set_mode("waiting"))
+        self.waiting_button.pack(side="left")
+        self.notices_button = ttk.Button(toolbar, text="Notices", command=lambda: self.set_mode("notices"))
+        self.notices_button.pack(side="left")
         self.refresh_button = ttk.Button(toolbar, text="Refresh", command=self.refresh)
         self.refresh_button.pack(side="left")
         self.previous_button = ttk.Button(toolbar, text="First page", command=self.previous)
@@ -39,7 +46,8 @@ class OperatorApp:
         right = ttk.Frame(content)
         content.add(left, weight=1)
         content.add(right, weight=3)
-        ttk.Label(left, text="Pending decisions").pack(anchor="w")
+        self.list_title = tk.StringVar(value="Pending decisions")
+        ttk.Label(left, textvariable=self.list_title).pack(anchor="w")
         self.listbox = tk.Listbox(left, exportselection=False)
         self.listbox.pack(fill="both", expand=True)
         self.listbox.bind("<<ListboxSelect>>", self.select)
@@ -101,7 +109,7 @@ class OperatorApp:
 
     def update_controls(self):
         locked = self.busy or self.unknown_id is not None
-        for widget in (self.refresh_button, self.listbox, self.options, self.custom):
+        for widget in (self.decisions_button, self.waiting_button, self.notices_button, self.refresh_button, self.listbox, self.options, self.custom):
             widget.configure(state="disabled" if locked else "normal")
         self.previous_button.configure(state="normal" if not locked and self.offset > 0 else "disabled")
         self.next_button.configure(state="normal" if not locked and self.next_offset is not None else "disabled")
@@ -110,21 +118,42 @@ class OperatorApp:
         self.answer_button.configure(state=state)
         self.custom_button.configure(state=state)
 
+    def set_mode(self, mode):
+        if self.busy or self.unknown_id is not None:
+            return
+        if self.mode != mode:
+            self.mode = mode
+            self.items = []
+            self.current = None
+            self.offset = 0
+            self.next_offset = None
+            self.listbox.delete(0, "end")
+            self.options.delete(0, "end")
+            self.custom.delete(0, "end")
+            self.show_detail("")
+            self.list_title.set({"decisions": "Pending decisions", "waiting": "Awaiting responses (not delivery failures)", "notices": "Open notices"}[mode])
+            self.update_controls()
+        self.load_page(0)
+
     def load_page(self, offset):
         def loaded(result):
             self.offset = offset
             self.next_offset = result["next_offset"]
-            self.items = result["requests"]
+            field = {"decisions": "requests", "waiting": "messages", "notices": "notices"}[self.mode]
+            self.items = result[field]
+            self.list_title.set({"decisions": "Pending decisions", "waiting": "Awaiting responses (not delivery failures)", "notices": "Open notices"}[self.mode])
             self.current = None
             self.listbox.delete(0, "end")
             self.options.delete(0, "end")
             self.custom.delete(0, "end")
             self.show_detail("")
             for item in self.items:
-                request = item["request"]
-                self.listbox.insert("end", f'{item["id"]}: {request["question"]}')
-            self.status.set(f'{len(self.items)} decisions on this page; pages can change')
-        self.submit({"op": "decision_queue", "offset": offset}, loaded)
+                text = (item["request"]["question"] if self.mode == "decisions" else
+                        item["message"]["body"] if self.mode == "waiting" else item["notice"]["work"])
+                self.listbox.insert("end", f'{item["id"]}: {text}')
+            self.status.set(f'{len(self.items)} records on this page; pages can change')
+        op = {"decisions": "decision_queue", "waiting": "unanswered_messages_page", "notices": "notices_page"}[self.mode]
+        self.submit({"op": op, "offset": offset}, loaded)
 
     def refresh(self):
         self.load_page(0)
@@ -148,6 +177,20 @@ class OperatorApp:
         if self.busy or self.unknown_id is not None or not selection:
             return
         selected_item = self.items[selection[0]]
+        if self.mode != "decisions":
+            self.current = None
+            self.options.delete(0, "end")
+            if self.mode == "waiting":
+                message = selected_item["message"]
+                target = message["target"]["name"]
+                self.show_detail(f'Awaiting response (delivery status unknown)\n\nFrom: {message["sender"]}\nTo: {target}\nChannel: {message["channel"]}\n\nMessage:\n{message["body"]}\n\nContext:\n{message.get("context") or "(none)"}')
+                self.status.set("No response is recorded; this does not establish a delivery failure")
+            else:
+                notice = selected_item["notice"]
+                self.show_detail(f'Notice from: {notice["agent"]}\n\nWork:\n{notice["work"]}\n\nResult:\n{notice["result"]}')
+                self.status.set("Notice is a participant report; it is not independently verified")
+            self.update_controls()
+            return
         if self.current is None or self.current["id"] != selected_item["id"]:
             self.custom.delete(0, "end")
         self.current = selected_item

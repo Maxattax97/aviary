@@ -68,6 +68,15 @@ When a decision concerns an existing managed project, associate it when that con
 
 An answer may later receive a linked correction. Keep a separate last-processed correction ID for this service and requester label. Read `corrections_page` with `recipient` and `after`, or use `aviary wait-correction ADDRESS PARTICIPANT --after ID` after draining the page. Process each correction in ID order and explicitly call `acknowledge_correction` with its ID, your participant label and a fresh action identity; retain and retry that same identity and payload after an uncertain acknowledgment. Advance the cursor only after processing and resolving the acknowledgment. Reads do not acknowledge, and acknowledgment does not prove that an external action was changed or reversed. The original answer remains retrievable. Older clients do not discover corrections automatically; use the matching upgraded service and CLI. See `aviary skill --reference` for the operation shapes.
 
+Operators can inspect `unanswered_messages_page` for direct messages awaiting
+a response. Absence of a response is not evidence of delivery failure. When a
+sender has a concrete known rejection, it can use `submit_notice` to report
+it to the operator with sender, recipient, work context and the observed
+reason; identify it as a reported delivery failure. Do not label a timeout or
+lost acknowledgment as a confirmed rejection: retain and retry the original
+identity. A notice is a participant's report, not independent proof. A report
+can be submitted only when the service is reachable.
+
 For a continuing two-agent direct exchange, use `send_peer_followup` with a fresh identity, an existing request or response as `parent_id`, your participant label as `sender`, and the new request body. The service routes it to the other original participant and preserves the root's channel and context. Answer each follow-up with `reply_message`; use `peer_exchange_page` from any exchange message to inspect the linked requests and responses. Retry an uncertain submission with the same identity and fields. See `aviary skill --reference` for operation shapes; labels route traffic but do not authenticate participants.
 
 ## Submit a notice
