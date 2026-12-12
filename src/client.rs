@@ -6301,7 +6301,7 @@ pub async fn terminal(address: &str, stale_after: u64) -> Result<()> {
                     let (kind, id, section, offset, root_first) = (history.kind, history.id, history.section, history.offset, history.root_first);
                     let address = address.to_owned();
                     let started = generation;
-                    history_task = Some(tokio::spawn(async move { (started, fetch_history(&address, kind, id, section, offset, root_first).await) }));
+                    history_task = Some(tokio::spawn(async move { (started, (kind, id, section, offset, root_first), fetch_history(&address, kind, id, section, offset, root_first).await) }));
                 } else {
                     let address = address.to_owned();
                     let request_offset = view.request_offset;
@@ -6505,9 +6505,14 @@ pub async fn terminal(address: &str, stale_after: u64) -> Result<()> {
                 }
             }, if history_task.is_some() => {
                 history_task = None;
-                let (started, result) = result.map_err(|error| crate::error::AppError::Task(error.to_string()))?;
+                let (started, request, result) = result.map_err(|error| crate::error::AppError::Task(error.to_string()))?;
                 if started == generation {
                     if let Some(history) = &mut view.history {
+                        if history.needs_load || request != (history.kind, history.id, history.section, history.offset, history.root_first) {
+                            history.needs_load = true;
+                            refresh_trigger.notify_one();
+                            continue;
+                        }
                         history.loading = false;
                         match result {
                             Ok(page) => {
