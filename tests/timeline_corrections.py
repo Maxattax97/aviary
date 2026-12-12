@@ -2,7 +2,7 @@
 """Exercise linked correction and acknowledgment events in activity history."""
 from pathlib import Path
 import sqlite3
-from support import Service, Terminal
+from support import Service, Terminal, remove_post_v24_schema
 from terminal_reconnect import restart, stop
 
 
@@ -79,6 +79,7 @@ def main():
                 db.execute(f"CREATE TRIGGER {name} AFTER INSERT ON {table} BEGIN INSERT INTO timeline_records(kind,record_id,recorded_at,event_type) VALUES ('{kind}',NEW.id,unixepoch(),'created'); END")
             db.execute("CREATE TRIGGER timeline_answer AFTER UPDATE OF answer ON requests WHEN OLD.answer IS NULL AND NEW.answer IS NOT NULL BEGIN INSERT INTO timeline_records(kind,record_id,recorded_at,event_type,event_payload) VALUES ('decision',NEW.id,unixepoch(),CASE WHEN json_extract(NEW.answer,'$.type')='superseded' THEN 'superseded' ELSE 'answered' END,NEW.answer); END")
             db.execute("CREATE TRIGGER timeline_dismiss AFTER UPDATE OF dismissed ON completion_notices WHEN OLD.dismissed=0 AND NEW.dismissed=1 BEGIN INSERT INTO timeline_records(kind,record_id,recorded_at,event_type) VALUES ('notice',NEW.id,unixepoch(),'dismissed'); END")
+            remove_post_v24_schema(db)
             db.execute("PRAGMA user_version=22")
         restart(service)
         assert service.call({"op": "get_correction", "id": old})["text"] == "Old correction"

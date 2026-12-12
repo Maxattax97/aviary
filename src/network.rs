@@ -356,6 +356,9 @@ pub async fn serve(database_path: &str, address: &str, ready: bool) -> Result<()
             } | Operation::SendFollowup {
                 observe_listener: true,
                 ..
+            } | Operation::RequestClarification {
+                observe_listener: true,
+                ..
             } | Operation::SupersedeDecision {
                 observe_listener: true,
                 ..
@@ -408,6 +411,7 @@ pub async fn serve(database_path: &str, address: &str, ready: bool) -> Result<()
                 | Operation::CreateChannel { .. }
                 | Operation::SendMessage { .. }
                 | Operation::SendFollowup { .. }
+                | Operation::RequestClarification { .. }
                 | Operation::SupersedeDecision { .. }
                 | Operation::SendPeerFollowup { .. }
                 | Operation::MarkOperatorSeen { .. }

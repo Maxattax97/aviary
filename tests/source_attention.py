@@ -2,7 +2,7 @@
 """Exercise source counts, explicit feedback, retry and schema upgrade."""
 import sqlite3
 from pathlib import Path
-from support import Service
+from support import Service, remove_post_v24_schema
 from terminal_reconnect import restart, stop
 
 
@@ -51,6 +51,7 @@ def main():
             db.execute("DROP TRIGGER timeline_notice")
             db.execute("DROP TABLE timeline_records")
             db.execute("DROP TABLE source_feedback")
+            remove_post_v24_schema(db)
             db.execute("PRAGMA user_version=19")
         restart(service)
         assert service.call({"op": "get", "id": decision})["answer"] is None

@@ -644,8 +644,26 @@ impl Storage {
                 body,
                 ..
             } => {
-                self.send_followup(identity, kind, source_id, recipient, body, false)
+                self.send_followup(identity, kind, source_id, recipient, body, false, false)
                     .await
+            }
+            Operation::RequestClarification {
+                identity,
+                decision_id,
+                recipient,
+                body,
+                ..
+            } => {
+                self.send_followup(
+                    identity,
+                    HistoryKind::Decision,
+                    decision_id,
+                    recipient,
+                    body,
+                    false,
+                    true,
+                )
+                .await
             }
             Operation::SupersedeDecision {
                 identity,
@@ -661,6 +679,7 @@ impl Storage {
                     recipient,
                     body,
                     true,
+                    false,
                 )
                 .await
             }
@@ -1810,6 +1829,7 @@ impl Storage {
         recipient: String,
         body: String,
         supersede: bool,
+        clarification: bool,
     ) -> Result<Value> {
         let (table, source_kind) = match kind {
             HistoryKind::Decision => ("requests", "decision"),
@@ -1829,6 +1849,8 @@ impl Storage {
         let mut tx = self.pool.begin().await?;
         let submission_kind = if supersede {
             "supersede_followup"
+        } else if clarification {
+            "decision_clarification"
         } else {
             "followup"
         };
@@ -1841,6 +1863,16 @@ impl Storage {
             return Ok(
                 json!({"id":id,"audience_size":audience_size,"listener_presence":"unknown"}),
             );
+        }
+        if clarification {
+            let answer: Option<(Option<String>,)> =
+                sqlx::query_as("SELECT answer FROM requests WHERE id=?")
+                    .bind(source_id)
+                    .fetch_optional(&mut *tx)
+                    .await?;
+            if answer.ok_or(AppError::RequestNotFound)?.0.is_some() {
+                return Err(AppError::AlreadyAnswered);
+            }
         }
         let source: Option<String> =
             sqlx::query_scalar(&format!("SELECT payload FROM {table} WHERE id=?"))
@@ -1867,7 +1899,7 @@ impl Storage {
                 name: recipient.clone(),
             },
             body,
-            expects_reply: false,
+            expects_reply: clarification,
             context: None,
             activity: source
                 .get("activity")
@@ -2124,22 +2156,22 @@ impl Storage {
             .get("activity")
             .and_then(Value::as_str)
             .filter(|value| !value.is_empty());
-        let decisions: Vec<(i64, String, Option<String>)> = sqlx::query_as("SELECT id, payload, answer FROM requests WHERE (id = ? AND ? = 'decision') OR (id=(SELECT source_id FROM message_followups WHERE message_id=? AND source_kind='decision') AND ?='message') OR (? IS NOT NULL AND json_extract(payload, '$.activity') = ?) ORDER BY id")
-            .bind(id).bind(root_kind).bind(id).bind(root_kind).bind(activity).bind(activity).fetch_all(&mut *tx).await?;
+        let decisions: Vec<(i64, String, Option<String>)> = sqlx::query_as("SELECT id, payload, answer FROM requests WHERE (id = ? AND ? = 'decision') OR (id=(SELECT source_id FROM message_followups WHERE message_id=? AND source_kind='decision') AND ?='message') OR (id=(SELECT f.source_id FROM message_responses x JOIN message_followups f ON f.message_id=x.request_id WHERE x.response_id=? AND f.source_kind='decision') AND ?='message') OR (? IS NOT NULL AND json_extract(payload, '$.activity') = ?) ORDER BY id")
+            .bind(id).bind(root_kind).bind(id).bind(root_kind).bind(id).bind(root_kind).bind(activity).bind(activity).fetch_all(&mut *tx).await?;
         let decisions = decisions.into_iter().map(|(id, payload, answer)| -> Result<Value> {
             let answer = answer.map(|value| serde_json::from_str::<Value>(&value)).transpose()?;
             Ok(json!({"id":id, "request":serde_json::from_str::<Value>(&payload)?, "answer":answer}))
         }).collect::<Result<Vec<_>>>()?;
-        let messages: Vec<(i64, String, Option<i64>, Option<String>, Option<i64>)> = sqlx::query_as("SELECT m.id, m.payload, COALESCE(r.request_id,h.message_id), f.source_kind, f.source_id FROM messages m LEFT JOIN message_responses r ON r.response_id = m.id LEFT JOIN message_handlings h ON h.reply_id=m.id LEFT JOIN message_followups f ON f.message_id=m.id WHERE (m.id = ? AND ? = 'message') OR (COALESCE(r.request_id,h.message_id) = ? AND ? = 'message') OR (m.id = COALESCE((SELECT request_id FROM message_responses WHERE response_id = ?),(SELECT message_id FROM message_handlings WHERE reply_id = ?)) AND ? = 'message') OR (m.id IN (SELECT message_id FROM message_followups WHERE source_kind=? AND source_id=?)) OR (? IS NOT NULL AND json_extract(m.payload, '$.activity') = ?) ORDER BY m.id")
-            .bind(id).bind(root_kind).bind(id).bind(root_kind).bind(id).bind(id).bind(root_kind).bind(root_kind).bind(id).bind(activity).bind(activity).fetch_all(&mut *tx).await?;
+        let messages: Vec<(i64, String, Option<i64>, Option<String>, Option<i64>)> = sqlx::query_as("SELECT m.id, m.payload, COALESCE(r.request_id,h.message_id), f.source_kind, f.source_id FROM messages m LEFT JOIN message_responses r ON r.response_id = m.id LEFT JOIN message_handlings h ON h.reply_id=m.id LEFT JOIN message_followups f ON f.message_id=m.id WHERE (m.id = ? AND ? = 'message') OR (COALESCE(r.request_id,h.message_id) = ? AND ? = 'message') OR (m.id = COALESCE((SELECT request_id FROM message_responses WHERE response_id = ?),(SELECT message_id FROM message_handlings WHERE reply_id = ?)) AND ? = 'message') OR (m.id IN (SELECT message_id FROM message_followups WHERE source_kind=? AND source_id=?)) OR (m.id IN (SELECT response_id FROM message_responses WHERE request_id IN (SELECT message_id FROM message_followups WHERE source_kind=? AND source_id=?))) OR (? IS NOT NULL AND json_extract(m.payload, '$.activity') = ?) ORDER BY m.id")
+            .bind(id).bind(root_kind).bind(id).bind(root_kind).bind(id).bind(id).bind(root_kind).bind(root_kind).bind(id).bind(root_kind).bind(id).bind(activity).bind(activity).fetch_all(&mut *tx).await?;
         let messages = messages
             .into_iter()
             .map(|(id, payload, reply_to, source_kind, source_id)| {
                 history_message(id, &payload, reply_to, source_kind, source_id)
             })
             .collect::<Result<Vec<_>>>()?;
-        let notices: Vec<(i64, String, bool)> = sqlx::query_as("SELECT id, payload, dismissed FROM completion_notices WHERE (id = ? AND ? = 'notice') OR (id=(SELECT source_id FROM message_followups WHERE message_id=? AND source_kind='notice') AND ?='message') OR (? IS NOT NULL AND json_extract(payload, '$.activity') = ?) ORDER BY id")
-            .bind(id).bind(root_kind).bind(id).bind(root_kind).bind(activity).bind(activity).fetch_all(&mut *tx).await?;
+        let notices: Vec<(i64, String, bool)> = sqlx::query_as("SELECT id, payload, dismissed FROM completion_notices WHERE (id = ? AND ? = 'notice') OR (id=(SELECT source_id FROM message_followups WHERE message_id=? AND source_kind='notice') AND ?='message') OR (id=(SELECT f.source_id FROM message_responses x JOIN message_followups f ON f.message_id=x.request_id WHERE x.response_id=? AND f.source_kind='notice') AND ?='message') OR (? IS NOT NULL AND json_extract(payload, '$.activity') = ?) ORDER BY id")
+            .bind(id).bind(root_kind).bind(id).bind(root_kind).bind(id).bind(root_kind).bind(activity).bind(activity).fetch_all(&mut *tx).await?;
         let outcomes = notices.into_iter().map(|(id, payload, dismissed)| -> Result<Value> {
             Ok(json!({"id":id, "notice":serde_json::from_str::<Value>(&payload)?, "dismissed":dismissed}))
         }).collect::<Result<Vec<_>>>()?;
@@ -2183,8 +2215,8 @@ impl Storage {
         let more = if let Ok(sql_offset) = i64::try_from(offset) {
             match section {
                 HistorySection::Decisions => {
-                    let mut rows = sqlx::query_as::<_, (i64, String, Option<String>)>("SELECT id, payload, answer FROM requests WHERE (id = ? AND ? = 'decision') OR (id=(SELECT source_id FROM message_followups WHERE message_id=? AND source_kind='decision') AND ?='message') OR (? IS NOT NULL AND json_extract(payload, '$.activity') = ?) ORDER BY CASE WHEN ? AND ? = 'decision' AND id = ? THEN 0 ELSE 1 END, id LIMIT -1 OFFSET ?")
-                        .bind(id).bind(root_kind).bind(id).bind(root_kind).bind(activity).bind(activity).bind(root_first).bind(root_kind).bind(id).bind(sql_offset).fetch(&mut *tx);
+                    let mut rows = sqlx::query_as::<_, (i64, String, Option<String>)>("SELECT id, payload, answer FROM requests WHERE (id = ? AND ? = 'decision') OR (id=(SELECT source_id FROM message_followups WHERE message_id=? AND source_kind='decision') AND ?='message') OR (id=(SELECT f.source_id FROM message_responses x JOIN message_followups f ON f.message_id=x.request_id WHERE x.response_id=? AND f.source_kind='decision') AND ?='message') OR (? IS NOT NULL AND json_extract(payload, '$.activity') = ?) ORDER BY CASE WHEN ? AND ? = 'decision' AND id = ? THEN 0 ELSE 1 END, id LIMIT -1 OFFSET ?")
+                        .bind(id).bind(root_kind).bind(id).bind(root_kind).bind(id).bind(root_kind).bind(activity).bind(activity).bind(root_first).bind(root_kind).bind(id).bind(sql_offset).fetch(&mut *tx);
                     loop {
                         match rows.try_next().await? {
                             Some((id, payload, answer)) => {
@@ -2201,8 +2233,8 @@ impl Storage {
                     }
                 }
                 HistorySection::Messages => {
-                    let mut rows = sqlx::query_as::<_, (i64, String, Option<i64>, Option<String>, Option<i64>)>("SELECT m.id, m.payload, COALESCE(r.request_id,h.message_id), f.source_kind, f.source_id FROM messages m LEFT JOIN message_responses r ON r.response_id = m.id LEFT JOIN message_handlings h ON h.reply_id=m.id LEFT JOIN message_followups f ON f.message_id=m.id WHERE (m.id = ? AND ? = 'message') OR (COALESCE(r.request_id,h.message_id) = ? AND ? = 'message') OR (m.id = COALESCE((SELECT request_id FROM message_responses WHERE response_id = ?),(SELECT message_id FROM message_handlings WHERE reply_id = ?)) AND ? = 'message') OR (m.id IN (SELECT message_id FROM message_followups WHERE source_kind=? AND source_id=?)) OR (? IS NOT NULL AND json_extract(m.payload, '$.activity') = ?) ORDER BY CASE WHEN ? AND ? = 'message' AND m.id = ? THEN 0 ELSE 1 END, m.id LIMIT -1 OFFSET ?")
-                        .bind(id).bind(root_kind).bind(id).bind(root_kind).bind(id).bind(id).bind(root_kind).bind(root_kind).bind(id).bind(activity).bind(activity).bind(root_first).bind(root_kind).bind(id).bind(sql_offset).fetch(&mut *tx);
+                    let mut rows = sqlx::query_as::<_, (i64, String, Option<i64>, Option<String>, Option<i64>)>("SELECT m.id, m.payload, COALESCE(r.request_id,h.message_id), f.source_kind, f.source_id FROM messages m LEFT JOIN message_responses r ON r.response_id = m.id LEFT JOIN message_handlings h ON h.reply_id=m.id LEFT JOIN message_followups f ON f.message_id=m.id WHERE (m.id = ? AND ? = 'message') OR (COALESCE(r.request_id,h.message_id) = ? AND ? = 'message') OR (m.id = COALESCE((SELECT request_id FROM message_responses WHERE response_id = ?),(SELECT message_id FROM message_handlings WHERE reply_id = ?)) AND ? = 'message') OR (m.id IN (SELECT message_id FROM message_followups WHERE source_kind=? AND source_id=?)) OR (m.id IN (SELECT response_id FROM message_responses WHERE request_id IN (SELECT message_id FROM message_followups WHERE source_kind=? AND source_id=?))) OR (? IS NOT NULL AND json_extract(m.payload, '$.activity') = ?) ORDER BY CASE WHEN ? AND ? = 'message' AND m.id = ? THEN 0 ELSE 1 END, m.id LIMIT -1 OFFSET ?")
+                        .bind(id).bind(root_kind).bind(id).bind(root_kind).bind(id).bind(id).bind(root_kind).bind(root_kind).bind(id).bind(root_kind).bind(id).bind(activity).bind(activity).bind(root_first).bind(root_kind).bind(id).bind(sql_offset).fetch(&mut *tx);
                     loop {
                         match rows.try_next().await? {
                             Some((id, payload, reply_to, source_kind, source_id)) => {
@@ -2222,8 +2254,8 @@ impl Storage {
                     }
                 }
                 HistorySection::Outcomes => {
-                    let mut rows = sqlx::query_as::<_, (i64, String, bool)>("SELECT id, payload, dismissed FROM completion_notices WHERE (id = ? AND ? = 'notice') OR (id=(SELECT source_id FROM message_followups WHERE message_id=? AND source_kind='notice') AND ?='message') OR (? IS NOT NULL AND json_extract(payload, '$.activity') = ?) ORDER BY CASE WHEN ? AND ? = 'notice' AND id = ? THEN 0 ELSE 1 END, id LIMIT -1 OFFSET ?")
-                        .bind(id).bind(root_kind).bind(id).bind(root_kind).bind(activity).bind(activity).bind(root_first).bind(root_kind).bind(id).bind(sql_offset).fetch(&mut *tx);
+                    let mut rows = sqlx::query_as::<_, (i64, String, bool)>("SELECT id, payload, dismissed FROM completion_notices WHERE (id = ? AND ? = 'notice') OR (id=(SELECT source_id FROM message_followups WHERE message_id=? AND source_kind='notice') AND ?='message') OR (id=(SELECT f.source_id FROM message_responses x JOIN message_followups f ON f.message_id=x.request_id WHERE x.response_id=? AND f.source_kind='notice') AND ?='message') OR (? IS NOT NULL AND json_extract(payload, '$.activity') = ?) ORDER BY CASE WHEN ? AND ? = 'notice' AND id = ? THEN 0 ELSE 1 END, id LIMIT -1 OFFSET ?")
+                        .bind(id).bind(root_kind).bind(id).bind(root_kind).bind(id).bind(root_kind).bind(activity).bind(activity).bind(root_first).bind(root_kind).bind(id).bind(sql_offset).fetch(&mut *tx);
                     loop {
                         match rows.try_next().await? {
                             Some((id, payload, dismissed)) => {

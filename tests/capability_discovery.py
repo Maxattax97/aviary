@@ -4,7 +4,7 @@ from concurrent.futures import ThreadPoolExecutor
 import json
 import sqlite3
 from pathlib import Path
-from support import Service
+from support import Service, remove_post_v24_schema
 from terminal_reconnect import restart, stop
 from zeromq_interop import Dealer
 
@@ -70,6 +70,7 @@ def main():
             db.execute("DROP TABLE timeline_records")
             db.execute("DROP TABLE source_feedback")
             db.execute("DROP TABLE capability_reports")
+            remove_post_v24_schema(db)
             db.execute("PRAGMA user_version=18")
         restart(service)
         assert service.call({"op": "get", "id": decision})["answer"] is None

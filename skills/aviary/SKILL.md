@@ -106,7 +106,7 @@ shapes.
 
 For an outbound communication that must survive service unavailability, use
 `aviary outbox-stage FILE ADDRESS JSON` before sending, then
-`aviary outbox-send FILE`. Stage accepts `send_message`, `submit`, `submit_notice`, `reply_message`, `send_followup`, `supersede_decision`, `send_peer_followup`, `submit_correction`, `delegate_work`, and `respond_delegation` operations and retains
+`aviary outbox-send FILE`. Stage accepts `send_message`, `submit`, `submit_notice`, `reply_message`, `send_followup`, `request_clarification`, `supersede_decision`, `send_peer_followup`, `submit_correction`, `delegate_work`, and `respond_delegation` operations and retains
 the exact identity and destination in a private local file. A failed or
 interrupted send may have an unknown outcome; retry the unchanged file against
 the same service database. Record the returned acceptance receipt before
@@ -123,6 +123,11 @@ point-in-time record, not authentication or permission to bypass the caller's
 user instructions, sandbox, approval policy or execution controls. The caller
 must classify the action, enforce applicable permissions and report back as
 instructed. Revocation does not cancel an action already underway.
+
+A linked decision clarification arrives as a direct reply-expecting message.
+Use `reply_message` with its message ID to respond; the reply is linked to the
+original decision history. The decision may be answered separately while the
+clarification is in flight. A reply does not change or retract that decision.
 
 ## Send and retrieve a message
 

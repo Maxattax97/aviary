@@ -53,9 +53,9 @@ async fn submit_checked(address: &str, operation: &Operation) -> Result<serde_js
     let id = response.get("id").and_then(serde_json::Value::as_i64);
     let valid = match operation {
         Operation::SendMessage { .. } => crate::protocol::valid_message_ack(&response),
-        Operation::SendFollowup { .. } | Operation::SupersedeDecision { .. } => {
-            crate::protocol::valid_message_ack(&response)
-        }
+        Operation::SendFollowup { .. }
+        | Operation::SupersedeDecision { .. }
+        | Operation::RequestClarification { .. } => crate::protocol::valid_message_ack(&response),
         Operation::SubmitCorrection { decision_id, .. } => {
             id.is_some_and(|id| id > 0)
                 && response
@@ -2917,6 +2917,7 @@ struct Composer {
     handle_reply: bool,
     followup: Option<(HistoryKind, i64)>,
     supersede: bool,
+    clarification: bool,
     correction: Option<CorrectionTarget>,
     source_feedback: Option<(String, bool)>,
     shared_work: bool,
@@ -3127,6 +3128,18 @@ impl Composer {
         let [identity, _, recipient, body] = &self.fields;
         if identity.is_empty() || recipient.is_empty() || body.trim().is_empty() {
             return None;
+        }
+        if self.clarification {
+            if kind != HistoryKind::Decision {
+                return None;
+            }
+            return Some(Operation::RequestClarification {
+                identity: identity.clone(),
+                decision_id: source_id,
+                recipient: recipient.clone(),
+                body: body.clone(),
+                observe_listener: true,
+            });
         }
         if self.supersede {
             if kind != HistoryKind::Decision {
@@ -6920,9 +6933,9 @@ impl View {
             }
             return Action::Redraw;
         }
-        if matches!(key.code, KeyCode::Char('f' | 'X'))
+        if matches!(key.code, KeyCode::Char('f' | 'X' | 'C'))
             && self.suspended_instruction.is_none()
-            && (key.code != KeyCode::Char('X')
+            && (!matches!(key.code, KeyCode::Char('X' | 'C'))
                 || (self.request_loaded && !self.connection_unavailable))
         {
             if let Some(request) = self.current() {
@@ -6933,6 +6946,7 @@ impl View {
                 ) {
                     Ok(mut composer) => {
                         composer.supersede = key.code == KeyCode::Char('X');
+                        composer.clarification = key.code == KeyCode::Char('C');
                         self.composer = Some(composer);
                     }
                     Err(error) => {
@@ -7770,8 +7784,8 @@ pub async fn terminal(address: &str, stale_after: u64) -> Result<()> {
                 } else if is_instruction {
                     match result {
                         Ok(response) => {
-                            let label = if view.composer.as_ref().is_some_and(|composer| composer.handle_reply) { "Handling reply" } else if view.composer.as_ref().is_some_and(|composer| composer.source_feedback.is_some()) { "Source feedback" } else if view.composer.as_ref().is_some_and(|composer| composer.correction.is_some()) { "Correction" } else if view.composer.as_ref().is_some_and(|composer| composer.reply_to.is_some()) { "Reply" } else if view.composer.as_ref().is_some_and(|composer| composer.shared_work) { "Shared work" } else if view.composer.as_ref().is_some_and(|composer| composer.supersede) { "Superseding message" } else if view.composer.as_ref().is_some_and(|composer| composer.followup.is_some()) { "Follow-up" } else { "Instruction" };
-                            let feedback = if matches!(label, "Instruction" | "Reply" | "Follow-up" | "Superseding message") {
+                            let label = if view.composer.as_ref().is_some_and(|composer| composer.handle_reply) { "Handling reply" } else if view.composer.as_ref().is_some_and(|composer| composer.source_feedback.is_some()) { "Source feedback" } else if view.composer.as_ref().is_some_and(|composer| composer.correction.is_some()) { "Correction" } else if view.composer.as_ref().is_some_and(|composer| composer.reply_to.is_some()) { "Reply" } else if view.composer.as_ref().is_some_and(|composer| composer.shared_work) { "Shared work" } else if view.composer.as_ref().is_some_and(|composer| composer.supersede) { "Superseding message" } else if view.composer.as_ref().is_some_and(|composer| composer.clarification) { "Clarification request" } else if view.composer.as_ref().is_some_and(|composer| composer.followup.is_some()) { "Follow-up" } else { "Instruction" };
+                            let feedback = if matches!(label, "Instruction" | "Reply" | "Follow-up" | "Superseding message" | "Clarification request") {
                                 let audience = response.get("audience_size").and_then(serde_json::Value::as_u64).map_or_else(|| "unknown".to_owned(), |n| n.to_string());
                                 let named = label != "Instruction" || view.composer.as_ref().is_some_and(|composer| composer.fields.get(2).is_some_and(|recipient| !recipient.is_empty()));
                                 let count = response.get("listener_observed_recipients").and_then(serde_json::Value::as_u64);
@@ -8913,7 +8927,7 @@ fn display<B: Backend>(screen: &mut Terminal<B>, view: &mut View) -> Result<()> 
     }
     if view.help {
         let help = format!("Mouse: drag across text; release copies the selection
-Decisions: h/l request; j/k or 1-9 choose; Enter confirms; f Reply; X supersede
+Decisions: h/l request; j/k or 1-9 choose; Enter confirms; f Reply; C clarify; X supersede
 {} filter decisions by maximum importance; 0-5 applies, a clears
 G inspect grouped requesters; each answer targets only the displayed request
 d defer; U retry unconfirmed deferral; p importance; c context; o answer detail
@@ -9158,6 +9172,8 @@ Ctrl-G opens help anywhere; Ctrl-C quits", view.keybindings.label("filter"), vie
                     (
                         if composer.supersede {
                             "Supersede decision with message"
+                        } else if composer.clarification {
+                            "Request clarification"
                         } else {
                             "Compose follow-up"
                         },
@@ -9194,6 +9210,8 @@ Ctrl-G opens help anywhere; Ctrl-C quits", view.keybindings.label("filter"), vie
                 "{title}\r\n{destination}\r\n{target}\r\n{visible}\r\n{}",
                 if composer.supersede {
                     "Enter sends and resolves this decision; Ctrl-N newline; Ctrl-X editor; Esc discards."
+                } else if composer.clarification {
+                    "Enter asks for a reply without answering the decision; Esc discards."
                 } else {
                     "Enter sends; Ctrl-N newline; Ctrl-X editor; ←/→ moves; Esc discards."
                 }
@@ -11046,7 +11064,7 @@ fn display_queue_at<B: Backend>(
                 )
             } else {
                 if view.current().is_some() && view.suspended_instruction.is_none() {
-                    "f Reply · X supersede · Tab · Enter · ?".to_owned()
+                    "f Reply · C clarify · X supersede · Tab · Enter · ?".to_owned()
                 } else {
                     "Tab focus · ↑↓ · Enter confirms · ?".to_owned()
                 }

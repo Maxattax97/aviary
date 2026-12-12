@@ -2,7 +2,7 @@
 """Cross-kind activity timeline, timestamps, stable ties, restart and migration."""
 import sqlite3
 from pathlib import Path
-from support import Service, Terminal
+from support import Service, Terminal, remove_post_v24_schema
 from terminal_reconnect import stop, restart
 
 
@@ -51,6 +51,7 @@ def main():
             for trigger in ("timeline_decision", "timeline_message", "timeline_notice", "timeline_answer", "timeline_dismiss", "timeline_correction", "timeline_correction_ack", "timeline_recipient_insert", "timeline_recipient_update"):
                 db.execute(f"DROP TRIGGER {trigger}")
             db.execute("DROP TABLE timeline_records")
+            remove_post_v24_schema(db)
             db.execute("PRAGMA user_version=20")
         restart(service)
         page = service.call({"op": "activity_timeline_page", "kind": "decision", "id": root})

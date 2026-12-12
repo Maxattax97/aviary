@@ -2,7 +2,7 @@
 """Test durable answer and dismissal events and old-client timeline compatibility."""
 import sqlite3
 from pathlib import Path
-from support import Service, Terminal
+from support import Service, Terminal, remove_post_v24_schema
 from terminal_reconnect import restart, stop
 
 
@@ -83,6 +83,7 @@ def main():
             db.execute("DROP TABLE timeline_records_v22")
             for name, table, kind in (("timeline_decision", "requests", "decision"), ("timeline_message", "messages", "message"), ("timeline_notice", "completion_notices", "notice")):
                 db.execute(f"CREATE TRIGGER {name} AFTER INSERT ON {table} BEGIN INSERT INTO timeline_records(kind,record_id,recorded_at) VALUES ('{kind}',NEW.id,unixepoch()); END")
+            remove_post_v24_schema(db)
             db.execute("PRAGMA user_version=21")
         restart(service)
         old_items = service.call({"op": "activity_timeline_page", "kind": "decision", "id": old, "include_transitions": True})["items"]

@@ -51,6 +51,7 @@ SELECT t.sequence,t.recorded_at,t.kind,t.record_id,r.payload,r.answer,NULL,NULL,
 FROM timeline_records t JOIN requests r ON t.kind='decision' AND t.record_id=r.id
 WHERE (t.kind=?1 AND r.id=?2)
    OR (?1='message' AND r.id=(SELECT source_id FROM message_followups WHERE message_id=?2 AND source_kind='decision'))
+   OR (?1='message' AND r.id=(SELECT f.source_id FROM message_responses x JOIN message_followups f ON f.message_id=x.request_id WHERE x.response_id=?2 AND f.source_kind='decision'))
    OR (?3 IS NOT NULL AND json_extract(r.payload,'$.activity')=?3)
 UNION ALL
 SELECT t.sequence,t.recorded_at,t.kind,t.record_id,m.payload,NULL,COALESCE(r.request_id,h.message_id),f.source_kind,f.source_id,t.event_type,t.event_payload
@@ -60,6 +61,7 @@ WHERE (t.kind=?1 AND m.id=?2)
    OR (?1='message' AND COALESCE(r.request_id,h.message_id)=?2)
    OR (?1='message' AND m.id=COALESCE((SELECT request_id FROM message_responses WHERE response_id=?2),(SELECT message_id FROM message_handlings WHERE reply_id=?2)))
    OR m.id IN (SELECT message_id FROM message_followups WHERE source_kind=?1 AND source_id=?2)
+   OR m.id IN (SELECT response_id FROM message_responses WHERE request_id IN (SELECT message_id FROM message_followups WHERE source_kind=?1 AND source_id=?2))
    OR (?1='message' AND (
         m.id=(SELECT id FROM exchange_root)
         OR m.id IN (SELECT message_id FROM peer_followups WHERE root_id=(SELECT id FROM exchange_root))
@@ -72,6 +74,7 @@ SELECT t.sequence,t.recorded_at,t.kind,t.record_id,n.payload,CAST(n.dismissed AS
 FROM timeline_records t JOIN completion_notices n ON t.kind='notice' AND t.record_id=n.id
 WHERE (t.kind=?1 AND n.id=?2)
    OR (?1='message' AND n.id=(SELECT source_id FROM message_followups WHERE message_id=?2 AND source_kind='notice'))
+   OR (?1='message' AND n.id=(SELECT f.source_id FROM message_responses x JOIN message_followups f ON f.message_id=x.request_id WHERE x.response_id=?2 AND f.source_kind='notice'))
    OR (?3 IS NOT NULL AND json_extract(n.payload,'$.activity')=?3)
 ) WHERE (?5 OR event_type='created') AND (?6 OR event_type NOT IN ('correction_created','correction_acknowledged')) AND (?7 OR event_type NOT IN ('recipient_read','recipient_handled')) ORDER BY recorded_at IS NOT NULL, recorded_at, sequence LIMIT 101 OFFSET ?4
 "#).bind(root_kind).bind(id).bind(activity).bind(offset).bind(include_transitions).bind(include_corrections).bind(include_recipient_states).fetch(&mut *tx);

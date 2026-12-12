@@ -2,7 +2,7 @@
 """Record recipient-state transitions without fabricating old event times."""
 from pathlib import Path
 import sqlite3
-from support import Service, Terminal
+from support import Service, Terminal, remove_post_v24_schema
 from terminal_reconnect import stop, restart
 
 
@@ -92,6 +92,7 @@ def main():
             db.execute("DROP TABLE timeline_records_v24")
             for name, sql in triggers.items():
                 if name not in ("timeline_recipient_insert", "timeline_recipient_update"): db.execute(sql)
+            remove_post_v24_schema(db)
             db.execute("PRAGMA user_version=23")
         restart(service)
         with sqlite3.connect(Path(service.directory.name) / "state.sqlite") as db:

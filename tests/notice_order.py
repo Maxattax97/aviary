@@ -4,7 +4,7 @@ import sqlite3
 from pathlib import Path
 
 from queue_races import race
-from support import Service
+from support import Service, remove_post_v24_schema
 from terminal_reconnect import restart, stop
 from zeromq_interop import Dealer
 
@@ -141,6 +141,7 @@ def main():
             db.execute("DROP TABLE capability_reports")
             db.execute("DROP TRIGGER notice_order_insert")
             db.execute("DROP TABLE notice_order")
+            remove_post_v24_schema(db)
             db.execute("PRAGMA user_version=16")
         restart(service)
         restored = pages(service, include_dismissed=True, include_order=True)

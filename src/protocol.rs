@@ -379,6 +379,14 @@ pub enum Operation {
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         observe_listener: bool,
     },
+    RequestClarification {
+        identity: String,
+        decision_id: i64,
+        recipient: String,
+        body: String,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        observe_listener: bool,
+    },
     SupersedeDecision {
         identity: String,
         decision_id: i64,

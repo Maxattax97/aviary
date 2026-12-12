@@ -42,6 +42,8 @@ def remove_post_v9_schema(db: Any) -> None:
     db.execute("DROP TABLE notice_order")
     for (name,) in db.execute("SELECT name FROM sqlite_master WHERE type='trigger' AND name LIKE 'seen_%'").fetchall():
         db.execute('DROP TRIGGER "' + name.replace('"', '""') + '"')
+    db.execute("DROP TABLE standing_approvals")
+    db.execute("DROP TABLE primary_objective")
     db.execute("DROP TABLE operator_record_revisions")
     db.execute("DROP TABLE peer_followups")
     db.execute("DROP TABLE decision_corrections")
@@ -51,6 +53,23 @@ def remove_post_v9_schema(db: Any) -> None:
     db.execute("DROP TABLE shared_work_reports")
     db.execute("ALTER TABLE requests DROP COLUMN received_at")
     db.execute("ALTER TABLE completion_notices DROP COLUMN received_at")
+
+
+def remove_post_v24_schema(db: Any) -> None:
+    """Remove schema 25-26 state when preparing a legacy fixture."""
+    definitions = []
+    for name in ("seen_attention_insert", "seen_attention_update", "seen_attention_delete"):
+        sql = db.execute("SELECT sql FROM sqlite_master WHERE type='trigger' AND name=?", (name,)).fetchone()[0]
+        for row in ("NEW", "OLD"):
+            weighted = f"(SELECT min(5,p.priority+CASE WHEN dp.project_id=(SELECT project_id FROM primary_objective WHERE singleton=1) THEN 1 ELSE 0 END) FROM decision_projects dp JOIN projects p ON p.id=dp.project_id WHERE dp.request_id={row}.request_id)"
+            original = f"(SELECT p.priority FROM decision_projects dp JOIN projects p ON p.id=dp.project_id WHERE dp.request_id={row}.request_id)"
+            sql = sql.replace(weighted, original)
+        db.execute(f'DROP TRIGGER "{name}"')
+        definitions.append(sql)
+    db.execute("DROP TABLE standing_approvals")
+    db.execute("DROP TABLE primary_objective")
+    for sql in definitions:
+        db.execute(sql)
 
 
 class Service:
