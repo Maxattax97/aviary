@@ -3022,3 +3022,12 @@ handling target, cancellation and a missing message. The locked offline binary
 suite passed 138 tests and the locked binary build passed. Live terminal,
 service events, concurrent changes and representative acceptance were not
 verified because loopback is denied; T-099 and T-156 remain OPEN.
+
+### Confirmed handling in the filtered inbox (2026-12-13)
+
+`acknowledged_handling_refreshes_only_the_selected_filtered_message` passed for
+matching handled receipts and for mismatched ID, participant and read-state
+receipts. The locked offline binary suite passed 139 tests and the locked binary
+build passed. This is state-level evidence; live handling with and without a
+reply and uncertain-receipt recovery remain unverified in this loopback-denied
+execution. T-099, T-100 and T-156 remain OPEN.

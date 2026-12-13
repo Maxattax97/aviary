@@ -1166,5 +1166,7 @@ message, search from the first page by message ID within the current filter.
 Inbox actions wait while the bounded scan runs; it may be cancelled. If the
 message is not found or traversal cannot advance, report uncertainty and reload
 for review. Each page is a separate snapshot, so concurrent changes can still
-prevent recovery. A message intentionally handled in the unhandled view can
-also disappear and trigger this search.
+prevent recovery. A validated receipt confirming that the selected operator
+message was handled instead reloads the unhandled view from the first page,
+including when handling includes a reply. Uncertain outcomes do not take this
+path.

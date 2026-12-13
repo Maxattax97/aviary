@@ -4721,6 +4721,23 @@ impl View {
         self.inbox_current = 0;
         self.inbox_page = 0;
     }
+    fn refresh_after_handled_message(&mut self, response: &serde_json::Value) {
+        if self.inbox_view
+            && self.inbox_pending
+            && response
+                .get("participant")
+                .and_then(serde_json::Value::as_str)
+                == Some("operator")
+            && response.get("state").and_then(serde_json::Value::as_str) == Some("handled")
+            && self.inbox.get(self.inbox_current).is_some_and(|item| {
+                response.get("id").and_then(serde_json::Value::as_i64) == Some(item.id)
+            })
+        {
+            // Removal from the unhandled view is the expected result of this
+            // acknowledged action, not an unexpected page shift.
+            self.reset_inbox_selection_scan();
+        }
+    }
     // A page is an independent snapshot. Bound traversal and stop on an error
     // or a shifted-away page rather than implying a complete snapshot.
     fn advance_wrap_scan(&mut self, success: bool) -> bool {
@@ -8153,6 +8170,7 @@ pub async fn terminal(address: &str, stale_after: u64) -> Result<()> {
                             } else if label == "Handling reply" {
                                 if response.get("listener_observation").and_then(serde_json::Value::as_str) == Some("observed") && response.get("listener_observed_recipients").and_then(serde_json::Value::as_u64) == Some(1) { "Message handled and reply sent · listener connection observed".into() } else { "Message handled and reply sent · listener presence unknown".into() }
                             } else if label == "Correction" { "Correction recorded; check receipt status".into() } else { format!("{label} sent") };
+                            if label == "Handling reply" { view.refresh_after_handled_message(&response); }
                             view.composer = None;
                             if label == "Correction" { if let Some(history) = &mut view.history { history.section = 3; history.previous.clear(); history.reload(); } }
                             view.status = Some(feedback);
@@ -8171,7 +8189,7 @@ pub async fn terminal(address: &str, stale_after: u64) -> Result<()> {
                     }
                 } else {
                     match result {
-                        Ok(response) => { if is_defer { view.defer_retry = None; } if is_resurfacing_ack { view.resurfacing_retry = None; } view.status = Some(if is_notice { "Notice dismissed".into() } else if is_defer { "Decision deferred; notice recorded".into() } else if is_resurfacing_ack { "Resurfacing acknowledged; decision remains pending".into() } else if response.get("participant").and_then(serde_json::Value::as_str) == Some("operator") && response.get("state").and_then(serde_json::Value::as_str).is_some_and(|state| matches!(state, "read" | "handled")) { format!("Message recorded as {}", response["state"].as_str().expect("validated message state")) } else { "Action accepted".into() }); view.status_expires = Some(Instant::now() + Duration::from_secs(4)); if !is_notice { view.reset_selection(); view.reset_request_page(); } view.reset_notice_page(); }
+                        Ok(response) => { if is_defer { view.defer_retry = None; } if is_resurfacing_ack { view.resurfacing_retry = None; } view.refresh_after_handled_message(&response); view.status = Some(if is_notice { "Notice dismissed".into() } else if is_defer { "Decision deferred; notice recorded".into() } else if is_resurfacing_ack { "Resurfacing acknowledged; decision remains pending".into() } else if response.get("participant").and_then(serde_json::Value::as_str) == Some("operator") && response.get("state").and_then(serde_json::Value::as_str).is_some_and(|state| matches!(state, "read" | "handled")) { format!("Message recorded as {}", response["state"].as_str().expect("validated message state")) } else { "Action accepted".into() }); view.status_expires = Some(Instant::now() + Duration::from_secs(4)); if !is_notice { view.reset_selection(); view.reset_request_page(); } view.reset_notice_page(); }
                         Err(error) => { if is_defer && rejection(&error) { view.defer_retry = None; } if is_resurfacing_ack && rejection(&error) { view.resurfacing_retry = None; } view.status = Some(if rejection(&error) { format!("Rejected: {error}; inspect current state") } else if is_defer { format!("Unconfirmed deferral: {error}; U retries the same action") } else if is_resurfacing_ack { format!("Unconfirmed acknowledgment: {error}; A retries the same action") } else { format!("Unconfirmed: {error}; check state before retry") }); }
                     }
                 }
@@ -14966,6 +14984,35 @@ mod tests {
             .as_deref()
             .is_some_and(|s| s.contains("not found")));
         assert!(!view.inbox_loaded);
+        Ok(())
+    }
+
+    #[test]
+    fn acknowledged_handling_refreshes_only_the_selected_filtered_message() -> Result<()> {
+        let page: InboxPage = serde_json::from_value(serde_json::json!({
+            "messages": [{"id": 7, "message": {"identity": "m7",
+            "channel": "team", "sender": "a", "target":
+            {"kind": "participant", "name": "operator"}, "body": "hello"}}],
+            "next_offset": null
+        }))?;
+        let mut view = View::new();
+        view.inbox_view = true;
+        view.inbox_pending = true;
+        view.update_inbox(page);
+        for receipt in [
+            serde_json::json!({"id": 8, "participant": "operator", "state": "handled"}),
+            serde_json::json!({"id": 7, "participant": "other", "state": "handled"}),
+            serde_json::json!({"id": 7, "participant": "operator", "state": "read"}),
+        ] {
+            view.refresh_after_handled_message(&receipt);
+            assert!(view.inbox_loaded);
+        }
+        view.refresh_after_handled_message(
+            &serde_json::json!({"id": 7, "participant": "operator", "state": "handled"}),
+        );
+        assert!(!view.inbox_loaded);
+        assert!(view.inbox_selection_scan.is_none());
+        assert!(view.inbox_pending);
         Ok(())
     }
 
