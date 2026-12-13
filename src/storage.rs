@@ -3327,6 +3327,12 @@ mod tests {
             ids.push(response["id"].as_i64().ok_or("missing message id")?);
         }
         assert!(ids.windows(2).all(|pair| pair[0] < pair[1]));
+        // A recipient may handle the group message before a restarted waiter
+        // resumes from its earlier durable position. State is independent of
+        // the ordered replay cursor and of the other recipient.
+        storage
+            .set_message_state(ids[2], "b".into(), "handled".into())
+            .await?;
         storage.pool.close().await;
         let reopened = Storage::open(database).await?;
         for (cursor, expected) in [
@@ -3340,6 +3346,14 @@ mod tests {
                 expected
             );
         }
+        assert_eq!(
+            reopened.message_state(ids[2], "b".into()).await?["state"],
+            "handled"
+        );
+        assert_eq!(
+            reopened.message_state(ids[2], "c".into()).await?["state"],
+            "unread"
+        );
         assert!(reopened.inbox_next("b".into(), ids[3]).await?["message"].is_null());
         assert_eq!(
             reopened.inbox_next("c".into(), ids[0]).await?["message"]["id"],

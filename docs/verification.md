@@ -3448,3 +3448,10 @@ while another queue has a last-page search in progress. The original search and
 background selection recovery both remain active. The locked offline binary
 suite passed 177 tests. Live concurrent refresh, PTY and operator acceptance
 remain unverified because this environment denies loopback socket creation.
+
+2026-12-13: The offline SQLite inbox cursor restart test also marks a group
+message handled for one recipient before storage closes. After reopening, replay
+from the earlier cursor still returns that message in order; the handled state
+persists and the other recipient remains unread. The focused locked offline test
+passed. This does not exercise a live subscription boundary, client process or
+remote restart; T-097 and T-099 remain OPEN.
