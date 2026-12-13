@@ -3189,6 +3189,99 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn inspection_review_pages_mixed_records_and_filters_seen(
+    ) -> std::result::Result<(), Box<dyn std::error::Error>> {
+        let directory =
+            std::env::temp_dir().join(format!("aviary-review-mixed-pages-{}", std::process::id()));
+        std::fs::create_dir_all(&directory)?;
+        let path = directory.join("state.sqlite");
+        let database = path.to_str().ok_or("database path is not UTF-8")?;
+        let storage = Storage::open(database).await?;
+        let mut ids = Vec::new();
+        for index in 0..26 {
+            let receipt = storage.handle(serde_json::from_value(json!({"op":"submit","request":{"identity":format!("mixed-review-{index}"),"agent":"agent","question":"Review","options":[]}}))?).await?;
+            ids.push(receipt["id"].as_i64().ok_or("decision id")?);
+        }
+        storage.handle(serde_json::from_value(json!({"op":"create_channel","channel":{"name":"team","members":["a","b","operator"]}}))?).await?;
+        let visible = storage.handle(serde_json::from_value(json!({"op":"send_message","message":{"identity":"mixed-visible","channel":"team","sender":"a","target":{"kind":"participant","name":"operator"},"body":"visible"}}))?).await?["id"].as_i64().ok_or("visible id")?;
+        let hidden = storage.handle(serde_json::from_value(json!({"op":"send_message","message":{"identity":"mixed-hidden","channel":"team","sender":"a","target":{"kind":"participant","name":"b"},"body":"hidden"}}))?).await?["id"].as_i64().ok_or("hidden id")?;
+        let notice = storage.handle(serde_json::from_value(json!({"op":"submit_notice","notice":{"identity":"mixed-notice","agent":"a","work":"work","result":"done"}}))?).await?["id"].as_i64().ok_or("notice id")?;
+        storage
+            .mark_operator_seen(HistoryKind::Decision, ids[0], 1)
+            .await?;
+        storage
+            .mark_operator_seen(HistoryKind::Decision, ids[1], 1)
+            .await?;
+        storage.set_importance(ids[1], 3).await?;
+        let first = storage.operator_review_page(None, false).await?;
+        assert_eq!(first["items"].as_array().ok_or("first page")?.len(), 25);
+        assert_eq!(first["items"][0]["state"], "seen");
+        assert_eq!(first["items"][1]["state"], "changed");
+        assert_eq!(first["next_after"], json!({"kind":"decision","id":ids[24]}));
+        let cursor = crate::protocol::SearchCursor {
+            kind: HistoryKind::Decision,
+            id: ids[24],
+        };
+        let second = storage.operator_review_page(Some(cursor), false).await?;
+        let pairs = second["items"]
+            .as_array()
+            .ok_or("second page")?
+            .iter()
+            .map(|item| {
+                (
+                    item["kind"].as_str().expect("kind"),
+                    item["id"].as_i64().expect("id"),
+                )
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(
+            pairs,
+            vec![
+                ("decision", ids[25]),
+                ("message", visible),
+                ("notice", notice)
+            ]
+        );
+        assert!(!pairs.contains(&("message", hidden)));
+        assert!(second["next_after"].is_null());
+        let filtered = storage.operator_review_page(None, true).await?;
+        assert_eq!(filtered["attention_filter_applied"], true);
+        assert_eq!(filtered["items"][0]["id"], ids[1]);
+        assert_eq!(filtered["items"][0]["state"], "changed");
+        assert!(filtered["items"]
+            .as_array()
+            .ok_or("filtered items")?
+            .iter()
+            .all(|item| item["state"] != "seen"));
+        assert_eq!(
+            filtered["items"].as_array().ok_or("filtered items")?.len(),
+            25
+        );
+        assert_eq!(
+            filtered["next_after"],
+            json!({"kind":"decision","id":ids[25]})
+        );
+        let cursor = crate::protocol::SearchCursor {
+            kind: HistoryKind::Decision,
+            id: ids[25],
+        };
+        let rest = storage.operator_review_page(Some(cursor), true).await?;
+        assert_eq!(rest["items"].as_array().ok_or("rest")?.len(), 2);
+        assert_eq!(rest["items"][0]["id"], visible);
+        assert_eq!(rest["items"][1]["id"], notice);
+        assert!(rest["next_after"].is_null());
+        storage.pool.close().await;
+        let reopened = Storage::open(database).await?;
+        assert_eq!(
+            reopened.operator_review_page(Some(cursor), true).await?,
+            rest
+        );
+        reopened.pool.close().await;
+        std::fs::remove_dir_all(directory)?;
+        Ok(())
+    }
+
+    #[tokio::test]
     async fn inbox_cursor_replays_addressed_arrivals_after_storage_reopen(
     ) -> std::result::Result<(), Box<dyn std::error::Error>> {
         let directory =

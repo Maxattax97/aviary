@@ -3363,3 +3363,13 @@ binary suite passed 166 tests. This injected metadata loss is not a normal
 migration or repair test; live service, remote, OS-crash and representative
 acceptance remain unverified. T-099, T-129 and
 T-156 remain OPEN.
+
+### Inspection review mixed-record paging (2026-12-13)
+
+`inspection_review_pages_mixed_records_and_filters_seen` passed against SQLite
+for 26 decisions, an operator-addressed message, an unrelated recipient's
+message and a notice. It checked seen/changed filtering before pagination,
+kind-and-ID ordering, cursor boundaries, audience exclusion and reopening.
+This is local storage evidence; live protocol, terminal and representative
+operator acceptance remain unverified in the loopback-denied session. T-129
+remains OPEN.
