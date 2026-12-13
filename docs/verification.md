@@ -2,6 +2,16 @@
 
 For binary ticket completion, criterion-level evidence and release counts, use the [ticket completion workflow](ticket-completion.md). Planned, incomplete, failed, skipped and stale checks do not count as passing acceptance.
 
+2026-12-13 [Formal methods demo](../examples/formal/README.md):
+`python3 examples/formal/demo.py` passed with Kani 0.68.0 and TLC 2.19.
+Kani verified the guarded seen rule and retry/order properties over signed
+64-bit revisions under the harness assumptions. TLC explored 24 distinct
+states for one identity and two bodies. All four planted faults produced
+the intended counterexamples. The locked Rust example, SQLite comparison
+and `durable_retry_and_single_answer` loopback test passed. These models
+assume atomic commits and do not verify production code equivalence,
+eventual delivery or OS-crash recovery.
+
 2026-12-13 SYS-120: The [seen marker model](../examples/seen_model/README.md)
 passed `cargo test --locked --example seen_model` (120 reachable states and
 443 transitions for one record through revision 4, with both deliberate
