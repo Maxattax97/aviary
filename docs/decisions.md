@@ -1183,3 +1183,9 @@ During decision, inbox and notice selection recovery, mouse list selection and
 scrolling wait for the scan to finish. Heading navigation and an open decision
 detail overlay retain their existing behavior. Decision recovery applies the
 identity captured at scan start even if stale selection state changes.
+
+For SYS-114 and SYS-151, the optional `linked_reply` function-key binding
+replaces `f` for the linked reply action in decision, resurfacing and notice
+queues. Help and queue hints display the configured key. Inbox `r` and text
+entry retain their existing behavior, and the same unique-key validation
+applies as for other configured actions.

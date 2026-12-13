@@ -5086,6 +5086,7 @@ impl View {
                 key,
                 !self.inbox_view && !self.notice_view,
                 self.resurfacing,
+                self.inbox_view,
             ) {
                 Some(key) => key,
                 None => return Action::None,
@@ -9424,7 +9425,7 @@ fn display<B: Backend>(screen: &mut Terminal<B>, view: &mut View) -> Result<()> 
     }
     if view.help {
         let help = format!("Mouse: drag across text; release copies the selection
-Decisions: h/l request; j/k or 1-9 choose; Enter confirms; f Reply; C clarify; X supersede; O workspace
+Decisions: h/l request; j/k or 1-9 choose; Enter confirms; {} Reply; C clarify; X supersede; O workspace
 {} filter decisions by maximum importance; 0-5 applies, a clears
 G inspect grouped requesters; each answer targets only the displayed request
 d defer; U retry unconfirmed deferral; p importance; c context; o answer detail
@@ -9439,7 +9440,7 @@ Shared work: claimable queue items; multiple agents may contribute
 Independent work: reported work outside projects and the shared queue
 {} search retained records
 Inbox: Tab focus; U toggles unhandled; O opens workspace; arrows move; S mark seen; R read; D handled; A handle with reply; r reply
-Notices: Tab focus; arrows move; S mark seen; d dismiss; f Reply
+Notices: Tab focus; arrows move; S mark seen; d dismiss; {} Reply
 History: {} selected; {} lookup; 1-3 sections; 4 recipients/corrections; 5 timeline; V record; S seen
 Decision history: C corrects the original answer without undoing it
 ↑↓ scroll; PgUp/PgDn; R retries failed reads; q returns
@@ -9447,7 +9448,7 @@ Instruction: Enter sends; Ctrl-N newline; Ctrl-X editor; Ctrl-W transcribe; Shif
 Reply: Enter continues/confirms; Esc cancels
 Custom: Enter submits; Ctrl-X editor; Ctrl-W transcribe; Shift-arrows select; Ctrl-O suspends/resumes
 ? opens help outside text entry
-! inspection states; Ctrl-G opens help anywhere; Ctrl-C quits", view.keybindings.label("filter"), view.keybindings.label("resurfacing"), view.keybindings.label("inbox"), view.keybindings.label("notices"), view.keybindings.label("compose"), view.keybindings.label("overview"), view.keybindings.label("search"), view.keybindings.label("history"), view.keybindings.label("lookup"));
+! inspection states; Ctrl-G opens help anywhere; Ctrl-C quits", view.keybindings.label("linked_reply"), view.keybindings.label("filter"), view.keybindings.label("resurfacing"), view.keybindings.label("inbox"), view.keybindings.label("notices"), view.keybindings.label("compose"), view.keybindings.label("overview"), view.keybindings.label("search"), view.keybindings.label("linked_reply"), view.keybindings.label("history"), view.keybindings.label("lookup"));
         view.rendered = Some(draw_with_selection(
             screen,
             view.mouse_selection.clone(),
@@ -11546,7 +11547,10 @@ fn display_queue_at<B: Backend>(
                         && !view.notices.is_empty()
                         && view.suspended_instruction.is_none()
                     {
-                        format!("f Reply · Decisions: {count} · S seen · d dismiss · ?")
+                        format!(
+                            "{} Reply · Decisions: {count} · S seen · d dismiss · ?",
+                            view.keybindings.label("linked_reply")
+                        )
                     } else {
                         format!("Decisions: {count} · S seen · d dismiss · ?")
                     }
@@ -11567,9 +11571,9 @@ fn display_queue_at<B: Backend>(
                         format!(
                             "{}a/Enter #{} only · G · r · ?",
                             if view.suspended_instruction.is_none() {
-                                "f Reply · "
+                                format!("{} Reply · ", view.keybindings.label("linked_reply"))
                             } else {
-                                ""
+                                String::new()
                             },
                             item.id
                         )
@@ -11582,15 +11586,18 @@ fn display_queue_at<B: Backend>(
                 format!(
                     "{}Enter answers #{} only · G · ?",
                     if view.suspended_instruction.is_none() {
-                        "f Reply · "
+                        format!("{} Reply · ", view.keybindings.label("linked_reply"))
                     } else {
-                        ""
+                        String::new()
                     },
                     item.id
                 )
             } else {
                 if view.current().is_some() && view.suspended_instruction.is_none() {
-                    "f Reply · C clarify · X supersede · Tab · Enter · ?".to_owned()
+                    format!(
+                        "{} Reply · C clarify · X supersede · Tab · Enter · ?",
+                        view.keybindings.label("linked_reply")
+                    )
                 } else {
                     "Tab focus · ↑↓ · Enter confirms · ?".to_owned()
                 }
@@ -12487,6 +12494,71 @@ mod tests {
                 reason: recommendation.map(|_| "reason".into()),
             },
         }
+    }
+
+    #[test]
+    fn configured_linked_reply_is_contextual_and_keeps_editors_isolated() -> Result<()> {
+        let mut view = View::new();
+        view.keybindings = serde_json::from_value(serde_json::json!({"linked_reply":"F10"}))?;
+        view.update_request_page(RequestPage {
+            requests: vec![request(None, 0)],
+            next_offset: None,
+            newest_id: None,
+        });
+        let mut screen = ratatui::Terminal::new(ratatui::backend::TestBackend::new(100, 24))?;
+        let rendered = |screen: &Terminal<ratatui::backend::TestBackend>| {
+            screen
+                .backend()
+                .buffer()
+                .content
+                .chunks(100)
+                .map(|row| row.iter().map(|cell| cell.symbol()).collect::<String>())
+                .collect::<Vec<_>>()
+                .join("\n")
+        };
+        display_queue_at(&mut screen, &mut view, Some(100))?;
+        assert!(rendered(&screen).contains("F10 Reply"));
+        assert!(matches!(view.key(key(KeyCode::Char('f'))), Action::None));
+        view.key(key(KeyCode::F(10)));
+        assert!(view.composer.as_ref().is_some_and(|c| c.followup.is_some()));
+        view.composer = None;
+        let notice: NoticePage = serde_json::from_value(serde_json::json!({
+            "notices":[{"id":7,"notice":{"identity":"n7","agent":"agent","work":"work","result":"done"},"dismissed":false}],"next_offset":null
+        }))?;
+        view.notice_view = true;
+        view.update_notices(notice);
+        display_queue_at(&mut screen, &mut view, Some(100))?;
+        assert!(rendered(&screen).contains("F10 Reply"));
+        assert!(matches!(view.key(key(KeyCode::Char('f'))), Action::None));
+        view.key(key(KeyCode::F(10)));
+        assert!(view.composer.as_ref().is_some_and(|c| c.followup.is_some()));
+        view.key(key(KeyCode::Char('x')));
+        let fields = view
+            .composer
+            .as_ref()
+            .expect("follow-up draft")
+            .fields
+            .clone();
+        view.key(key(KeyCode::F(10)));
+        assert_eq!(
+            view.composer.as_ref().expect("follow-up draft").fields,
+            fields
+        );
+        view.composer = None;
+        view.notice_view = false;
+        view.inbox_view = true;
+        view.update_inbox(serde_json::from_value(serde_json::json!({"messages":[{
+            "id":9,"message":{"identity":"m9","channel":"team","sender":"agent",
+            "target":{"kind":"participant","name":"operator"},"body":"hello","expects_reply":true}
+        }],"next_offset":null}))?);
+        assert!(matches!(view.key(key(KeyCode::F(10))), Action::None));
+        view.key(key(KeyCode::Char('r')));
+        assert!(view
+            .composer
+            .as_ref()
+            .is_some_and(|c| c.reply_to == Some(9)));
+        assert_eq!(view.keybindings.label("linked_reply"), "F10");
+        Ok(())
     }
 
     #[test]

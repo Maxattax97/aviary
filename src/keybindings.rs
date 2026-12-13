@@ -16,6 +16,7 @@ pub struct KeyBindings {
     filter: Option<String>,
     search: Option<String>,
     resurfacing: Option<String>,
+    linked_reply: Option<String>,
 }
 
 impl KeyBindings {
@@ -71,7 +72,7 @@ impl KeyBindings {
         Ok(config)
     }
 
-    fn entries(&self) -> [(&'static str, Option<&String>); 9] {
+    fn entries(&self) -> [(&'static str, Option<&String>); 10] {
         [
             ("inbox", self.inbox.as_ref()),
             ("notices", self.notices.as_ref()),
@@ -82,6 +83,7 @@ impl KeyBindings {
             ("filter", self.filter.as_ref()),
             ("search", self.search.as_ref()),
             ("resurfacing", self.resurfacing.as_ref()),
+            ("linked_reply", self.linked_reply.as_ref()),
         ]
     }
 
@@ -96,6 +98,7 @@ impl KeyBindings {
             "filter" => self.filter.as_deref().unwrap_or("F"),
             "search" => self.search.as_deref().unwrap_or("/"),
             "resurfacing" => self.resurfacing.as_deref().unwrap_or("r"),
+            "linked_reply" => self.linked_reply.as_deref().unwrap_or("f"),
             _ => "?",
         }
     }
@@ -105,6 +108,7 @@ impl KeyBindings {
         mut event: KeyEvent,
         decision_view: bool,
         resurfacing: bool,
+        inbox_view: bool,
     ) -> Option<KeyEvent> {
         if event.modifiers != KeyModifiers::NONE {
             return Some(event);
@@ -112,6 +116,7 @@ impl KeyBindings {
         for (action, binding) in self.entries() {
             if (action == "resurfacing" && !decision_view)
                 || (action == "filter" && (!decision_view || resurfacing))
+                || (action == "linked_reply" && inbox_view)
             {
                 continue;
             }
@@ -125,6 +130,7 @@ impl KeyBindings {
                 "filter" => 'F',
                 "search" => '/',
                 "resurfacing" => 'r',
+                "linked_reply" => 'f',
                 _ => continue,
             };
             if let Some(binding) = binding {

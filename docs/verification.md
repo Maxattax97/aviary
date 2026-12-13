@@ -3060,3 +3060,16 @@ resulting priority, dismissal or handling action to its original ID. This
 exercises storage and terminal state directly, not the network, event loop,
 PTY, concurrent mutations or representative operator. Those live checks
 remain open; this does not certify T-099 or T-156.
+
+### Configurable linked Reply (2026-12-13)
+
+`configured_linked_reply_is_contextual_and_keeps_editors_isolated` passed for
+F10 on decision and notice queues, both rendered hints, replaced `f`, editor
+isolation and unchanged inbox `r`. The locked offline binary suite passed 143
+tests, the locked build passed, and the embedded CLI reference prints the new
+configuration. The updated `tests/keybindings_terminal.py` passed Python syntax
+compilation but its live restart, conflict and terminal workflow were not run:
+loopback is denied in this execution. T-123 and T-160 remain OPEN for live and
+representative acceptance.
+A separate isolated CLI startup rejected a duplicate `history`/`linked_reply`
+F1 assignment before entering the terminal.

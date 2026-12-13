@@ -15,7 +15,8 @@ def main():
         decision = service.call({"op": "submit", "request": {"identity": "bindings-decision", "agent": "agent", "question": "Bindings decision", "options": []}})["id"]
         service.call({"op": "create_channel", "channel": {"name": "binding-team", "members": ["agent", "operator"]}})
         service.call({"op": "send_message", "message": {"identity": "bindings-message", "channel": "binding-team", "sender": "agent", "target": {"kind": "participant", "name": "operator"}, "body": "Bindings inbox message", "expects_reply": True}})
-        config.write_text(json.dumps({"overview": "F1", "inbox": "F2", "notices": "F3", "compose": "F4", "history": "F5", "lookup": "F6", "filter": "F7", "search": "F8", "resurfacing": "F9"}))
+        service.call({"op": "submit_notice", "notice": {"identity": "bindings-notice", "agent": "agent", "work": "Bindings notice", "result": "done"}})
+        config.write_text(json.dumps({"overview": "F1", "inbox": "F2", "notices": "F3", "compose": "F4", "history": "F5", "lookup": "F6", "filter": "F7", "search": "F8", "resurfacing": "F9", "linked_reply": "F10"}))
         env = dict(os.environ, XDG_CONFIG_HOME=directory)
         # Run twice to prove the same saved settings are loaded after restart.
         for _ in range(2):
@@ -29,6 +30,11 @@ def main():
                 terminal.expect("F1 overview")
                 terminal.expect("F5 selected")
                 terminal.expect("F6 lookup")
+                terminal.expect("F10 Reply")
+                terminal.send("\x1b")
+                terminal.expect("Bindings decision")
+                terminal.send("\x1b[21~")  # F10 opens a linked decision reply.
+                terminal.expect("Compose follow-up")
                 terminal.send("\x1b")
                 terminal.expect("Bindings decision")
                 terminal.send("\x1b[18~")  # F7 filters the decision queue.
@@ -71,7 +77,12 @@ def main():
                 terminal.send("q")
                 terminal.expect("Bindings decision")
                 terminal.send("\x1bOR")  # F3
-                terminal.expect("Completion notices")
+                terminal.expect("Bindings notice")
+                terminal.expect("F10 Reply")
+                terminal.send("\x1b[21~")
+                terminal.expect("Compose follow-up")
+                terminal.send("\x1b")
+                terminal.expect("Bindings notice")
                 terminal.send("q")
                 terminal.expect("Bindings decision")
                 terminal.send("\x1bOS")  # F4
@@ -82,7 +93,7 @@ def main():
                 terminal.send("\x1b")
                 terminal.expect("Bindings decision")
                 terminal.quit()
-        config.write_text(json.dumps({"history": "F1", "filter": "F1"}))
+        config.write_text(json.dumps({"history": "F1", "linked_reply": "F1"}))
         result = subprocess.run([str(BINARY), "tui", service.address], env=env, text=True, capture_output=True, timeout=10)
         assert result.returncode != 0 and "conflicting keybinding F1" in result.stderr
         config.write_text(json.dumps({"overview": "F13"}))
