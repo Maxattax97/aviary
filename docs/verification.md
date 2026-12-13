@@ -3310,3 +3310,13 @@ revocation gates, and explicit reset. The locked offline binary suite passed
 160 tests. Live service, mouse, concurrent page changes and representative
 policy acceptance remain unverified in this loopback-denied session; T-134 and
 T-156 remain OPEN.
+
+### Overview selection with storage-backed pages (2026-12-13)
+
+`overview_selection_recovery_uses_real_storage_pages` passed with 101 sources:
+new activity moved the selected source across a page boundary and the bounded
+search found the same label. With 101 unanswered messages, replying to an earlier
+message shifted the selected message onto the preceding page and the search
+found the same ID. This combines real local SQLite pages with terminal state;
+it does not exercise the live service, terminal events or concurrent page
+mutations. T-138, T-141 and T-156 remain OPEN.

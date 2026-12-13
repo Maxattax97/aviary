@@ -12988,6 +12988,131 @@ mod tests {
         Ok(())
     }
 
+    #[tokio::test]
+    async fn overview_selection_recovery_uses_real_storage_pages() -> Result<()> {
+        let directory = std::env::temp_dir().join(format!(
+            "aviary-overview-page-recovery-{}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&directory)?;
+        let path = directory.join("state.sqlite");
+        let database = path
+            .to_str()
+            .ok_or(crate::error::AppError::InvalidRequest)?;
+        let storage = crate::storage::Storage::open(database).await?;
+        for index in 0..101 {
+            let operation = serde_json::from_value(
+                serde_json::json!({"op":"set_source_feedback","identity":format!("source-feedback-{index}"),"source":format!("agent-{index:03}"),"unhelpful":true,"note":"Review"}),
+            )?;
+            storage.handle(operation).await?;
+        }
+        let original: SourcePage = serde_json::from_value(
+            storage
+                .handle(Operation::SourceAttentionPage { offset: 100 })
+                .await?,
+        )?;
+        let target_source = original.sources[0].source.clone();
+        assert_eq!(target_source, "agent-100");
+        storage.handle(serde_json::from_value(serde_json::json!({"op":"submit_notice","notice":{"identity":"source-move","agent":target_source,"work":"work","result":"done"}}))?).await?;
+        let shifted: SourcePage = serde_json::from_value(
+            storage
+                .handle(Operation::SourceAttentionPage { offset: 100 })
+                .await?,
+        )?;
+        let keys = shifted
+            .sources
+            .iter()
+            .map(|item| WaitingSelectionKey::Source(item.source.clone()))
+            .collect::<Vec<_>>();
+        let mut overview = OverviewView {
+            waiting_mode: true,
+            sources_mode: true,
+            waiting_offset: 100,
+            waiting_previous: vec![0],
+            sources: Some(original),
+            ..OverviewView::default()
+        };
+        assert!(!overview.update_waiting_selection(
+            Some(WaitingSelectionKey::Source(target_source.clone())),
+            &keys,
+            shifted.next_offset
+        ));
+        let first: SourcePage = serde_json::from_value(
+            storage
+                .handle(Operation::SourceAttentionPage {
+                    offset: overview.waiting_offset,
+                })
+                .await?,
+        )?;
+        let keys = first
+            .sources
+            .iter()
+            .map(|item| WaitingSelectionKey::Source(item.source.clone()))
+            .collect::<Vec<_>>();
+        assert!(overview.update_waiting_selection(None, &keys, first.next_offset));
+        assert_eq!(
+            first.sources[overview.waiting_selected].source,
+            target_source
+        );
+
+        storage.handle(serde_json::from_value(serde_json::json!({"op":"create_channel","channel":{"name":"team","members":["a","b"]}}))?).await?;
+        let mut ids = Vec::new();
+        for index in 0..101 {
+            let value = storage.handle(serde_json::from_value(serde_json::json!({"op":"send_message","message":{"identity":format!("waiting-{index}"),"channel":"team","sender":"a","target":{"kind":"participant","name":"b"},"body":"work","expects_reply":true}}))?).await?;
+            ids.push(
+                value["id"]
+                    .as_i64()
+                    .ok_or(crate::error::AppError::InvalidFrame)?,
+            );
+        }
+        let original: WaitingPage = serde_json::from_value(
+            storage
+                .handle(Operation::UnansweredMessagesPage { offset: 100 })
+                .await?,
+        )?;
+        let target_message = original.messages[0].id;
+        storage.handle(serde_json::from_value(serde_json::json!({"op":"reply_message","reply":{"identity":"waiting-reply","request_id":ids[0],"sender":"b","body":"done"}}))?).await?;
+        let shifted: WaitingPage = serde_json::from_value(
+            storage
+                .handle(Operation::UnansweredMessagesPage { offset: 100 })
+                .await?,
+        )?;
+        let keys = shifted
+            .messages
+            .iter()
+            .map(|item| WaitingSelectionKey::Message(item.id))
+            .collect::<Vec<_>>();
+        let mut overview = OverviewView {
+            waiting_mode: true,
+            waiting_offset: 100,
+            waiting_previous: vec![0],
+            waiting: Some(original),
+            ..OverviewView::default()
+        };
+        assert!(!overview.update_waiting_selection(
+            Some(WaitingSelectionKey::Message(target_message)),
+            &keys,
+            shifted.next_offset
+        ));
+        let first: WaitingPage = serde_json::from_value(
+            storage
+                .handle(Operation::UnansweredMessagesPage {
+                    offset: overview.waiting_offset,
+                })
+                .await?,
+        )?;
+        let keys = first
+            .messages
+            .iter()
+            .map(|item| WaitingSelectionKey::Message(item.id))
+            .collect::<Vec<_>>();
+        assert!(overview.update_waiting_selection(None, &keys, first.next_offset));
+        assert_eq!(first.messages[overview.waiting_selected].id, target_message);
+        drop(storage);
+        std::fs::remove_dir_all(directory)?;
+        Ok(())
+    }
+
     #[test]
     fn approval_selection_recovery_never_retargets_revocation() -> Result<()> {
         let page = |ids: &[i64], next: Option<usize>| -> Result<ApprovalPage> {
