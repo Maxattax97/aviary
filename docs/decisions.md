@@ -1309,3 +1309,8 @@ explicit Enter review before objective changes or linked-history actions. If
 the original reappears first, its selection is restored automatically. This
 also covers a transient omission across independent project pages; it does not
 make those pages a consistent snapshot.
+
+If the operator navigates to a different project while replacement review is
+pending, that deliberate choice supersedes automatic restoration of the missing
+project. The review gate stays active until Enter, including after later
+refreshes; keyboard and mouse-wheel selection follow the same rule.

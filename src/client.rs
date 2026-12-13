@@ -1800,6 +1800,7 @@ struct OverviewView {
     project_mode: bool,
     project_selected: usize,
     project_missing_id: Option<String>,
+    project_review_required: bool,
     project_scroll: usize,
     project_detail_scroll: usize,
     agent_mode: bool,
@@ -2188,6 +2189,7 @@ impl OverviewView {
         true
     }
     fn update_projects(&mut self, projects: Vec<ProjectRecord>) {
+        let recovering_missing = self.project_missing_id.is_some();
         let selected = self.project_missing_id.clone().or_else(|| {
             self.projects.as_ref().and_then(|old| {
                 old.iter()
@@ -2206,8 +2208,10 @@ impl OverviewView {
         if selected.is_some() && position.is_none() {
             self.project_detail_scroll = 0;
             self.project_missing_id = selected;
-        } else if position.is_some() {
+            self.project_review_required = true;
+        } else if position.is_some() && recovering_missing {
             self.project_missing_id = None;
+            self.project_review_required = false;
         }
         self.project_selected =
             position.unwrap_or_else(|| self.project_selected.min(active.len().saturating_sub(1)));
@@ -4416,6 +4420,7 @@ impl View {
                             let changed = next != overview.project_selected;
                             if changed {
                                 overview.project_selected = next;
+                                overview.project_missing_id = None;
                                 overview.project_detail_scroll = 0;
                                 overview.project_scroll = overview
                                     .project_scroll
@@ -6323,7 +6328,7 @@ impl View {
                 overview.dirty = true;
             }
             if overview.project_mode
-                && overview.project_missing_id.is_some()
+                && overview.project_review_required
                 && !overview.loading
                 && !overview.dirty
                 && overview.error.is_none()
@@ -6332,6 +6337,7 @@ impl View {
                 match key.code {
                     KeyCode::Enter => {
                         overview.project_missing_id = None;
+                        overview.project_review_required = false;
                         self.status = Some(
                             "Project selection reviewed; action requires a separate key".into(),
                         );
@@ -7124,8 +7130,11 @@ impl View {
                             .filter(|project| project.status != "completed")
                             .count()
                     });
-                    overview.project_selected =
-                        wrapped_selection(overview.project_selected, count, true);
+                    let next = wrapped_selection(overview.project_selected, count, true);
+                    if next != overview.project_selected {
+                        overview.project_missing_id = None;
+                    }
+                    overview.project_selected = next;
                     overview.project_detail_scroll = 0;
                     let capacity = usize::from(
                         terminal::size()
@@ -7153,8 +7162,11 @@ impl View {
                             .filter(|project| project.status != "completed")
                             .count()
                     });
-                    overview.project_selected =
-                        wrapped_selection(overview.project_selected, count, false);
+                    let next = wrapped_selection(overview.project_selected, count, false);
+                    if next != overview.project_selected {
+                        overview.project_missing_id = None;
+                    }
+                    overview.project_selected = next;
                     overview.project_detail_scroll = 0;
                     let capacity = usize::from(
                         terminal::size()
@@ -11070,7 +11082,7 @@ Custom: Enter submits; Ctrl-X editor; Ctrl-W transcribe; Shift-arrows select; Ct
         if overview.project_mode {
             println!(
                 "In-flight projects{}\r\n",
-                if overview.project_missing_id.is_some() {
+                if overview.project_review_required {
                     " · Review · Enter"
                 } else {
                     ""
@@ -15265,11 +15277,43 @@ mod tests {
         view.overview
             .as_mut()
             .expect("overview")
-            .update_projects(projects(&[("a", Some(1))])?);
+            .update_projects(projects(&[("a", Some(1)), ("c", Some(3))])?);
+        assert!(matches!(view.key(key(KeyCode::Down)), Action::Redraw));
+        let overview = view.overview.as_mut().expect("overview");
+        assert!(overview.project_missing_id.is_none());
+        assert!(overview.project_review_required);
+        overview.update_projects(projects(&[("a", Some(1)), ("b", Some(2)), ("c", Some(3))])?);
+        assert_eq!(overview.project_selected, 0);
+        assert!(overview.project_review_required);
+        assert!(matches!(view.key(key(KeyCode::Char('o'))), Action::Redraw));
         assert!(matches!(view.key(key(KeyCode::Enter)), Action::Redraw));
         assert!(
             matches!(view.key(key(KeyCode::Char('o'))), Action::Submit(Operation::SetPrimaryObjective { project_id: Some(ref id), expected_revision: 3 }) if id == "a")
         );
+        let mut mouse_view = View::new();
+        let mut overview = OverviewView {
+            project_mode: true,
+            ..OverviewView::default()
+        };
+        overview.update_projects(projects(&[("a", None), ("b", None), ("c", None)])?);
+        overview.project_selected = 1;
+        overview.update_projects(projects(&[("a", None), ("c", None)])?);
+        mouse_view.overview = Some(overview);
+        let wheel = MouseEvent {
+            kind: MouseEventKind::ScrollUp,
+            column: 2,
+            row: 2,
+            modifiers: KeyModifiers::NONE,
+        };
+        assert!(matches!(
+            mouse_view.mouse_scroll(wheel, 100, 30),
+            Action::Redraw
+        ));
+        let overview = mouse_view.overview.as_mut().expect("overview");
+        overview.update_projects(projects(&[("a", None), ("b", None), ("c", None)])?);
+        assert_eq!(overview.project_selected, 0);
+        assert!(overview.project_review_required);
+        assert!(overview.project_missing_id.is_none());
         Ok(())
     }
 

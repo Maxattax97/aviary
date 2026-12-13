@@ -3340,3 +3340,12 @@ acting on a replacement. The locked offline binary suite passed 164 tests.
 Live refresh, page mutations, mouse behavior and representative operator
 acceptance remain unverified in this loopback-denied session; T-117, T-154 and
 T-156 remain OPEN.
+
+### Deliberate project navigation during review (2026-12-13)
+
+The expanded `project_replacement_requires_review_and_can_recover_original`
+passed for keyboard and synthetic mouse-wheel selection while review is pending:
+a later refresh did not restore the former project over the operator's choice,
+and the objective action remained blocked until Enter. Live refresh, physical
+mouse and representative operator acceptance remain unverified in this
+loopback-denied session; T-117, T-154 and T-156 remain OPEN.
