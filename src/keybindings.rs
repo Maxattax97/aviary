@@ -22,6 +22,7 @@ pub struct KeyBindings {
     inbox_reply: Option<String>,
     inbox_handle: Option<String>,
     inbox_handle_reply: Option<String>,
+    inbox_read: Option<String>,
 }
 
 impl KeyBindings {
@@ -77,7 +78,7 @@ impl KeyBindings {
         Ok(config)
     }
 
-    fn entries(&self) -> [(&'static str, Option<&String>); 15] {
+    fn entries(&self) -> [(&'static str, Option<&String>); 16] {
         [
             ("inbox", self.inbox.as_ref()),
             ("notices", self.notices.as_ref()),
@@ -94,6 +95,7 @@ impl KeyBindings {
             ("inbox_reply", self.inbox_reply.as_ref()),
             ("inbox_handle", self.inbox_handle.as_ref()),
             ("inbox_handle_reply", self.inbox_handle_reply.as_ref()),
+            ("inbox_read", self.inbox_read.as_ref()),
         ]
     }
 
@@ -114,6 +116,7 @@ impl KeyBindings {
             "inbox_reply" => self.inbox_reply.as_deref().unwrap_or("r"),
             "inbox_handle" => self.inbox_handle.as_deref().unwrap_or("D"),
             "inbox_handle_reply" => self.inbox_handle_reply.as_deref().unwrap_or("A"),
+            "inbox_read" => self.inbox_read.as_deref().unwrap_or("R"),
             _ => "?",
         }
     }
@@ -136,7 +139,7 @@ impl KeyBindings {
                 || (action == "dismiss" && (decision_view || inbox_view))
                 || (matches!(
                     action,
-                    "inbox_reply" | "inbox_handle" | "inbox_handle_reply"
+                    "inbox_reply" | "inbox_handle" | "inbox_handle_reply" | "inbox_read"
                 ) && !inbox_view)
             {
                 continue;
@@ -156,10 +159,12 @@ impl KeyBindings {
                 "inbox_reply" => 'r',
                 "inbox_handle" => 'D',
                 "inbox_handle_reply" => 'A',
+                "inbox_read" => 'R',
                 _ => continue,
             };
             if let Some(binding) = binding {
-                if event.code == KeyCode::Char(canonical) {
+                // R remains available for retrying failed reads in every view.
+                if event.code == KeyCode::Char(canonical) && action != "inbox_read" {
                     return None;
                 }
                 if let KeyCode::F(number) = event.code {

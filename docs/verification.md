@@ -3216,3 +3216,11 @@ queue context and rendered help and detail hints. The locked offline binary
 suite passed 153 tests before the rendering assertions were added; the expanded
 focused test then passed. Live restart, conflict and representative operator
 workflow remain unverified because loopback is denied; T-123 remains OPEN.
+
+### Configurable inbox read (2026-12-13)
+
+The expanded `configured_inbox_actions_keep_review_and_reply_semantics`
+passed for mapped read, selection review, rendered hints and the retained `R`
+failed-refresh retry path. The live restart, conflict and representative
+operator workflow remain unverified in this loopback-denied session; T-123
+remains OPEN.

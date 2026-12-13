@@ -1246,3 +1246,7 @@ The optional `inbox_reply`, `inbox_handle` and `inbox_handle_reply` bindings
 customize the three distinct inbox actions. Their default keys remain independent
 of decision and notice shortcuts, and the uncertain-selection review gate and
 reply confirmation still apply to remapped keys.
+
+The optional `inbox_read` binding adds a function-key shortcut for the recipient
+read action. `R` remains available for read and for retrying failed refreshes,
+so configuring it cannot remove the recovery path.
