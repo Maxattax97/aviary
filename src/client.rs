@@ -1700,33 +1700,68 @@ fn agent_status_lines(page: &AgentStatusPage, width: usize) -> Vec<String> {
 fn agent_status_lines_at(page: &AgentStatusPage, width: usize, now: Option<i64>) -> Vec<String> {
     page.agents
         .iter()
-        .flat_map(|agent| {
-            let text = match (&agent.status, agent.reported_at) {
-                (Some(status), Some(time)) => {
-                    let (reported, age) = receipt_labels(Some(time), now);
-                    format!(
-                        "{}: age {} · {}\n  Reported: {}",
-                        safe(&agent.agent),
-                        age,
-                        safe(status),
-                        reported
-                    )
-                }
-                (Some(status), None) => {
-                    format!(
-                        "{}: age unknown · {}\n  Reported: unknown",
-                        safe(&agent.agent),
-                        safe(status)
-                    )
-                }
-                _ => format!("{}: unknown (no status report)", safe(&agent.agent)),
-            };
-            wrap_visible(&text, width.max(1))
-                .into_iter()
-                .map(|(line, _)| line)
-                .collect::<Vec<_>>()
-        })
+        .flat_map(|agent| agent_status_record_lines(agent, width, now))
         .collect()
+}
+
+fn agent_status_record_lines(agent: &AgentStatus, width: usize, now: Option<i64>) -> Vec<String> {
+    let text = match (&agent.status, agent.reported_at) {
+        (Some(status), Some(time)) => {
+            let (reported, age) = receipt_labels(Some(time), now);
+            format!(
+                "{}: age {} · {}\n  Reported: {}",
+                safe(&agent.agent),
+                age,
+                safe(status),
+                reported
+            )
+        }
+        (Some(status), None) => {
+            format!(
+                "{}: age unknown · {}\n  Reported: unknown",
+                safe(&agent.agent),
+                safe(status)
+            )
+        }
+        _ => format!("{}: unknown (no status report)", safe(&agent.agent)),
+    };
+    wrap_visible(&text, width.max(1))
+        .into_iter()
+        .map(|(line, _)| line)
+        .collect()
+}
+
+fn agent_scroll_after_refresh(
+    old: &AgentStatusPage,
+    new: &AgentStatusPage,
+    width: usize,
+    scroll: usize,
+    now: Option<i64>,
+) -> usize {
+    if scroll == 0 {
+        return 0;
+    }
+    let mut start = 0;
+    for agent in &old.agents {
+        let count = agent_status_record_lines(agent, width, now).len();
+        if scroll < start + count {
+            let mut new_start = 0;
+            for candidate in &new.agents {
+                let new_count = agent_status_record_lines(candidate, width, now).len();
+                if candidate.agent == agent.agent {
+                    return new_start + (scroll - start).min(new_count.saturating_sub(1));
+                }
+                new_start += new_count;
+            }
+            break;
+        }
+        start += count;
+    }
+    scroll.min(
+        agent_status_lines_at(new, width, now)
+            .len()
+            .saturating_sub(1),
+    )
 }
 
 #[derive(Default)]
@@ -1750,6 +1785,7 @@ struct OverviewView {
     agent_offset: usize,
     agent_previous: Vec<usize>,
     agent_scroll: usize,
+    agent_loaded_offset: Option<usize>,
     agents: Option<AgentStatusPage>,
     shared_mode: bool,
     waiting_mode: bool,
@@ -1797,6 +1833,19 @@ struct WorkSelectionScan {
 }
 
 impl OverviewView {
+    fn update_agents(&mut self, agents: AgentStatusPage, width: usize, now: Option<i64>) {
+        self.agent_scroll = if self.agent_loaded_offset == Some(self.agent_offset) {
+            self.agents.as_ref().map_or(0, |old| {
+                agent_scroll_after_refresh(old, &agents, width, self.agent_scroll, now)
+            })
+        } else {
+            0
+        };
+        self.agents = Some(agents);
+        self.agent_loaded_offset = Some(self.agent_offset);
+        self.agent_error = None;
+    }
+
     fn invalidate_work_fetch(&mut self) {
         self.cancel_selection_scan();
         if self.shared_wrap_scan.take().is_some() {
@@ -8306,9 +8355,7 @@ pub async fn terminal(address: &str, stale_after: u64) -> Result<()> {
                     match agents {
                         Ok(agents) => {
                             let width = usize::from(terminal::size().map(|(w, _)| w).unwrap_or(80));
-                            overview.agent_scroll = overview.agent_scroll.min(agent_status_lines(&agents, width).len().saturating_sub(1));
-                            overview.agents = Some(agents);
-                            overview.agent_error = None;
+                            overview.update_agents(agents, width, current_unix_time());
                         }
                         Err(error) => { overview.agent_error = Some(error.to_string()); }
                     }
@@ -12702,6 +12749,50 @@ mod tests {
             "Reported: {}",
             format_receipt_time(90).expect("valid timestamp")
         )));
+        Ok(())
+    }
+
+    #[test]
+    fn agent_status_refresh_preserves_visible_agent_and_line() -> Result<()> {
+        let old: AgentStatusPage = serde_json::from_value(serde_json::json!({
+            "agents":[{"agent":"alpha","status":"ready","reported_at":90},
+                      {"agent":"beta","status":"long status with enough text to wrap over several lines","reported_at":90}],
+            "next_offset":null
+        }))?;
+        let new: AgentStatusPage = serde_json::from_value(serde_json::json!({
+            "agents":[{"agent":"aardvark","status":null,"reported_at":null},
+                      {"agent":"alpha","status":"a newly expanded status that wraps over several lines","reported_at":90},
+                      {"agent":"beta","status":"short","reported_at":90}],
+            "next_offset":null
+        }))?;
+        for width in [20, 80] {
+            assert_eq!(
+                agent_scroll_after_refresh(&old, &new, width, 0, Some(100)),
+                0
+            );
+            let beta_start = agent_status_record_lines(&old.agents[0], width, Some(100)).len();
+            let old_beta_count = agent_status_record_lines(&old.agents[1], width, Some(100)).len();
+            let offset = old_beta_count.saturating_sub(1);
+            let expected_start = new.agents[..2]
+                .iter()
+                .map(|agent| agent_status_record_lines(agent, width, Some(100)).len())
+                .sum::<usize>();
+            let new_beta_count = agent_status_record_lines(&new.agents[2], width, Some(100)).len();
+            assert_eq!(
+                agent_scroll_after_refresh(&old, &new, width, beta_start + offset, Some(100)),
+                expected_start + offset.min(new_beta_count - 1)
+            );
+        }
+        let mut overview = OverviewView {
+            agent_offset: 100,
+            agent_loaded_offset: Some(0),
+            agent_scroll: 8,
+            agents: Some(old),
+            ..OverviewView::default()
+        };
+        overview.update_agents(new, 80, Some(100));
+        assert_eq!(overview.agent_scroll, 0);
+        assert_eq!(overview.agent_loaded_offset, Some(100));
         Ok(())
     }
 

@@ -1267,3 +1267,9 @@ current or retained shared-work claimants, including released claims. Group
 capability names are not participant labels. A declaration or claim does not
 supply a status report or establish current availability; those labels remain
 unknown until they report status.
+
+A scrolled agent-status page retains its visible agent and relative wrapped line
+when a refresh changes earlier entries, provided that agent remains on the same
+page. At the top, the view stays at the top so newly inserted labels are visible;
+explicit page changes also start at the top. Separate offset pages can shift a
+label off the current page, so this is not a cross-page snapshot guarantee.

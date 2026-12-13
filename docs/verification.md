@@ -3261,3 +3261,12 @@ deduplication, unknown status and database reopen. The existing
 passed. This is local storage coverage; live service, terminal pagination and
 representative operator acceptance remain unverified in this loopback-denied
 session. T-106 and T-155 remain OPEN.
+
+### Agent-status reading position on refresh (2026-12-13)
+
+`agent_status_refresh_preserves_visible_agent_and_line` passed for an inserted
+agent, an expanded earlier report, a shorter current report, narrow and wide
+wrapping, top-of-list behavior and an explicit page change. The check exercises
+terminal state without a live service; concurrent page shifts, resize, mouse and
+representative operator acceptance remain unverified in this loopback-denied
+session. T-106, T-155 and T-156 remain OPEN.
