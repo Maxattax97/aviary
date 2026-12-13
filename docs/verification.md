@@ -3004,3 +3004,12 @@ passed. `tests/terminal_pty.py` and `tests/skill_smoke.py` stopped before servic
 startup because socket creation returned EPERM. Live refresh, concurrent page
 changes, remote operation and representative acceptance remain unverified;
 T-156 remains OPEN.
+
+### Notice selection across nonempty page shifts (2026-12-13)
+
+The `notice_refresh_finds_selection_moved_to_another_nonempty_page` state test
+passed for moves in either direction, preserving the detail scroll and targeting
+the same ID on dismissal. It also checks cancellation and a missing ID. The
+locked offline binary suite passed 137 tests and the binary build passed.
+Loopback socket creation was denied in this run; live event-loop, concurrent
+mutation and representative acceptance remain unverified. T-156 remains OPEN.

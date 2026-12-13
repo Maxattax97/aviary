@@ -1153,3 +1153,10 @@ visited pages for the selected notice before choosing a replacement. Keep notice
 actions disabled while the fallback page is loading. If the notice is no longer
 found by the first page, retain the existing fallback selection behavior; this
 is not a snapshot across concurrent changes.
+
+For SYS-147, if a refreshed nonempty notice page no longer contains the
+selected notice, search bounded pages from the beginning by notice ID before
+enabling notice actions. The search may be cancelled and stops after 1,000
+pages or a non-advancing cursor. If the ID is not found, report uncertainty and
+reload the first page for review. Pages are independent snapshots; concurrent
+changes can still prevent recovery, and this does not prove a consistent scan.

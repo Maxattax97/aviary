@@ -3695,6 +3695,7 @@ struct View {
     notice_next: Option<usize>,
     notice_select_last: Option<bool>,
     notice_fallback_id: Option<i64>,
+    notice_selection_scan: Option<(i64, usize)>,
     inbox_view: bool,
     inbox_pending: bool,
     inbox_loaded: bool,
@@ -4385,6 +4386,7 @@ impl View {
             notice_next: None,
             notice_select_last: None,
             notice_fallback_id: None,
+            notice_selection_scan: None,
             inbox_view: false,
             inbox_pending: false,
             inbox_loaded: false,
@@ -4523,6 +4525,56 @@ impl View {
         changed || next_changed || !was_loaded || arrival_changed
     }
     fn update_notices(&mut self, page: NoticePage) -> bool {
+        if let Some((id, pages)) = self.notice_selection_scan {
+            if let Some(index) = page.notices.iter().position(|item| item.id == id) {
+                self.notice_selection_scan = None;
+                self.notice_current = index;
+                self.notices = page.notices;
+                self.notice_next = page.next_offset;
+                self.notice_loaded = true;
+                self.notice_select_last = None;
+                self.status = None;
+                return true;
+            }
+            if let Some(next) = page.next_offset.filter(|next| *next > self.notice_offset) {
+                if pages < 999 {
+                    self.notice_previous.push(self.notice_offset);
+                    self.notice_offset = next;
+                    self.notice_selection_scan = Some((id, pages + 1));
+                    return true;
+                }
+            }
+            // Independent page snapshots may shift during the search. Report
+            // uncertainty before displaying a replacement selection.
+            self.notice_selection_scan = None;
+            self.reset_notice_page();
+            self.status = Some("Selected notice not found; review the refreshed queue".into());
+            return true;
+        }
+        if self.notice_view
+            && self.notice_loaded
+            && !page.notices.is_empty()
+            && self.wrap_scan.is_none()
+        {
+            if let Some(id) = self
+                .notices
+                .get(self.notice_current)
+                .map(|notice| notice.id)
+            {
+                if !page.notices.iter().any(|notice| notice.id == id) {
+                    self.notice_selection_scan = Some((id, 0));
+                    self.notice_offset = 0;
+                    self.notice_previous.clear();
+                    self.notice_next = None;
+                    self.notice_loaded = false;
+                    self.notice_select_last = None;
+                    self.notice_fallback_id = None;
+                    self.status = Some("Finding selected notice; press any key to stop".into());
+                    self.status_expires = None;
+                    return true;
+                }
+            }
+        }
         // Dismissals on earlier pages can move the end before this offset.
         if page.notices.is_empty() && self.notice_offset > 0 {
             self.notice_fallback_id = self
@@ -4582,6 +4634,7 @@ impl View {
         self.notice_loaded = false;
         self.notice_select_last = Some(false);
         self.notice_fallback_id = None;
+        self.notice_selection_scan = None;
         self.notice_current = 0;
         self.notice_page = 0;
     }
@@ -4698,6 +4751,16 @@ impl View {
         Some(action)
     }
     fn cancel_navigation_scan(&mut self) -> Option<Action> {
+        if self.notice_selection_scan.is_some()
+            && self.notice_view
+            && self.history.is_none()
+            && !self.help
+        {
+            self.reset_notice_page();
+            self.status =
+                Some("Notice selection search cancelled; review the refreshed queue".into());
+            return Some(Action::ReloadNotices);
+        }
         if let Some(action) = self.cancel_wrap_scan("Last-page search cancelled") {
             return Some(action);
         }
@@ -14728,6 +14791,65 @@ mod tests {
             view.key(key(KeyCode::Char('d'))),
             Action::Submit(Operation::DismissNotice { id: 22 })
         ));
+        Ok(())
+    }
+
+    #[test]
+    fn notice_refresh_finds_selection_moved_to_another_nonempty_page() -> Result<()> {
+        let page = |ids: &[i64], next: Option<usize>| -> Result<NoticePage> {
+            Ok(serde_json::from_value(serde_json::json!({
+                "notices": ids.iter().map(|id| serde_json::json!({
+                    "id": id, "notice": {"identity": format!("n{id}"),
+                    "agent": "a", "work": "work", "result": "done"},
+                    "dismissed": false
+                })).collect::<Vec<_>>(), "next_offset": next
+            }))?)
+        };
+        for target in [1, 5] {
+            let mut view = View::new();
+            view.notice_view = true;
+            view.notice_offset = 2;
+            view.notice_previous = vec![0];
+            view.update_notices(page(&[target, 3], Some(4))?);
+            view.notice_scroll.set(7);
+            view.update_notices(page(&[3, 4], Some(4))?);
+            assert!(!view.notice_loaded);
+            assert_eq!(view.notice_offset, 0);
+            if target == 1 {
+                view.update_notices(page(&[1, 2], Some(2))?);
+            } else {
+                view.update_notices(page(&[1, 2], Some(2))?);
+                view.update_notices(page(&[3, 4], Some(4))?);
+                view.update_notices(page(&[5, 6], None)?);
+            }
+            assert!(view.notice_loaded);
+            assert_eq!(view.notices[view.notice_current].id, target);
+            assert_eq!(view.notice_scroll.get(), 7);
+            assert!(
+                matches!(view.key(key(KeyCode::Char('d'))), Action::Submit(Operation::DismissNotice { id }) if id == target)
+            );
+        }
+        let mut view = View::new();
+        view.notice_view = true;
+        view.update_notices(page(&[7], None)?);
+        view.update_notices(page(&[8], None)?);
+        assert!(matches!(
+            view.key(key(KeyCode::Char('d'))),
+            Action::ReloadNotices
+        ));
+        assert!(!view.notice_loaded);
+        assert!(view.notice_selection_scan.is_none());
+        view.update_notices(page(&[7], None)?);
+        view.update_notices(page(&[8], None)?);
+        view.update_notices(page(&[8], None)?);
+        assert!(view.notice_selection_scan.is_none());
+        assert!(!view.notice_loaded);
+        assert!(view
+            .status
+            .as_deref()
+            .is_some_and(|s| s.contains("not found")));
+        view.update_notices(page(&[8], None)?);
+        assert_eq!(view.notices[view.notice_current].id, 8);
         Ok(())
     }
 
