@@ -1202,3 +1202,9 @@ For SYS-146, agent status lines place the reported age before the status text.
 Long statuses still wrap in full, but cannot push the age behind the report.
 Unknown reports and unknown clock values remain explicit; the displayed age is
 not a health or connectivity indicator.
+
+For SYS-097, the agent overview displays the formatted service report time as
+well as the advancing age. A reported status with a missing or unformattable
+time displays `Reported: unknown`; a future timestamp remains visible while its
+age is unknown. The time follows the complete wrapped status, so a long report
+may require scrolling to reach it.

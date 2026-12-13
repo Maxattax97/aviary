@@ -4,10 +4,16 @@ import sqlite3
 import os
 import re
 import time
+from datetime import datetime
 from pathlib import Path
 
 from support import Service, Terminal, remove_post_v9_schema
 from terminal_reconnect import restart, stop
+
+
+def local_report_time(timestamp):
+    value = datetime.fromtimestamp(timestamp).astimezone().strftime("%Y-%m-%d %H:%M:%S %z")
+    return value[:-2] + ":" + value[-2:]
 
 
 def main():
@@ -23,11 +29,13 @@ def main():
             terminal.expect("Pending decisions")
             terminal.send("a")
             assert re.search(r"alpha: age \S+ · building", terminal.expect("building").decode())
+            terminal.expect("Reported: " + local_report_time(original["reported_at"]))
             assert re.search(r"beta: age \S+ · blocked", terminal.expect("blocked").decode())
             terminal.expect("quiet: unknown")
             time.sleep(1.1)  # Reports use whole seconds; make the displayed update distinguishable.
             second = service.call({"op": "report_agent_status", "identity": "status-alpha-2", "agent": "alpha", "status": "testing"})
             assert re.search(r"alpha: age \S+ · testing", terminal.expect("testing").decode())
+            terminal.expect("Reported: " + local_report_time(second["reported_at"]))
             assert second["id"] > original["id"] and second["reported_at"] > original["reported_at"]
             assert service.call(first) == original
             conflict = service.run({"op": "report_agent_status", "identity": "status-alpha-1", "agent": "alpha", "status": "other"})
@@ -41,6 +49,7 @@ def main():
             terminal.expect("Pending decisions")
             terminal.send("a")
             assert re.search(r"alpha: age \S+ · testing", terminal.expect("testing").decode())
+            terminal.expect("Reported: " + local_report_time(second["reported_at"]))
             assert re.search(r"beta: age \S+ · blocked", terminal.expect("blocked").decode())
             terminal.expect("quiet: unknown (no status report)")
             terminal.send("q")

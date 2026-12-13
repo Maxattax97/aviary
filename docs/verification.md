@@ -3112,3 +3112,13 @@ The locked offline binary suite passed 145 tests, the locked binary build passed
 and the updated `tests/agent_status.py` passed syntax compilation. The live
 normal and narrow PTY checks were not run because loopback is denied in this
 execution; T-155 remains OPEN for live and representative acceptance.
+
+### Agent report timestamp display (2026-12-13)
+
+`agent_status_age_is_readable_and_does_not_invent_clock_values` passed for a
+formatted report timestamp, absent time, future age, absent report and a long
+wrapped status. The locked offline binary suite passed 145 tests, the locked
+binary build passed, and the updated `tests/agent_status.py` passed Python
+syntax compilation. Its live timestamp, update and narrow-terminal checks were
+not run because loopback is denied. T-106 and T-155 remain OPEN for live and
+representative acceptance.

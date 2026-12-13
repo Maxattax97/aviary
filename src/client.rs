@@ -1673,14 +1673,22 @@ fn agent_status_lines_at(page: &AgentStatusPage, width: usize, now: Option<i64>)
         .iter()
         .flat_map(|agent| {
             let text = match (&agent.status, agent.reported_at) {
-                (Some(status), Some(time)) => format!(
-                    "{}: age {} · {}",
-                    safe(&agent.agent),
-                    receipt_labels(Some(time), now).1,
-                    safe(status)
-                ),
+                (Some(status), Some(time)) => {
+                    let (reported, age) = receipt_labels(Some(time), now);
+                    format!(
+                        "{}: age {} · {}\n  Reported: {}",
+                        safe(&agent.agent),
+                        age,
+                        safe(status),
+                        reported
+                    )
+                }
                 (Some(status), None) => {
-                    format!("{}: age unknown · {}", safe(&agent.agent), safe(status))
+                    format!(
+                        "{}: age unknown · {}\n  Reported: unknown",
+                        safe(&agent.agent),
+                        safe(status)
+                    )
                 }
                 _ => format!("{}: unknown (no status report)", safe(&agent.agent)),
             };
@@ -12521,7 +12529,8 @@ mod tests {
                 {"agent":"alpha", "status":"building", "reported_at":90},
                 {"agent":"beta", "status":"blocked", "reported_at":99},
                 {"agent":"quiet", "status":null, "reported_at":null},
-                {"agent":"future", "status":"working", "reported_at":101}
+                {"agent":"future", "status":"working", "reported_at":101},
+                {"agent":"legacy", "status":"waiting", "reported_at":null}
             ], "next_offset":null
         }))?;
         let text = agent_status_lines_at(&page, 40, Some(100)).join("\n");
@@ -12529,12 +12538,27 @@ mod tests {
         assert!(text.contains("beta: age 1s · blocked"), "{text}");
         assert!(text.contains("quiet: unknown (no status report)"), "{text}");
         assert!(text.contains("future: age unknown · working"), "{text}");
+        assert!(
+            text.contains("legacy: age unknown · waiting\n  Reported: unknown"),
+            "{text}"
+        );
+        assert!(
+            text.contains(&format!(
+                "Reported: {}",
+                format_receipt_time(90).expect("valid timestamp")
+            )),
+            "{text}"
+        );
         let long: AgentStatusPage = serde_json::from_value(serde_json::json!({
             "agents":[{"agent":"alpha","status":format!("blocked {} END", "x".repeat(200)),"reported_at":90}],"next_offset":null
         }))?;
         let lines = agent_status_lines_at(&long, 40, Some(100));
         assert!(lines[0].contains("alpha: age 10s · blocked"));
-        assert!(lines.join("").ends_with("END"));
+        assert!(lines.join("").contains("END"));
+        assert!(lines.join("").contains(&format!(
+            "Reported: {}",
+            format_receipt_time(90).expect("valid timestamp")
+        )));
         Ok(())
     }
 
