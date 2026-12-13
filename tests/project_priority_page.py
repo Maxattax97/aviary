@@ -44,7 +44,9 @@ def main():
     with Service() as service:
         project_id = "long-project-identifier-123456"
         service.call({"op": "create_project", "id": project_id,
-                      "description": "Narrow layout description", "status": "in_progress", "priority": 5})
+                      "description": "Narrow layout description " + "鳥" * 50, "status": "in_progress", "priority": 5})
+        service.call({"op": "create_project", "id": "secondary", "description": "Second project",
+                      "status": "blocked", "priority": 2})
         service.call({"op": "report_project_work", "identity": "narrow-report", "project_id": project_id,
                       "owners": ["a"], "update": "Working"})
         with Terminal(service, columns=40, env=dict(os.environ, NO_COLOR="1"), args=["--stale-after", "2"]) as terminal:
@@ -57,6 +59,7 @@ def main():
             terminal.expect("in progress · fresh")
             terminal.expect(project_id)
             terminal.expect("Narrow layout description")
+            terminal.expect("secondary — blocked · unknown")
             terminal.expect("in progress · stale", timeout=6)
             terminal.send("q")
             terminal.expect("No decisions")

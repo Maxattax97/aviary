@@ -1214,3 +1214,8 @@ For SYS-098 and SYS-138, project, shared-work and independent-work details
 format service report times with the existing local-offset/UTC formatter instead
 of raw Unix seconds. Missing or unrepresentable times remain unknown; this does
 not change stored timestamps or freshness classification.
+
+For SYS-145, each project description summary fits its available display cells
+on one row, using grapheme-safe truncation and an ellipsis when needed. The
+selected details retain the complete description. This keeps the row layout
+and mouse scroll region predictable for wide-character text.

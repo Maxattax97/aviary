@@ -1343,6 +1343,30 @@ fn project_row(project: &ProjectRecord, selected: bool, freshness: &str, width: 
     format!("{prefix}{visible}{suffix}")
 }
 
+fn project_description_row(description: &str, width: usize) -> String {
+    let text = safe(description);
+    let indent = " ".repeat(width.min(10));
+    let available = width.saturating_sub(indent.len());
+    if UnicodeWidthStr::width(text.as_str()) <= available {
+        return format!("{indent}{text}");
+    }
+    let mut result = String::new();
+    let budget = available.saturating_sub(1);
+    let mut used = 0;
+    for grapheme in text.graphemes(true) {
+        let cells = UnicodeWidthStr::width(grapheme);
+        if used + cells > budget {
+            break;
+        }
+        result.push_str(grapheme);
+        used += cells;
+    }
+    if available > 0 {
+        result.push('…');
+    }
+    format!("{indent}{result}")
+}
+
 #[derive(serde::Deserialize)]
 struct ActiveProjectsPage {
     projects: Vec<ProjectRecord>,
@@ -10525,7 +10549,13 @@ Custom: Enter submits; Ctrl-X editor; Ctrl-W transcribe; Shift-arrows select; Ct
                                 usize::from(screen.size()?.width)
                             )
                         );
-                        println!("          {}", preview(&project.description));
+                        println!(
+                            "{}",
+                            project_description_row(
+                                &project.description,
+                                usize::from(screen.size()?.width)
+                            )
+                        );
                     }
                     if let Some(project) = active.get(overview.project_selected) {
                         println!("");
@@ -12638,6 +12668,48 @@ mod tests {
         assert_eq!(rendered.matches("Priority").count(), 1, "{rendered}");
         assert!(
             rendered.contains("one — in progress") && rendered.contains("two — blocked"),
+            "{rendered}"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn project_description_summary_fits_display_cells_without_splitting_graphemes() -> Result<()> {
+        let short = "Cafe\u{301} 鳥";
+        assert_eq!(
+            project_description_row(short, 40),
+            format!("          {short}")
+        );
+        let long = format!("{}e\u{301} tail", "鳥".repeat(30));
+        let summary = project_description_row(&long, 40);
+        assert!(UnicodeWidthStr::width(summary.as_str()) <= 40, "{summary}");
+        assert!(summary.ends_with('…'), "{summary}");
+        let accented = format!("{}e\u{301} tail", "鳥".repeat(14));
+        let summary = project_description_row(&accented, 40);
+        assert!(UnicodeWidthStr::width(summary.as_str()) <= 40, "{summary}");
+        assert!(!summary.contains("e…"), "{summary}");
+        let projects: Vec<ProjectRecord> = serde_json::from_value(serde_json::json!([
+            {"id":"one","description":long,"status":"in_progress","priority":5,"decision_count":0},
+            {"id":"two","description":"second","status":"blocked","priority":2,"decision_count":0}
+        ]))?;
+        let mut view = View::new();
+        view.overview = Some(OverviewView {
+            project_mode: true,
+            projects: Some(projects),
+            ..OverviewView::default()
+        });
+        let mut screen = Terminal::new(ratatui::backend::TestBackend::new(40, 24))?;
+        display(&mut screen, &mut view)?;
+        let rendered = screen
+            .backend()
+            .buffer()
+            .content
+            .chunks(40)
+            .map(|row| row.iter().map(|cell| cell.symbol()).collect::<String>())
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert!(
+            rendered.contains("two — blocked") && rendered.contains("Project: one"),
             "{rendered}"
         );
         Ok(())

@@ -3150,3 +3150,12 @@ before that additional assertion; the focused test and locked build passed. Upda
 tests passed Python syntax compilation but were not run because loopback is
 denied. Live layout, ordering across pages, mouse behavior and representative
 acceptance remain open under T-154.
+
+### Wide project description summaries (2026-12-13)
+
+`project_description_summary_fits_display_cells_without_splitting_graphemes`
+passed for wide and combining characters and a 40-column TestBackend view
+with another project and selected details visible. All 148 locked offline
+binary tests and the locked binary build passed. The updated narrow PTY test
+passed Python syntax compilation but was not run because loopback is denied;
+live mouse, terminal and representative acceptance remain open under T-154.
