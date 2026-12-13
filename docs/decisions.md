@@ -1241,3 +1241,8 @@ consistent snapshot.
 
 A completed queue selection search clears its own progress message only. A
 background search must not erase an unrelated operator warning or status.
+
+The optional `inbox_reply`, `inbox_handle` and `inbox_handle_reply` bindings
+customize the three distinct inbox actions. Their default keys remain independent
+of decision and notice shortcuts, and the uncertain-selection review gate and
+reply confirmation still apply to remapped keys.

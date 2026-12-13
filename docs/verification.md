@@ -3207,3 +3207,12 @@ this loopback-denied execution. T-156 remains OPEN. `cargo fmt --all` could not
 complete because the vendored ZeroMQ manifest references absent examples,
 tests and benches; its incidental changes to two clean vendor files were
 restored. `cargo fmt --package aviary -- --check` passed.
+
+### Configurable inbox handling (2026-12-13)
+
+`configured_inbox_actions_keep_review_and_reply_semantics` passed for three
+independent function-key mappings, their action targets, selection-review gate,
+queue context and rendered help and detail hints. The locked offline binary
+suite passed 153 tests before the rendering assertions were added; the expanded
+focused test then passed. Live restart, conflict and representative operator
+workflow remain unverified because loopback is denied; T-123 remains OPEN.

@@ -19,6 +19,9 @@ pub struct KeyBindings {
     linked_reply: Option<String>,
     defer: Option<String>,
     dismiss: Option<String>,
+    inbox_reply: Option<String>,
+    inbox_handle: Option<String>,
+    inbox_handle_reply: Option<String>,
 }
 
 impl KeyBindings {
@@ -74,7 +77,7 @@ impl KeyBindings {
         Ok(config)
     }
 
-    fn entries(&self) -> [(&'static str, Option<&String>); 12] {
+    fn entries(&self) -> [(&'static str, Option<&String>); 15] {
         [
             ("inbox", self.inbox.as_ref()),
             ("notices", self.notices.as_ref()),
@@ -88,6 +91,9 @@ impl KeyBindings {
             ("linked_reply", self.linked_reply.as_ref()),
             ("defer", self.defer.as_ref()),
             ("dismiss", self.dismiss.as_ref()),
+            ("inbox_reply", self.inbox_reply.as_ref()),
+            ("inbox_handle", self.inbox_handle.as_ref()),
+            ("inbox_handle_reply", self.inbox_handle_reply.as_ref()),
         ]
     }
 
@@ -105,6 +111,9 @@ impl KeyBindings {
             "linked_reply" => self.linked_reply.as_deref().unwrap_or("f"),
             "defer" => self.defer.as_deref().unwrap_or("d"),
             "dismiss" => self.dismiss.as_deref().unwrap_or("d"),
+            "inbox_reply" => self.inbox_reply.as_deref().unwrap_or("r"),
+            "inbox_handle" => self.inbox_handle.as_deref().unwrap_or("D"),
+            "inbox_handle_reply" => self.inbox_handle_reply.as_deref().unwrap_or("A"),
             _ => "?",
         }
     }
@@ -125,6 +134,10 @@ impl KeyBindings {
                 || (action == "linked_reply" && inbox_view)
                 || (action == "defer" && !decision_view)
                 || (action == "dismiss" && (decision_view || inbox_view))
+                || (matches!(
+                    action,
+                    "inbox_reply" | "inbox_handle" | "inbox_handle_reply"
+                ) && !inbox_view)
             {
                 continue;
             }
@@ -140,6 +153,9 @@ impl KeyBindings {
                 "resurfacing" => 'r',
                 "linked_reply" => 'f',
                 "defer" | "dismiss" => 'd',
+                "inbox_reply" => 'r',
+                "inbox_handle" => 'D',
+                "inbox_handle_reply" => 'A',
                 _ => continue,
             };
             if let Some(binding) = binding {

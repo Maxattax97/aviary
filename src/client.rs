@@ -9642,7 +9642,7 @@ Projects: managed records with status and priority, possibly linked to decisions
 Shared work: claimable queue items; multiple agents may contribute
 Independent work: reported work outside projects and the shared queue
 {} search retained records
-Inbox: Tab focus; U toggles unhandled; O opens workspace; arrows move; S mark seen; R read; D handled; A handle with reply; r reply
+Inbox: Tab focus; U toggles unhandled; O opens workspace; arrows move; S mark seen; R read; {} handled; {} handle with reply; {} reply
 Notices: Tab focus; arrows move; S mark seen; {} dismiss; {} Reply
 History: {} selected; {} lookup; 1-3 sections; 4 recipients/corrections; 5 timeline; V record; S seen
 Decision history: C corrects the original answer without undoing it
@@ -9651,7 +9651,7 @@ Instruction: Enter sends; Ctrl-N newline; Ctrl-X editor; Ctrl-W transcribe; Shif
 Reply: Enter continues/confirms; Esc cancels
 Custom: Enter submits; Ctrl-X editor; Ctrl-W transcribe; Shift-arrows select; Ctrl-O suspends/resumes
 ? opens help outside text entry
-! inspection states; Ctrl-G opens help anywhere; Ctrl-C quits", view.keybindings.label("linked_reply"), view.keybindings.label("filter"), view.keybindings.label("defer"), view.keybindings.label("resurfacing"), view.keybindings.label("defer"), view.keybindings.label("inbox"), view.keybindings.label("notices"), view.keybindings.label("compose"), view.keybindings.label("overview"), view.keybindings.label("search"), view.keybindings.label("dismiss"), view.keybindings.label("linked_reply"), view.keybindings.label("history"), view.keybindings.label("lookup"));
+! inspection states; Ctrl-G opens help anywhere; Ctrl-C quits", view.keybindings.label("linked_reply"), view.keybindings.label("filter"), view.keybindings.label("defer"), view.keybindings.label("resurfacing"), view.keybindings.label("defer"), view.keybindings.label("inbox"), view.keybindings.label("notices"), view.keybindings.label("compose"), view.keybindings.label("overview"), view.keybindings.label("search"), view.keybindings.label("inbox_handle"), view.keybindings.label("inbox_handle_reply"), view.keybindings.label("inbox_reply"), view.keybindings.label("dismiss"), view.keybindings.label("linked_reply"), view.keybindings.label("history"), view.keybindings.label("lookup"));
         view.rendered = Some(draw_with_selection(
             screen,
             view.mouse_selection.clone(),
@@ -10861,9 +10861,9 @@ Custom: Enter submits; Ctrl-X editor; Ctrl-W transcribe; Shift-arrows select; Ct
             let pages = inbox_pages(item);
             let page = view.inbox_page.min(pages.len().saturating_sub(1));
             let reply_hint = if item.message.expects_reply {
-                "r reply; "
+                format!("{} reply; ", view.keybindings.label("inbox_reply"))
             } else {
-                ""
+                String::new()
             };
             let position = view
                 .inbox_offset
@@ -11149,9 +11149,9 @@ fn display_queue_at<B: Backend>(
         let detail = item
             .map(|item| {
                 let reply = if view.suspended_instruction.is_none() && item.message.expects_reply
-                    && matches!(&item.message.target, Target::Participant { name } if name == "operator") { "r reply · " } else { "" };
+                    && matches!(&item.message.target, Target::Participant { name } if name == "operator") { format!("{} reply · ", view.keybindings.label("inbox_reply")) } else { String::new() };
                 format!(
-                    "From: {}\nWork: {}\nMessage: {}\nActivity: {}\nRecipient state: {}\n\nR read · D handled · A handle with reply · O workspace · {reply}{} history",
+                    "From: {}\nWork: {}\nMessage: {}\nActivity: {}\nRecipient state: {}\n\nR read · {} handled · {} handle with reply · O workspace · {reply}{} history",
                     safe(&item.message.sender),
                     safe(item.message.context.as_deref().unwrap_or("(none supplied)")),
                     safe(&item.message.body),
@@ -11162,6 +11162,8 @@ fn display_queue_at<B: Backend>(
                             .unwrap_or("(none supplied)")
                     ),
                     if view.connection_unavailable || view.poll_error.is_some() { "unknown" } else { match item.recipient_state { Some(crate::protocol::RecipientState::Unread) => "no state recorded", Some(crate::protocol::RecipientState::Read) => "read", Some(crate::protocol::RecipientState::Handled) => "handled", None => "unknown" } },
+                    view.keybindings.label("inbox_handle"),
+                    view.keybindings.label("inbox_handle_reply"),
                     view.keybindings.label("history")
                 )
             })
@@ -16444,6 +16446,69 @@ mod tests {
             assert!(matches!(view.mouse_click(click, 100, 30), Action::None));
             assert!(matches!(view.mouse_scroll(wheel, 100, 30), Action::None));
         }
+    }
+
+    #[test]
+    fn configured_inbox_actions_keep_review_and_reply_semantics() -> Result<()> {
+        let mut view = View::new();
+        view.keybindings = serde_json::from_value(serde_json::json!({
+            "inbox_reply":"F1", "inbox_handle":"F2", "inbox_handle_reply":"F3"
+        }))?;
+        view.inbox_view = true;
+        view.update_inbox(serde_json::from_value(serde_json::json!({"messages":[{
+            "id":9,"message":{"identity":"m9","channel":"team","sender":"a", "target":{"kind":"participant","name":"operator"},"body":"hello","expects_reply":true}
+        }],"next_offset":null}))?);
+        view.inbox_review_required = true;
+        assert!(matches!(view.key(key(KeyCode::F(2))), Action::Redraw));
+        assert!(matches!(view.key(key(KeyCode::F(3))), Action::Redraw));
+        assert!(matches!(view.key(key(KeyCode::F(1))), Action::Redraw));
+        assert!(view.composer.is_none());
+        view.key(key(KeyCode::Enter));
+        assert!(matches!(view.key(key(KeyCode::Char('D'))), Action::None));
+        assert!(matches!(
+            view.key(key(KeyCode::F(2))),
+            Action::Submit(Operation::SetMessageState { id: 9, .. })
+        ));
+        view.key(key(KeyCode::F(3)));
+        assert!(view
+            .composer
+            .as_ref()
+            .is_some_and(|composer| composer.handle_reply));
+        view.composer = None;
+        view.key(key(KeyCode::F(1)));
+        assert!(view
+            .composer
+            .as_ref()
+            .is_some_and(|composer| !composer.handle_reply));
+        view.composer = None;
+        let mut screen = Terminal::new(ratatui::backend::TestBackend::new(120, 35))?;
+        let rendered = |screen: &Terminal<ratatui::backend::TestBackend>| {
+            screen
+                .backend()
+                .buffer()
+                .content
+                .chunks(120)
+                .map(|row| row.iter().map(|cell| cell.symbol()).collect::<String>())
+                .collect::<Vec<_>>()
+                .join("\n")
+        };
+        display(&mut screen, &mut view)?;
+        let detail = rendered(&screen);
+        assert!(detail.contains("F2 handled") && detail.contains("F3 handle with reply"));
+        assert!(detail.contains("F1 reply"));
+        view.help = true;
+        display(&mut screen, &mut view)?;
+        let help = rendered(&screen);
+        assert!(
+            help.contains("F2 handled")
+                && help.contains("F3 handle with")
+                && help.contains("F1 reply")
+        );
+        view.help = false;
+        view.inbox_view = false;
+        assert!(matches!(view.key(key(KeyCode::F(2))), Action::None));
+        assert_eq!(view.keybindings.label("inbox_handle"), "F2");
+        Ok(())
     }
 
     #[test]
