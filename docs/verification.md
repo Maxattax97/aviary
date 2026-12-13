@@ -3349,3 +3349,17 @@ a later refresh did not restore the former project over the operator's choice,
 and the objective action remained blocked until Enter. Live refresh, physical
 mouse and representative operator acceptance remain unverified in this
 loopback-denied session; T-117, T-154 and T-156 remain OPEN.
+
+### Missing seen metadata and retained records (2026-12-13)
+
+`missing_seen_metadata_does_not_hide_retained_records` passed after removing
+revision rows from a disposable SQLite database: grouped decisions and members,
+grouped resurfacing, notices, all and pending inbox pages retained their records
+without claiming a seen state; mark-seen failed, and both inspection review
+modes reported incomplete metadata. `inspection_review_reports_missing_metadata_at_its_page`
+verified that an earlier 25-record page remains usable before the affected page.
+The all-message inbox remained readable after reopening. The locked offline
+binary suite passed 166 tests. This injected metadata loss is not a normal
+migration or repair test; live service, remote, OS-crash and representative
+acceptance remain unverified. T-099, T-129 and
+T-156 remain OPEN.

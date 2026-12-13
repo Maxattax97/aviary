@@ -19,43 +19,52 @@ impl Storage {
         }
         let rank = after.map_or(-1, |cursor| i64::from(cursor.kind.rank()));
         let after_id = after.map_or(0, |cursor| cursor.id);
-        let mut rows = sqlx::query_as::<_, (String, i64, String, String, i64, Option<i64>)>(r#"
-SELECT v.kind,v.record_id,
- CASE v.kind WHEN 'decision' THEN json_extract(d.payload,'$.agent') WHEN 'message' THEN json_extract(m.payload,'$.sender') ELSE json_extract(n.payload,'$.agent') END,
- CASE v.kind WHEN 'decision' THEN substr(json_extract(d.payload,'$.question'),1,160) WHEN 'message' THEN substr(json_extract(m.payload,'$.body'),1,160) ELSE substr(json_extract(n.payload,'$.work'),1,160) END,
- v.revision,v.seen_revision
-FROM operator_record_revisions v
-LEFT JOIN requests d ON v.kind='decision' AND d.id=v.record_id
-LEFT JOIN messages m ON v.kind='message' AND m.id=v.record_id
-LEFT JOIN completion_notices n ON v.kind='notice' AND n.id=v.record_id
-WHERE ((v.kind='decision' AND d.id IS NOT NULL) OR (v.kind='notice' AND n.id IS NOT NULL)
- OR (v.kind='message' AND m.id IS NOT NULL AND EXISTS(SELECT 1 FROM message_recipients r WHERE r.message_id=m.id AND r.participant='operator')))
- AND (CASE v.kind WHEN 'decision' THEN 0 WHEN 'message' THEN 1 ELSE 2 END > ?1
- OR (CASE v.kind WHEN 'decision' THEN 0 WHEN 'message' THEN 1 ELSE 2 END = ?1 AND v.record_id > ?2))
- AND (?3 = 0 OR v.seen_revision IS NULL OR v.seen_revision < v.revision)
-ORDER BY CASE v.kind WHEN 'decision' THEN 0 WHEN 'message' THEN 1 ELSE 2 END,v.record_id
-LIMIT 26
-"#).bind(rank).bind(after_id).bind(attention_only).fetch(&self.pool);
+        let mut tx = self.pool.begin().await?;
+        let mut rows = sqlx::query_as::<_, (String, i64, String, String, Option<i64>, Option<i64>)>(r#"
+WITH records AS (
+ SELECT 'decision' AS kind,d.id AS record_id,json_extract(d.payload,'$.agent') AS source,substr(json_extract(d.payload,'$.question'),1,160) AS preview,v.revision,v.seen_revision,0 AS rank
+ FROM requests d LEFT JOIN operator_record_revisions v ON v.kind='decision' AND v.record_id=d.id
+ UNION ALL
+ SELECT 'message',m.id,json_extract(m.payload,'$.sender'),substr(json_extract(m.payload,'$.body'),1,160),v.revision,v.seen_revision,1
+ FROM messages m JOIN message_recipients r ON r.message_id=m.id AND r.participant='operator' LEFT JOIN operator_record_revisions v ON v.kind='message' AND v.record_id=m.id
+ UNION ALL
+ SELECT 'notice',n.id,json_extract(n.payload,'$.agent'),substr(json_extract(n.payload,'$.work'),1,160),v.revision,v.seen_revision,2
+ FROM completion_notices n LEFT JOIN operator_record_revisions v ON v.kind='notice' AND v.record_id=n.id
+)
+SELECT kind,record_id,source,preview,revision,seen_revision FROM records
+WHERE (rank > ?1 OR (rank = ?1 AND record_id > ?2))
+ AND (?3 = 0 OR revision IS NULL OR seen_revision IS NULL OR seen_revision < revision)
+ORDER BY rank,record_id LIMIT 26
+"#).bind(rank).bind(after_id).bind(attention_only).fetch(&mut *tx);
         let mut page = PageBuilder::new(0);
         let mut count = 0;
         let mut last = None;
+        let mut more = false;
         while let Some((kind, id, source, preview, revision, seen_revision)) =
             rows.try_next().await?
         {
+            if count == 25 {
+                more = true;
+                break;
+            }
+            let revision = revision.ok_or_else(|| {
+                AppError::Task("inspection metadata incomplete; review unavailable".into())
+            })?;
             let state = match seen_revision {
                 None => "unseen",
                 Some(seen) if seen == revision => "seen",
                 Some(_) => "changed",
             };
-            if count == 25 || !page.push(json!({"kind":kind,"id":id,"sender":source,"body":preview,"context":state,"state":state,"revision":revision,"seen_revision":seen_revision}))? {
-                let mut result = json!({"items":page.items,"next_after":last});
-                if attention_only { result["attention_filter_applied"] = json!(true); }
-                return Ok(result);
+            if !page.push(json!({"kind":kind,"id":id,"sender":source,"body":preview,"context":state,"state":state,"revision":revision,"seen_revision":seen_revision}))? {
+                more = true;
+                break;
             }
             last = Some(json!({"kind":kind,"id":id}));
             count += 1;
         }
-        let mut result = json!({"items":page.items,"next_after":null});
+        drop(rows);
+        tx.commit().await?;
+        let mut result = json!({"items":page.items,"next_after":if more { last } else { None }});
         if attention_only {
             result["attention_filter_applied"] = json!(true);
         }

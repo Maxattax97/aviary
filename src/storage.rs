@@ -2606,7 +2606,7 @@ impl Storage {
             return Ok(page.finish("messages", false));
         };
         let show_seen = include_seen && participant == "operator";
-        let mut rows = sqlx::query_as::<_, (i64, String, i64, Option<i64>, i64)>("SELECT m.id, m.payload, s.revision, s.seen_revision, COALESCE(rs.state,0) FROM messages m JOIN message_recipients r ON r.message_id = m.id JOIN operator_record_revisions s ON s.kind='message' AND s.record_id=m.id LEFT JOIN message_recipient_state rs ON rs.message_id=r.message_id AND rs.participant=r.participant WHERE r.participant = ? ORDER BY m.id LIMIT -1 OFFSET ?")
+        let mut rows = sqlx::query_as::<_, (i64, String, Option<i64>, Option<i64>, i64)>("SELECT m.id, m.payload, s.revision, s.seen_revision, COALESCE(rs.state,0) FROM messages m JOIN message_recipients r ON r.message_id = m.id LEFT JOIN operator_record_revisions s ON s.kind='message' AND s.record_id=m.id LEFT JOIN message_recipient_state rs ON rs.message_id=r.message_id AND rs.participant=r.participant WHERE r.participant = ? ORDER BY m.id LIMIT -1 OFFSET ?")
             .bind(participant).bind(sql_offset).fetch(&self.pool);
         while let Some((id, payload, revision, seen_revision, state)) = rows.try_next().await? {
             let mut item = json!({"id":id, "message":serde_json::from_str::<Message>(&payload)?});
@@ -2619,7 +2619,10 @@ impl Storage {
                 });
             }
             if show_seen {
-                item["operator_seen"] = json!({"revision":revision,"seen_revision":seen_revision});
+                if let Some(revision) = revision {
+                    item["operator_seen"] =
+                        json!({"revision":revision,"seen_revision":seen_revision});
+                }
             }
             if !page.push(item)? {
                 return Ok(page.finish("messages", true));
@@ -2747,7 +2750,7 @@ impl Storage {
         let Ok(sql_offset) = i64::try_from(offset) else {
             return Ok(page.finish("notices", false));
         };
-        let mut rows = sqlx::query_as::<_, (i64, String, bool, Option<i64>, i64, Option<i64>, i64)>("SELECT n.id, n.payload, n.dismissed, n.received_at, s.revision, s.seen_revision, o.version FROM completion_notices n JOIN operator_record_revisions s ON s.kind='notice' AND s.record_id=n.id JOIN notice_order o ON o.notice_id=n.id WHERE ? OR n.dismissed = 0 ORDER BY json_extract(n.payload, '$.priority') DESC, o.position, n.id LIMIT -1 OFFSET ?")
+        let mut rows = sqlx::query_as::<_, (i64, String, bool, Option<i64>, Option<i64>, Option<i64>, i64)>("SELECT n.id, n.payload, n.dismissed, n.received_at, s.revision, s.seen_revision, o.version FROM completion_notices n LEFT JOIN operator_record_revisions s ON s.kind='notice' AND s.record_id=n.id JOIN notice_order o ON o.notice_id=n.id WHERE ? OR n.dismissed = 0 ORDER BY json_extract(n.payload, '$.priority') DESC, o.position, n.id LIMIT -1 OFFSET ?")
             .bind(include_dismissed).bind(sql_offset).fetch(&self.pool);
         while let Some((
             id,
@@ -2761,7 +2764,10 @@ impl Storage {
         {
             let mut item = json!({"id":id, "notice":serde_json::from_str::<CompletionNotice>(&payload)?, "dismissed":dismissed, "received_at":received_at});
             if include_seen {
-                item["operator_seen"] = json!({"revision":revision,"seen_revision":seen_revision});
+                if let Some(revision) = revision {
+                    item["operator_seen"] =
+                        json!({"revision":revision,"seen_revision":seen_revision});
+                }
             }
             if include_order {
                 item["order_version"] = json!(order_version);
@@ -3054,6 +3060,131 @@ mod tests {
         assert!(item.get("source").is_none());
         let mut page = PageBuilder::new(0);
         assert!(page.push(item)?);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn missing_seen_metadata_does_not_hide_retained_records(
+    ) -> std::result::Result<(), Box<dyn std::error::Error>> {
+        let directory = std::env::temp_dir().join(format!(
+            "aviary-missing-seen-records-{}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&directory)?;
+        let path = directory.join("state.sqlite");
+        let database = path.to_str().ok_or("database path is not UTF-8")?;
+        let storage = Storage::open(database).await?;
+        for operation in [
+            json!({"op":"create_channel","channel":{"name":"team","members":["agent","operator"]}}),
+            json!({"op":"submit","request":{"identity":"missing-seen-decision","agent":"agent","question":"Review","options":[]}}),
+            json!({"op":"submit_notice","notice":{"identity":"missing-seen-notice","agent":"agent","work":"work","result":"done"}}),
+            json!({"op":"send_message","message":{"identity":"missing-seen-message","channel":"team","sender":"agent","target":{"kind":"participant","name":"operator"},"body":"message"}}),
+        ] {
+            storage.handle(serde_json::from_value(operation)?).await?;
+        }
+        let decision: i64 =
+            sqlx::query_scalar("SELECT id FROM requests WHERE identity='missing-seen-decision'")
+                .fetch_one(&storage.pool)
+                .await?;
+        let notice: i64 = sqlx::query_scalar(
+            "SELECT id FROM completion_notices WHERE identity='missing-seen-notice'",
+        )
+        .fetch_one(&storage.pool)
+        .await?;
+        let message: i64 =
+            sqlx::query_scalar("SELECT id FROM messages WHERE identity='missing-seen-message'")
+                .fetch_one(&storage.pool)
+                .await?;
+        let received: i64 = sqlx::query_scalar("SELECT received_at FROM requests WHERE id=?")
+            .bind(decision)
+            .fetch_one(&storage.pool)
+            .await?;
+        storage.set_resurfacing_policy(Some(1), 5).await?;
+        sqlx::query("DELETE FROM operator_record_revisions WHERE (kind='decision' AND record_id=?) OR (kind='notice' AND record_id=?) OR (kind='message' AND record_id=?)")
+            .bind(decision).bind(notice).bind(message).execute(&storage.pool).await?;
+        let queue = storage.grouped_decision_queue(0, true).await?;
+        let grouped = storage.decision_group_page(decision, 0, true).await?;
+        let resurfacing = storage
+            .grouped_resurfacing_page(0, Some(received + 1), true)
+            .await?;
+        let notices = storage.notices_page(false, 0, true, true).await?;
+        let inbox = storage.inbox_page("operator".into(), 0, true, true).await?;
+        let pending = storage
+            .pending_inbox_page("operator".into(), 0, true)
+            .await?;
+        for (page, field, id) in [
+            (&queue, "requests", decision),
+            (&grouped, "members", decision),
+            (&resurfacing, "requests", decision),
+            (&notices, "notices", notice),
+            (&inbox, "messages", message),
+            (&pending, "messages", message),
+        ] {
+            let items = page[field].as_array().ok_or("missing page")?;
+            assert_eq!(items.len(), 1, "{page}");
+            assert_eq!(items[0]["id"], id);
+            assert!(items[0].get("operator_seen").is_none(), "{page}");
+        }
+        assert_eq!(inbox["messages"][0]["recipient_state"], "unread");
+        assert_eq!(pending["messages"][0]["state"], "unread");
+        for (kind, id) in [
+            (HistoryKind::Decision, decision),
+            (HistoryKind::Notice, notice),
+            (HistoryKind::Message, message),
+        ] {
+            assert!(storage.operator_seen_state(kind, id).await.is_err());
+            assert!(storage.mark_operator_seen(kind, id, 1).await.is_err());
+        }
+        for attention_only in [false, true] {
+            assert!(
+                matches!(storage.operator_review_page(None, attention_only).await, Err(AppError::Task(ref message)) if message.contains("metadata incomplete"))
+            );
+        }
+        storage.pool.close().await;
+        let reopened = Storage::open(database).await?;
+        assert_eq!(
+            reopened
+                .inbox_page("operator".into(), 0, true, true)
+                .await?["messages"][0]["id"],
+            message
+        );
+        reopened.pool.close().await;
+        std::fs::remove_dir_all(directory)?;
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn inspection_review_reports_missing_metadata_at_its_page(
+    ) -> std::result::Result<(), Box<dyn std::error::Error>> {
+        let directory =
+            std::env::temp_dir().join(format!("aviary-review-missing-page-{}", std::process::id()));
+        std::fs::create_dir_all(&directory)?;
+        let path = directory.join("state.sqlite");
+        let database = path.to_str().ok_or("database path is not UTF-8")?;
+        let storage = Storage::open(database).await?;
+        let mut ids = Vec::new();
+        for index in 0..26 {
+            let receipt = storage.handle(serde_json::from_value(json!({"op":"submit","request":{"identity":format!("review-page-{index}"),"agent":"agent","question":"Review","options":[]}}))?).await?;
+            ids.push(receipt["id"].as_i64().ok_or("id")?);
+        }
+        sqlx::query("DELETE FROM operator_record_revisions WHERE kind='decision' AND record_id=?")
+            .bind(ids[25])
+            .execute(&storage.pool)
+            .await?;
+        for attention_only in [false, true] {
+            let first = storage.operator_review_page(None, attention_only).await?;
+            assert_eq!(first["items"].as_array().ok_or("items")?.len(), 25);
+            assert_eq!(first["next_after"]["id"], ids[24]);
+            let cursor = crate::protocol::SearchCursor {
+                kind: HistoryKind::Decision,
+                id: ids[24],
+            };
+            assert!(
+                matches!(storage.operator_review_page(Some(cursor), attention_only).await, Err(AppError::Task(ref message)) if message.contains("metadata incomplete"))
+            );
+        }
+        storage.pool.close().await;
+        std::fs::remove_dir_all(directory)?;
         Ok(())
     }
 

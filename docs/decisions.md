@@ -1314,3 +1314,11 @@ If the operator navigates to a different project while replacement review is
 pending, that deliberate choice supersedes automatic restoration of the missing
 project. The review gate stays active until Enter, including after later
 refreshes; keyboard and mouse-wheel selection follow the same rule.
+
+Missing operator-seen metadata does not suppress retained decisions, grouped
+members, resurfacing items, notices or inbox messages: those pages omit the
+optional seen field and leave its state unknown. The separate inspection-state
+review fails explicitly on a page containing a record without revision
+metadata, rather than presenting an incomplete list or inventing an unseen state;
+earlier unaffected pages remain usable. No metadata is
+reconstructed automatically; this protects reads but does not repair the store.
