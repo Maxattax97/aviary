@@ -1197,3 +1197,8 @@ replaces `f` for the linked reply action in decision, resurfacing and notice
 queues. Help and queue hints display the configured key. Inbox `r` and text
 entry retain their existing behavior, and the same unique-key validation
 applies as for other configured actions.
+
+For SYS-146, agent status lines place the reported age before the status text.
+Long statuses still wrap in full, but cannot push the age behind the report.
+Unknown reports and unknown clock values remain explicit; the displayed age is
+not a health or connectivity indicator.

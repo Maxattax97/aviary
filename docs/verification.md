@@ -3102,3 +3102,13 @@ offline binary suite passed 145 tests; after extending the focused test, it
 passed again, and the locked binary build passed. Live PTY, mouse, race and
 representative acceptance remain unverified because loopback is denied; T-156
 remains OPEN.
+
+### Agent report age placement (2026-12-13)
+
+`agent_status_age_is_readable_and_does_not_invent_clock_values` passed with
+short reports, absent and future timestamps, and a 200-character report whose
+age remains on its first 40-column line while the full report remains present.
+The locked offline binary suite passed 145 tests, the locked binary build passed,
+and the updated `tests/agent_status.py` passed syntax compilation. The live
+normal and narrow PTY checks were not run because loopback is denied in this
+execution; T-155 remains OPEN for live and representative acceptance.

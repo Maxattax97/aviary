@@ -1674,13 +1674,13 @@ fn agent_status_lines_at(page: &AgentStatusPage, width: usize, now: Option<i64>)
         .flat_map(|agent| {
             let text = match (&agent.status, agent.reported_at) {
                 (Some(status), Some(time)) => format!(
-                    "{}: {} · age {}",
+                    "{}: age {} · {}",
                     safe(&agent.agent),
-                    safe(status),
-                    receipt_labels(Some(time), now).1
+                    receipt_labels(Some(time), now).1,
+                    safe(status)
                 ),
                 (Some(status), None) => {
-                    format!("{}: {} · age unknown", safe(&agent.agent), safe(status))
+                    format!("{}: age unknown · {}", safe(&agent.agent), safe(status))
                 }
                 _ => format!("{}: unknown (no status report)", safe(&agent.agent)),
             };
@@ -12525,10 +12525,16 @@ mod tests {
             ], "next_offset":null
         }))?;
         let text = agent_status_lines_at(&page, 40, Some(100)).join("\n");
-        assert!(text.contains("alpha: building · age 10s"), "{text}");
-        assert!(text.contains("beta: blocked · age 1s"), "{text}");
+        assert!(text.contains("alpha: age 10s · building"), "{text}");
+        assert!(text.contains("beta: age 1s · blocked"), "{text}");
         assert!(text.contains("quiet: unknown (no status report)"), "{text}");
-        assert!(text.contains("future: working · age unknown"), "{text}");
+        assert!(text.contains("future: age unknown · working"), "{text}");
+        let long: AgentStatusPage = serde_json::from_value(serde_json::json!({
+            "agents":[{"agent":"alpha","status":format!("blocked {} END", "x".repeat(200)),"reported_at":90}],"next_offset":null
+        }))?;
+        let lines = agent_status_lines_at(&long, 40, Some(100));
+        assert!(lines[0].contains("alpha: age 10s · blocked"));
+        assert!(lines.join("").ends_with("END"));
         Ok(())
     }
 

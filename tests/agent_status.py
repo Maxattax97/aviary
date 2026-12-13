@@ -2,6 +2,7 @@
 """Verify durable independent status reports and the operator view."""
 import sqlite3
 import os
+import re
 import time
 from pathlib import Path
 
@@ -21,16 +22,13 @@ def main():
             terminal.send("v")
             terminal.expect("Pending decisions")
             terminal.send("a")
-            terminal.expect("alpha: building")
-            terminal.expect("beta: blocked")
+            assert re.search(r"alpha: age \S+ · building", terminal.expect("building").decode())
+            assert re.search(r"beta: age \S+ · blocked", terminal.expect("blocked").decode())
             terminal.expect("quiet: unknown")
-            terminal.expect("alpha: building · age")
-            terminal.expect("beta: blocked · age")
             time.sleep(1.1)  # Reports use whole seconds; make the displayed update distinguishable.
             second = service.call({"op": "report_agent_status", "identity": "status-alpha-2", "agent": "alpha", "status": "testing"})
-            terminal.expect("alpha: testing")
+            assert re.search(r"alpha: age \S+ · testing", terminal.expect("testing").decode())
             assert second["id"] > original["id"] and second["reported_at"] > original["reported_at"]
-            terminal.expect("alpha: testing · age")
             assert service.call(first) == original
             conflict = service.run({"op": "report_agent_status", "identity": "status-alpha-1", "agent": "alpha", "status": "other"})
             assert conflict.returncode != 0 and "identity conflict" in conflict.stderr
@@ -42,8 +40,8 @@ def main():
             terminal.send("v")
             terminal.expect("Pending decisions")
             terminal.send("a")
-            terminal.expect("alpha: testing · age")
-            terminal.expect("beta: blocked · age")
+            assert re.search(r"alpha: age \S+ · testing", terminal.expect("testing").decode())
+            assert re.search(r"beta: age \S+ · blocked", terminal.expect("blocked").decode())
             terminal.expect("quiet: unknown (no status report)")
             terminal.send("q")
             terminal.expect("No decisions")
