@@ -3092,3 +3092,13 @@ resulting action targets. Python syntax compilation passed. Execution stopped
 at socket creation with EPERM before starting the service, so the scenario
 itself and its assumptions have not been validated. Run it in a loopback-capable
 session; T-099 and T-156 remain OPEN.
+
+### Review after uncertain queue recovery (2026-12-13)
+
+`uncertain_replacement_requires_explicit_review_before_action` passed for
+decision, notice and inbox actions and for an importance edit during an active
+search. Recovery cancellation tests also assert the review state. The locked
+offline binary suite passed 145 tests; after extending the focused test, it
+passed again, and the locked binary build passed. Live PTY, mouse, race and
+representative acceptance remain unverified because loopback is denied; T-156
+remains OPEN.

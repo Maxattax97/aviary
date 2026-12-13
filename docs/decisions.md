@@ -1151,8 +1151,8 @@ The terminal validates seen-mark receipts against their current and seen revisio
 For SYS-147, when an emptied notice page forces a fallback, search earlier
 visited pages for the selected notice before choosing a replacement. Keep notice
 actions disabled while the fallback page is loading. If the notice is no longer
-found by the first page, retain the existing fallback selection behavior; this
-is not a snapshot across concurrent changes.
+found by the first page, the replacement selection requires review before an
+action; this is not a snapshot across concurrent changes.
 
 For SYS-147, if a refreshed nonempty notice page no longer contains the
 selected notice, search bounded pages from the beginning by notice ID before
@@ -1184,6 +1184,13 @@ During decision, inbox and notice selection recovery, mouse list selection and
 scrolling wait for the scan to finish. Heading navigation and an open decision
 detail overlay retain their existing behavior. Decision recovery applies the
 identity captured at scan start even if stale selection state changes.
+
+If a decision, inbox message or notice selection search is cancelled or cannot
+find its target, the refreshed replacement requires explicit Enter review
+before record actions. Enter acknowledges the displayed selection and does not
+perform the action; the action needs a separate key. Navigation and failed-read
+retry remain available. A priority edit also cannot submit while a decision
+selection search is in progress.
 
 For SYS-114 and SYS-151, the optional `linked_reply` function-key binding
 replaces `f` for the linked reply action in decision, resurfacing and notice

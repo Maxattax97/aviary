@@ -3637,6 +3637,9 @@ impl Arrivals {
 struct View {
     keybindings: crate::keybindings::KeyBindings,
     wrap_scan: Option<(WrapQueue, usize)>,
+    request_review_required: bool,
+    inbox_review_required: bool,
+    notice_review_required: bool,
     stale_after: u64,
     resurfacing: bool,
     resurfacing_policy: Option<(Option<u64>, u8, u64)>,
@@ -4347,6 +4350,9 @@ impl View {
         Self {
             keybindings: crate::keybindings::KeyBindings::default(),
             wrap_scan: None,
+            request_review_required: false,
+            inbox_review_required: false,
+            notice_review_required: false,
             stale_after: 3600,
             resurfacing: false,
             resurfacing_policy: None,
@@ -4552,7 +4558,9 @@ impl View {
                 }
             }
             self.reset_request_page();
-            self.status = Some("Selected decision not found; review the refreshed queue".into());
+            self.request_review_required = true;
+            self.status =
+                Some("Selected decision not found; review selection and press Enter".into());
             return true;
         }
         if !self.inbox_view
@@ -4625,7 +4633,9 @@ impl View {
             // uncertainty before displaying a replacement selection.
             self.notice_selection_scan = None;
             self.reset_notice_page();
-            self.status = Some("Selected notice not found; review the refreshed queue".into());
+            self.notice_review_required = true;
+            self.status =
+                Some("Selected notice not found; review selection and press Enter".into());
             return true;
         }
         if self.notice_view
@@ -4682,10 +4692,18 @@ impl View {
             || self.notices != page.notices
             || self.notice_next != page.next_offset;
         let previous = self.notices.get(self.notice_current).map(|item| item.id);
-        let fallback = self
-            .notice_fallback_id
-            .take()
-            .and_then(|id| page.notices.iter().position(|item| item.id == id));
+        let fallback_id = self.notice_fallback_id.take();
+        let fallback =
+            fallback_id.and_then(|id| page.notices.iter().position(|item| item.id == id));
+        if self.notice_view
+            && ((fallback_id.is_some() && fallback.is_none())
+                || (self.notice_loaded && previous.is_some() && page.notices.is_empty()))
+        {
+            self.notice_review_required = true;
+            self.status =
+                Some("Selected notice not found; review selection and press Enter".into());
+            self.status_expires = None;
+        }
         let current = match (fallback, self.notice_select_last.take()) {
             (Some(index), _) => index,
             (None, Some(true)) => page.notices.len().saturating_sub(1),
@@ -4736,7 +4754,9 @@ impl View {
                 }
             }
             self.reset_inbox_selection_scan();
-            self.status = Some("Selected message not found; review the refreshed inbox".into());
+            self.inbox_review_required = true;
+            self.status =
+                Some("Selected message not found; review selection and press Enter".into());
             return true;
         }
         if self.inbox_view && self.inbox_loaded && self.wrap_scan.is_none() {
@@ -4903,8 +4923,9 @@ impl View {
             && self.detail_page.is_none()
         {
             self.reset_request_page();
+            self.request_review_required = true;
             self.status =
-                Some("Decision selection search cancelled; review the refreshed queue".into());
+                Some("Decision search cancelled; review selection and press Enter".into());
             return Some(Action::ReloadRequests);
         }
         if self.inbox_selection_scan.is_some()
@@ -4913,8 +4934,8 @@ impl View {
             && !self.help
         {
             self.reset_inbox_selection_scan();
-            self.status =
-                Some("Message selection search cancelled; review the refreshed inbox".into());
+            self.inbox_review_required = true;
+            self.status = Some("Message search cancelled; review selection and press Enter".into());
             return Some(Action::ReloadInbox);
         }
         if self.notice_selection_scan.is_some()
@@ -4923,8 +4944,8 @@ impl View {
             && !self.help
         {
             self.reset_notice_page();
-            self.status =
-                Some("Notice selection search cancelled; review the refreshed queue".into());
+            self.notice_review_required = true;
+            self.status = Some("Notice search cancelled; review selection and press Enter".into());
             return Some(Action::ReloadNotices);
         }
         if let Some(action) = self.cancel_wrap_scan("Last-page search cancelled") {
@@ -5130,6 +5151,63 @@ impl View {
 
         if let Some(action) = self.cancel_navigation_scan() {
             return action;
+        }
+        if self.priority_edit
+            && self.request_selection_scan.is_some()
+            && matches!(key.code, KeyCode::Char('0'..='5'))
+        {
+            self.status =
+                Some("Decision is still being located; wait before changing importance".into());
+            return Action::Redraw;
+        }
+        if navigation && key.modifiers == KeyModifiers::NONE {
+            let (review, ready, selected, action) = if self.inbox_view {
+                (
+                    &mut self.inbox_review_required,
+                    self.inbox_loaded,
+                    !self.inbox.is_empty(),
+                    matches!(key.code, KeyCode::Char('D' | 'A' | 'r' | 'S'))
+                        || (key.code == KeyCode::Char('R')
+                            && self.poll_error.is_none()
+                            && !self.connection_unavailable),
+                )
+            } else if self.notice_view {
+                (
+                    &mut self.notice_review_required,
+                    self.notice_loaded,
+                    !self.notices.is_empty(),
+                    matches!(key.code, KeyCode::Char('d' | 'f' | 'S')),
+                )
+            } else {
+                (
+                    &mut self.request_review_required,
+                    self.request_loaded,
+                    !self.requests.is_empty(),
+                    matches!(
+                        key.code,
+                        KeyCode::Char('f' | 'C' | 'X' | 'd' | 'p' | 'a' | 'A' | 'U' | 'S')
+                    ),
+                )
+            };
+            if *review {
+                if key.code == KeyCode::Enter {
+                    if ready && selected {
+                        *review = false;
+                        self.status =
+                            Some("Selection reviewed; action requires a separate key".into());
+                    } else {
+                        self.status = Some("No loaded selection to review".into());
+                    }
+                    self.status_expires = None;
+                    return Action::Redraw;
+                }
+                if action {
+                    self.status =
+                        Some("Review the current selection and press Enter before acting".into());
+                    self.status_expires = None;
+                    return Action::Redraw;
+                }
+            }
         }
         if self.help {
             if matches!(key.code, KeyCode::Esc | KeyCode::Char('?'))
@@ -15171,6 +15249,7 @@ mod tests {
             Action::ReloadInbox
         ));
         assert!(!view.inbox_loaded && view.inbox_selection_scan.is_none());
+        assert!(view.inbox_review_required);
         view.update_inbox(page(&[7], None)?);
         view.update_inbox(page(&[], None)?);
         view.update_inbox(page(&[], None)?);
@@ -15773,6 +15852,7 @@ mod tests {
             Action::ReloadRequests
         ));
         assert!(!view.request_loaded && view.request_selection_scan.is_none());
+        assert!(view.request_review_required);
         view.update_request_page(page(&[7], None));
         view.detail_page = Some(0);
         view.update_request_page(page(&[8], None));
@@ -15991,6 +16071,54 @@ mod tests {
             assert!(matches!(view.mouse_click(click, 100, 30), Action::None));
             assert!(matches!(view.mouse_scroll(wheel, 100, 30), Action::None));
         }
+    }
+
+    #[test]
+    fn uncertain_replacement_requires_explicit_review_before_action() -> Result<()> {
+        let mut view = View::new();
+        view.update_request_page(RequestPage {
+            requests: vec![request(None, 0)],
+            next_offset: None,
+            newest_id: None,
+        });
+        view.request_review_required = true;
+        assert!(matches!(view.key(key(KeyCode::Char('d'))), Action::Redraw));
+        assert!(matches!(view.key(key(KeyCode::Enter)), Action::Redraw));
+        assert!(matches!(
+            view.key(key(KeyCode::Char('d'))),
+            Action::Submit(Operation::DeferDecision { id: 42, .. })
+        ));
+
+        view.notice_view = true;
+        view.update_notices(serde_json::from_value(serde_json::json!({"notices":[{
+            "id":7,"notice":{"identity":"n7","agent":"a","work":"w","result":"done"},"dismissed":false
+        }],"next_offset":null}))?);
+        view.notice_review_required = true;
+        assert!(matches!(view.key(key(KeyCode::Char('d'))), Action::Redraw));
+        assert!(matches!(view.key(key(KeyCode::Enter)), Action::Redraw));
+        assert!(matches!(
+            view.key(key(KeyCode::Char('d'))),
+            Action::Submit(Operation::DismissNotice { id: 7 })
+        ));
+
+        view.notice_view = false;
+        view.inbox_view = true;
+        view.update_inbox(serde_json::from_value(serde_json::json!({"messages":[{
+            "id":9,"message":{"identity":"m9","channel":"team","sender":"a", "target":{"kind":"participant","name":"operator"},"body":"hello"}
+        }],"next_offset":null}))?);
+        view.inbox_review_required = true;
+        assert!(matches!(view.key(key(KeyCode::Char('D'))), Action::Redraw));
+        assert!(matches!(view.key(key(KeyCode::Enter)), Action::Redraw));
+        assert!(matches!(
+            view.key(key(KeyCode::Char('D'))),
+            Action::Submit(Operation::SetMessageState { id: 9, .. })
+        ));
+        view.inbox_view = false;
+        view.priority_edit = true;
+        view.request_selection_scan = Some((42, 0));
+        assert!(matches!(view.key(key(KeyCode::Char('4'))), Action::Redraw));
+        assert!(view.priority_edit);
+        Ok(())
     }
 
     #[test]
