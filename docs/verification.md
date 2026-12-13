@@ -2,6 +2,13 @@
 
 For binary ticket completion, criterion-level evidence and release counts, use the [ticket completion workflow](ticket-completion.md). Planned, incomplete, failed, skipped and stale checks do not count as passing acceptance.
 
+2026-12-13 SYS-120: The [seen marker model](../examples/seen_model/README.md)
+passed `cargo test --locked --example seen_model` (120 reachable states and
+443 transitions for one record through revision 4, with both deliberate
+faults detected). `cargo test --locked --bin aviary seen_model_matches_sqlite`
+passed 68 decision marker cases against SQLite. These checks assume atomic
+events and do not verify what the operator saw or establish UI acceptance.
+
 2026-12-05 L-04: An isolated snapshot of `fa0ab7f`'s product and test
 changes passed `cargo test --locked -- --test-threads=1` (66 unit and 38
 integration tests), `cargo fmt --package aviary -- --check`,

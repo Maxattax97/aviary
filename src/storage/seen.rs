@@ -309,9 +309,61 @@ pub(super) async fn remove_for_legacy_fixture(pool: &sqlx::SqlitePool) -> Result
 }
 
 #[cfg(test)]
+#[path = "../../examples/seen_model/rule.rs"]
+mod seen_model;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::protocol::{Channel, Message, Target};
+
+    #[tokio::test]
+    async fn seen_model_matches_sqlite() -> std::result::Result<(), Box<dyn std::error::Error>> {
+        use super::seen_model::{mark, LIMIT};
+        let nonce = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)?
+            .as_nanos();
+        let directory = std::env::temp_dir().join(format!("aviary-seen-model-{nonce}"));
+        std::fs::create_dir(&directory)?;
+        let path = directory.join("state.sqlite");
+        let db = Storage::open(path.to_str().ok_or("invalid path")?).await?;
+        let request = serde_json::from_value(
+            json!({"identity":"model","agent":"a","question":"Proceed?","options":[]}),
+        )?;
+        let id = db.submit(request).await?["id"]
+            .as_i64()
+            .ok_or("missing id")?;
+        let kind = HistoryKind::Decision;
+        for current in 1..=LIMIT {
+            for seen in 0..=current {
+                for incoming in 0..=current + 1 {
+                    // Seed each precondition independently, including never seen.
+                    sqlx::query("UPDATE operator_record_revisions SET revision=?, seen_revision=NULLIF(?,0) WHERE kind='decision' AND record_id=?")
+                        .bind(current).bind(seen).bind(id).execute(&db.pool).await?;
+                    let result = db.mark_operator_seen(kind, id, incoming.into()).await;
+                    let expected = mark(current, seen, incoming);
+                    let stored = db.operator_seen_state(kind, id).await?;
+                    let case = (current, seen, incoming);
+                    match expected {
+                        Some(_) => assert_eq!(result?, stored, "{case:?}"),
+                        None => {
+                            assert!(matches!(result, Err(AppError::InvalidRequest)), "{case:?}")
+                        }
+                    }
+                    let after = expected.unwrap_or(seen);
+                    assert_eq!(stored["revision"], current, "{case:?}");
+                    assert_eq!(
+                        stored["seen_revision"],
+                        json!((after != 0).then_some(after)),
+                        "{case:?}"
+                    );
+                }
+            }
+        }
+        db.pool.close().await;
+        std::fs::remove_dir_all(directory)?;
+        Ok(())
+    }
 
     #[tokio::test]
     async fn failed_seen_migration_rolls_back_and_retains_records(
