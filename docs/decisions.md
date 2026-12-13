@@ -1238,3 +1238,6 @@ cancelling the search. Mouse view switching preserves in-progress inbox and
 notice searches so they can resume on return. Other keyboard input still cancels a search
 and requires review of a replacement. This does not make independent pages a
 consistent snapshot.
+
+A completed queue selection search clears its own progress message only. A
+background search must not erase an unrelated operator warning or status.

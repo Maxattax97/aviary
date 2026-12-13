@@ -3770,6 +3770,10 @@ enum WrapQueue {
     Notices,
 }
 
+const FINDING_DECISION: &str = "Finding selected decision; press any key to stop";
+const FINDING_NOTICE: &str = "Finding selected notice; press any key to stop";
+const FINDING_MESSAGE: &str = "Finding selected message; press any key to stop";
+
 impl View {
     fn open_history(&mut self, kind: HistoryKind, id: i64) {
         self.history_lookup = None;
@@ -4373,6 +4377,13 @@ impl View {
         }
     }
 
+    fn clear_selection_search_status(&mut self, message: &str) {
+        if self.status.as_deref() == Some(message) {
+            self.status = None;
+            self.status_expires = None;
+        }
+    }
+
     fn toggle_notices(&mut self) {
         if self.inbox_view {
             self.inbox_view = false;
@@ -4585,7 +4596,7 @@ impl View {
         self.request_select_last = None;
         self.request_selection_scan = selected.map(|id| (id, 0));
         if selected.is_some() {
-            self.status = Some("Finding selected decision; press any key to stop".into());
+            self.status = Some(FINDING_DECISION.into());
             self.status_expires = None;
         }
     }
@@ -4608,7 +4619,7 @@ impl View {
                 self.request_next = page.next_offset;
                 self.request_loaded = true;
                 self.request_select_last = None;
-                self.status = None;
+                self.clear_selection_search_status(FINDING_DECISION);
                 return true;
             }
             if let Some(next) = page.next_offset.filter(|next| *next > self.request_offset) {
@@ -4639,7 +4650,7 @@ impl View {
                     self.request_next = None;
                     self.request_loaded = false;
                     self.request_select_last = None;
-                    self.status = Some("Finding selected decision; press any key to stop".into());
+                    self.status = Some(FINDING_DECISION.into());
                     self.status_expires = None;
                     return true;
                 }
@@ -4680,7 +4691,7 @@ impl View {
                 self.notice_next = page.next_offset;
                 self.notice_loaded = true;
                 self.notice_select_last = None;
-                self.status = None;
+                self.clear_selection_search_status(FINDING_NOTICE);
                 return true;
             }
             if let Some(next) = page.next_offset.filter(|next| *next > self.notice_offset) {
@@ -4718,7 +4729,7 @@ impl View {
                     self.notice_loaded = false;
                     self.notice_select_last = None;
                     self.notice_fallback_id = None;
-                    self.status = Some("Finding selected notice; press any key to stop".into());
+                    self.status = Some(FINDING_NOTICE.into());
                     self.status_expires = None;
                     return true;
                 }
@@ -4804,7 +4815,7 @@ impl View {
                 self.inbox_next = page.next_offset;
                 self.inbox_loaded = true;
                 self.inbox_select_last = None;
-                self.status = None;
+                self.clear_selection_search_status(FINDING_MESSAGE);
                 return true;
             }
             if let Some(next) = page.next_offset.filter(|next| *next > self.inbox_offset) {
@@ -4830,7 +4841,7 @@ impl View {
                     self.inbox_next = None;
                     self.inbox_loaded = false;
                     self.inbox_select_last = None;
-                    self.status = Some("Finding selected message; press any key to stop".into());
+                    self.status = Some(FINDING_MESSAGE.into());
                     self.status_expires = None;
                     return true;
                 }
@@ -16359,6 +16370,48 @@ mod tests {
         assert_eq!(storage.handle(op).await?["state"], "handled");
         drop(storage);
         std::fs::remove_dir_all(directory)?;
+        Ok(())
+    }
+
+    #[test]
+    fn completed_queue_search_preserves_unrelated_status() -> Result<()> {
+        let mut view = View::new();
+        view.status = Some("Review the current selection and press Enter before acting".into());
+        view.request_selection_scan = Some((42, 0));
+        view.update_request_page(RequestPage {
+            requests: vec![request(None, 0)],
+            next_offset: None,
+            newest_id: None,
+        });
+        assert!(view
+            .status
+            .as_deref()
+            .is_some_and(|status| status.starts_with("Review")));
+
+        view.notice_selection_scan = Some((7, 0));
+        view.update_notices(serde_json::from_value(serde_json::json!({"notices":[{
+            "id":7,"notice":{"identity":"n7","agent":"a","work":"w","result":"done"},"dismissed":false
+        }],"next_offset":null}))?);
+        assert!(view
+            .status
+            .as_deref()
+            .is_some_and(|status| status.starts_with("Review")));
+
+        view.inbox_selection_scan = Some((9, 0));
+        view.update_inbox(serde_json::from_value(serde_json::json!({"messages":[{
+            "id":9,"message":{"identity":"m9","channel":"team","sender":"a", "target":{"kind":"participant","name":"operator"},"body":"hello"}
+        }],"next_offset":null}))?);
+        assert!(view
+            .status
+            .as_deref()
+            .is_some_and(|status| status.starts_with("Review")));
+
+        view.status = Some(FINDING_MESSAGE.into());
+        view.inbox_selection_scan = Some((9, 0));
+        view.update_inbox(serde_json::from_value(serde_json::json!({"messages":[{
+            "id":9,"message":{"identity":"m9","channel":"team","sender":"a", "target":{"kind":"participant","name":"operator"},"body":"hello"}
+        }],"next_offset":null}))?);
+        assert!(view.status.is_none());
         Ok(())
     }
 

@@ -3196,3 +3196,14 @@ passed for inbox and notice search state and position. All 151 locked offline
 binary tests and the locked binary build passed. Live failed reads, reconnect,
 mouse view switching and representative acceptance remain unverified because
 loopback is denied; T-156 remains OPEN.
+
+### Background queue search status (2026-12-13)
+
+`completed_queue_search_preserves_unrelated_status` passed for completed
+selection searches in all three queues and for clearing the search's own
+progress message. This is an in-memory terminal state test; concurrent live
+refresh, mouse switching and representative acceptance remain unverified in
+this loopback-denied execution. T-156 remains OPEN. `cargo fmt --all` could not
+complete because the vendored ZeroMQ manifest references absent examples,
+tests and benches; its incidental changes to two clean vendor files were
+restored. `cargo fmt --package aviary -- --check` passed.
