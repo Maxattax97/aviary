@@ -5072,7 +5072,10 @@ impl View {
             }
             return true;
         }
-        if self.request_loaded && !self.editing && self.wrap_scan.is_none() {
+        if self.request_loaded
+            && !self.editing
+            && !matches!(self.wrap_scan, Some((WrapQueue::Decisions, _)))
+        {
             if let Some(id) = self.current().map(|item| item.id) {
                 if !page.requests.iter().any(|item| item.id == id) {
                     self.request_selection_scan = Some((id, 0));
@@ -5169,7 +5172,10 @@ impl View {
             }
             return true;
         }
-        if self.notice_loaded && !page.notices.is_empty() && self.wrap_scan.is_none() {
+        if self.notice_loaded
+            && !page.notices.is_empty()
+            && !matches!(self.wrap_scan, Some((WrapQueue::Notices, _)))
+        {
             if let Some(id) = self
                 .notices
                 .get(self.notice_current)
@@ -5309,7 +5315,10 @@ impl View {
                 Some("Selected message not found; review selection and press Enter".into());
             return true;
         }
-        if self.inbox_view && self.inbox_loaded && self.wrap_scan.is_none() {
+        if self.inbox_view
+            && self.inbox_loaded
+            && !matches!(self.wrap_scan, Some((WrapQueue::Inbox, _)))
+        {
             if let Some(id) = self.inbox.get(self.inbox_current).map(|message| message.id) {
                 if !page.messages.iter().any(|message| message.id == id) {
                     self.inbox_selection_scan = Some((id, 0));
@@ -17534,6 +17543,45 @@ mod tests {
         });
         assert_eq!(view.current().map(|item| item.id), Some(43));
         assert!(!view.draft_request_missing);
+    }
+
+    #[test]
+    fn unrelated_wrap_search_does_not_retarget_background_queues() -> Result<()> {
+        let requests = |id| RequestPage {
+            requests: vec![{
+                let mut item = request(None, 0);
+                item.id = id;
+                item
+            }],
+            next_offset: None,
+            newest_id: None,
+        };
+        let notices = |id| -> Result<NoticePage> {
+            Ok(serde_json::from_value(serde_json::json!({
+                "notices": [{"id": id, "notice": {"identity": format!("n{id}"), "agent": "a", "work": "w", "result": "done"}, "dismissed": false}],
+                "next_offset": null
+            }))?)
+        };
+        for queue in [WrapQueue::Inbox, WrapQueue::Notices] {
+            let mut view = View::new();
+            view.update_request_page(requests(7));
+            view.inbox_view = queue == WrapQueue::Inbox;
+            view.notice_view = queue == WrapQueue::Notices;
+            view.wrap_scan = Some((queue, 2));
+            view.update_request_page(requests(8));
+            assert_eq!(view.request_selection_scan, Some((7, 0)));
+            assert!(view.wrap_scan == Some((queue, 2)));
+        }
+        for queue in [WrapQueue::Decisions, WrapQueue::Inbox] {
+            let mut view = View::new();
+            view.update_notices(notices(7)?);
+            view.inbox_view = queue == WrapQueue::Inbox;
+            view.wrap_scan = Some((queue, 2));
+            view.update_notices(notices(8)?);
+            assert_eq!(view.notice_selection_scan, Some((7, 0)));
+            assert!(view.wrap_scan == Some((queue, 2)));
+        }
+        Ok(())
     }
 
     #[test]

@@ -1365,3 +1365,6 @@ The all-messages view retains the handled message and its selection.
 Decision refreshes retain the selected identity even while another queue is
 visible. Background recovery leaves that queue's status intact; returning to
 Decisions surfaces an ongoing search or the required replacement review.
+
+A last-page search suppresses identity recovery only for its own queue. Other
+queues continue to protect their selections during independent refreshes.

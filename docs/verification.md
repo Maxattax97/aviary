@@ -3442,3 +3442,9 @@ while Inbox or Notices is visible, identity recovery, failed recovery review,
 and preservation of unrelated status. The locked offline binary suite passed
 176 tests. Live refresh timing, PTY and operator acceptance remain unverified
 because this environment denies loopback socket creation.
+
+2026-12-13: In-memory terminal coverage checks decision and notice page shifts
+while another queue has a last-page search in progress. The original search and
+background selection recovery both remain active. The locked offline binary
+suite passed 177 tests. Live concurrent refresh, PTY and operator acceptance
+remain unverified because this environment denies loopback socket creation.
