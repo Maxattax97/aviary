@@ -3416,3 +3416,11 @@ loading guard and selection recovery. All 172 locked offline binary tests
 passed. Live action receipts, terminal view switching, concurrent page changes
 and representative operator acceptance remain unverified in this
 loopback-denied session; T-099, T-101 and T-156 remain OPEN.
+
+### Notice reentry during a pending reload (2026-12-13)
+
+`notice_reentry_keeps_pending_intent_without_resurrecting_dismissed_item`
+passed for repeated view switches before a reload and for switching after an
+acknowledged dismissal. The focused in-memory test does not exercise live
+receipts, terminal events or concurrent refreshes; T-101 and T-156 remain OPEN
+in this loopback-denied session.

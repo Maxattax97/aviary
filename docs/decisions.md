@@ -1349,3 +1349,7 @@ selected decision for refresh recovery. Returning to Notices reloads before
 allowing actions and restores the previous notice or searches for it if its
 page shifted. Background notice refreshes retain the same selection without
 replacing an unrelated status message.
+
+Notice reentry captures a selected ID only from a loaded page. Switching views
+again while its reload is pending retains the original reentry intent; a page
+reset after an acknowledged dismissal does not resurrect the dismissed item.

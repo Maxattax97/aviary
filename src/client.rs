@@ -4801,7 +4801,7 @@ impl View {
         if self.notice_view && self.notice_selection_scan.is_some() {
             self.status = Some(FINDING_NOTICE.into());
             self.status_expires = None;
-        } else if self.notice_view {
+        } else if self.notice_view && self.notice_loaded {
             self.notice_reenter_id = self.notices.get(self.notice_current).map(|item| item.id);
             self.notice_loaded = false;
         }
@@ -16868,6 +16868,39 @@ mod tests {
         view.update_notices(page(&[7, 8], None)?);
         assert_eq!(view.notices[view.notice_current].id, 8);
         assert!(view.notice_loaded);
+        Ok(())
+    }
+
+    #[test]
+    fn notice_reentry_keeps_pending_intent_without_resurrecting_dismissed_item() -> Result<()> {
+        let page = |ids: &[i64]| -> Result<NoticePage> {
+            Ok(serde_json::from_value(
+                serde_json::json!({"notices":ids.iter().map(|id| serde_json::json!({"id":id,"notice":{"identity":format!("n{id}"),"agent":"a","work":"w","result":"done"},"dismissed":false})).collect::<Vec<_>>(),"next_offset":null}),
+            )?)
+        };
+        let mut view = View::new();
+        view.notice_view = true;
+        view.update_notices(page(&[7, 8])?);
+        view.notice_current = 1;
+        view.toggle_notices();
+        view.toggle_notices();
+        assert_eq!(view.notice_reenter_id, Some(8));
+        assert!(!view.notice_loaded);
+        view.toggle_notices();
+        view.toggle_notices();
+        assert_eq!(view.notice_reenter_id, Some(8));
+        view.update_notices(page(&[7, 8])?);
+        assert_eq!(view.notices[view.notice_current].id, 8);
+        view.finish_queue_submission(SubmissionKind::Notice, &serde_json::json!({}));
+        assert!(!view.notice_loaded);
+        view.toggle_notices();
+        view.toggle_notices();
+        assert!(view.notice_reenter_id.is_none());
+        view.update_notices(page(&[7])?);
+        assert!(view.notice_loaded);
+        assert!(view.notice_selection_scan.is_none());
+        assert!(!view.notice_review_required);
+        assert_eq!(view.notices[view.notice_current].id, 7);
         Ok(())
     }
 
