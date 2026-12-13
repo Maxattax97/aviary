@@ -5203,7 +5203,7 @@ impl View {
                     &mut self.inbox_review_required,
                     self.inbox_loaded,
                     !self.inbox.is_empty(),
-                    matches!(key.code, KeyCode::Char('D' | 'A' | 'r' | 'S'))
+                    matches!(key.code, KeyCode::Char('D' | 'A' | 'r' | 'S' | 'H' | 'O'))
                         || (key.code == KeyCode::Char('R')
                             && self.poll_error.is_none()
                             && !self.connection_unavailable),
@@ -5222,7 +5222,20 @@ impl View {
                     !self.requests.is_empty(),
                     matches!(
                         key.code,
-                        KeyCode::Char('f' | 'C' | 'X' | 'd' | 'p' | 'a' | 'A' | 'U' | 'S')
+                        KeyCode::Char(
+                            'f' | 'C'
+                                | 'X'
+                                | 'd'
+                                | 'p'
+                                | 'a'
+                                | 'A'
+                                | 'U'
+                                | 'S'
+                                | 'H'
+                                | 'G'
+                                | 'c'
+                                | 'O'
+                        )
                     ),
                 )
             };
@@ -16333,8 +16346,25 @@ mod tests {
             newest_id: None,
         });
         view.request_review_required = true;
+        view.keybindings = serde_json::from_value(serde_json::json!({"history":"F5"}))?;
+        for code in [
+            KeyCode::F(5),
+            KeyCode::Char('G'),
+            KeyCode::Char('c'),
+            KeyCode::Char('O'),
+        ] {
+            assert!(matches!(view.key(key(code)), Action::Redraw));
+        }
         assert!(matches!(view.key(key(KeyCode::Char('d'))), Action::Redraw));
         assert!(matches!(view.key(key(KeyCode::Enter)), Action::Redraw));
+        assert!(matches!(
+            view.key(key(KeyCode::F(5))),
+            Action::OpenHistory(HistoryKind::Decision, 42)
+        ));
+        assert!(matches!(
+            view.key(key(KeyCode::Char('G'))),
+            Action::OpenGroup(42)
+        ));
         assert!(matches!(
             view.key(key(KeyCode::Char('d'))),
             Action::Submit(Operation::DeferDecision { id: 42, .. })
@@ -16358,8 +16388,15 @@ mod tests {
             "id":9,"message":{"identity":"m9","channel":"team","sender":"a", "target":{"kind":"participant","name":"operator"},"body":"hello"}
         }],"next_offset":null}))?);
         view.inbox_review_required = true;
+        for code in [KeyCode::F(5), KeyCode::Char('O')] {
+            assert!(matches!(view.key(key(code)), Action::Redraw));
+        }
         assert!(matches!(view.key(key(KeyCode::Char('D'))), Action::Redraw));
         assert!(matches!(view.key(key(KeyCode::Enter)), Action::Redraw));
+        assert!(matches!(
+            view.key(key(KeyCode::F(5))),
+            Action::OpenHistory(HistoryKind::Message, 9)
+        ));
         assert!(matches!(
             view.key(key(KeyCode::Char('D'))),
             Action::Submit(Operation::SetMessageState { id: 9, .. })

@@ -3169,3 +3169,12 @@ passed. An isolated startup rejected a duplicate F11 assignment, and the
 embedded CLI reference contains the new fields. The updated live PTY test passed
 syntax compilation but was not run because loopback is denied; T-123 remains
 OPEN for live persistence, action and representative acceptance.
+
+### Indirect actions during selection review (2026-12-13)
+
+`uncertain_replacement_requires_explicit_review_before_action` passed for
+history, grouped-request, detail and workspace shortcuts before review; the
+remapped history and grouped-request actions were also checked after review. All 149 locked offline binary tests and
+the locked binary build passed. The live terminal, seen-state race and
+representative acceptance remain unverified because loopback is denied;
+T-156 remains OPEN.
