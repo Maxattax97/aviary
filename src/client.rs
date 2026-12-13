@@ -9551,9 +9551,9 @@ fn display<B: Backend>(screen: &mut Terminal<B>, view: &mut View) -> Result<()> 
 Decisions: h/l request; j/k or 1-9 choose; Enter confirms; {} Reply; C clarify; X supersede; O workspace
 {} filter decisions by maximum importance; 0-5 applies, a clears
 G inspect grouped requesters; each answer targets only the displayed request
-d defer; U retry unconfirmed deferral; p importance; c context; o answer detail
+{} defer; U retry unconfirmed deferral; p importance; c context; o answer detail
 {} resurfacing; a acknowledge due item; A retry unconfirmed acknowledgment
-Tab focus; d defers to queue bottom
+Tab focus; {} defers to queue bottom
 {} inbox; {} notices; {} instruction; w shared work
 Instruction: Ctrl-T recipient; Ctrl-D group; Ctrl-Y identity; Ctrl-B channel; Ctrl-P routing; Ctrl-R recipient
 {} overview; p projects; s shared work; i independent work; w awaiting responses; z sources; a agent status
@@ -9563,7 +9563,7 @@ Shared work: claimable queue items; multiple agents may contribute
 Independent work: reported work outside projects and the shared queue
 {} search retained records
 Inbox: Tab focus; U toggles unhandled; O opens workspace; arrows move; S mark seen; R read; D handled; A handle with reply; r reply
-Notices: Tab focus; arrows move; S mark seen; d dismiss; {} Reply
+Notices: Tab focus; arrows move; S mark seen; {} dismiss; {} Reply
 History: {} selected; {} lookup; 1-3 sections; 4 recipients/corrections; 5 timeline; V record; S seen
 Decision history: C corrects the original answer without undoing it
 ↑↓ scroll; PgUp/PgDn; R retries failed reads; q returns
@@ -9571,7 +9571,7 @@ Instruction: Enter sends; Ctrl-N newline; Ctrl-X editor; Ctrl-W transcribe; Shif
 Reply: Enter continues/confirms; Esc cancels
 Custom: Enter submits; Ctrl-X editor; Ctrl-W transcribe; Shift-arrows select; Ctrl-O suspends/resumes
 ? opens help outside text entry
-! inspection states; Ctrl-G opens help anywhere; Ctrl-C quits", view.keybindings.label("linked_reply"), view.keybindings.label("filter"), view.keybindings.label("resurfacing"), view.keybindings.label("inbox"), view.keybindings.label("notices"), view.keybindings.label("compose"), view.keybindings.label("overview"), view.keybindings.label("search"), view.keybindings.label("linked_reply"), view.keybindings.label("history"), view.keybindings.label("lookup"));
+! inspection states; Ctrl-G opens help anywhere; Ctrl-C quits", view.keybindings.label("linked_reply"), view.keybindings.label("filter"), view.keybindings.label("defer"), view.keybindings.label("resurfacing"), view.keybindings.label("defer"), view.keybindings.label("inbox"), view.keybindings.label("notices"), view.keybindings.label("compose"), view.keybindings.label("overview"), view.keybindings.label("search"), view.keybindings.label("dismiss"), view.keybindings.label("linked_reply"), view.keybindings.label("history"), view.keybindings.label("lookup"));
         view.rendered = Some(draw_with_selection(
             screen,
             view.mouse_selection.clone(),
@@ -10834,7 +10834,7 @@ Custom: Enter submits; Ctrl-X editor; Ctrl-W transcribe; Shift-arrows select; Ct
                     .saturating_add(view.notices.len())
                     .to_string()
             };
-            println!("Completion notice {}/{} | notice {} | page {}/{}\r\n\r\n{}\r\n\r\nj/k pages; d dismiss; ? help; q returns.", position, total, notice.id, page + 1, pages.len(), pages.get(page).map(String::as_str).unwrap_or(""));
+            println!("Completion notice {}/{} | notice {} | page {}/{}\r\n\r\n{}\r\n\r\nj/k pages; {} dismiss; ? help; q returns.", position, total, notice.id, page + 1, pages.len(), pages.get(page).map(String::as_str).unwrap_or(""), view.keybindings.label("dismiss"));
         } else {
             println!("No open completion notices. ? help; q returns.");
         }
@@ -10966,8 +10966,9 @@ Custom: Enter submits; Ctrl-X editor; Ctrl-W transcribe; Shift-arrows select; Ct
             );
         } else {
             println!(
-                "\r\nEnter confirms answer to {}; d {}; p importance; ? help.",
-                pending.id, "defers"
+                "\r\nEnter confirms answer to {}; {} defers; p importance; ? help.",
+                pending.id,
+                view.keybindings.label("defer")
             );
         }
     } else {
@@ -11138,7 +11139,11 @@ fn display_queue_at<B: Backend>(
                 ] {
                     append_property(&mut text, &mut property_labels, label, &value);
                 }
-                text.push_str(&format!("\nd dismiss notice #{}", item.id));
+                text.push_str(&format!(
+                    "\n{} dismiss notice #{}",
+                    view.keybindings.label("dismiss"),
+                    item.id
+                ));
                 text
             })
             .unwrap_or_else(|| "No open completion notices".into());
@@ -11678,11 +11683,15 @@ fn display_queue_at<B: Backend>(
                         && view.suspended_instruction.is_none()
                     {
                         format!(
-                            "{} Reply · Decisions: {count} · S seen · d dismiss · ?",
-                            view.keybindings.label("linked_reply")
+                            "{} Reply · Decisions: {count} · S seen · {} dismiss · ?",
+                            view.keybindings.label("linked_reply"),
+                            view.keybindings.label("dismiss")
                         )
                     } else {
-                        format!("Decisions: {count} · S seen · d dismiss · ?")
+                        format!(
+                            "Decisions: {count} · S seen · {} dismiss · ?",
+                            view.keybindings.label("dismiss")
+                        )
                     }
                 } else {
                     format!(
@@ -12827,6 +12836,65 @@ mod tests {
             .as_ref()
             .is_some_and(|c| c.reply_to == Some(9)));
         assert_eq!(view.keybindings.label("linked_reply"), "F10");
+        Ok(())
+    }
+
+    #[test]
+    fn configured_defer_and_dismiss_are_specific_to_their_queues() -> Result<()> {
+        let mut view = View::new();
+        view.keybindings =
+            serde_json::from_value(serde_json::json!({"defer":"F11","dismiss":"F12"}))?;
+        view.update_request_page(RequestPage {
+            requests: vec![request(None, 0)],
+            next_offset: None,
+            newest_id: None,
+        });
+        assert!(matches!(view.key(key(KeyCode::Char('d'))), Action::None));
+        assert!(matches!(view.key(key(KeyCode::F(12))), Action::None));
+        assert!(matches!(
+            view.key(key(KeyCode::F(11))),
+            Action::Submit(Operation::DeferDecision { id: 42, .. })
+        ));
+        view.notice_view = true;
+        view.update_notices(serde_json::from_value(serde_json::json!({"notices":[{
+            "id":7,"notice":{"identity":"n7","agent":"a","work":"w","result":"done"},"dismissed":false
+        }],"next_offset":null}))?);
+        assert!(matches!(view.key(key(KeyCode::Char('d'))), Action::None));
+        assert!(matches!(view.key(key(KeyCode::F(11))), Action::None));
+        assert!(matches!(
+            view.key(key(KeyCode::F(12))),
+            Action::Submit(Operation::DismissNotice { id: 7 })
+        ));
+        let mut screen = Terminal::new(ratatui::backend::TestBackend::new(100, 24))?;
+        display_queue_at(&mut screen, &mut view, Some(100))?;
+        let output = screen
+            .backend()
+            .buffer()
+            .content
+            .chunks(100)
+            .map(|row| row.iter().map(|cell| cell.symbol()).collect::<String>())
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert!(output.contains("F12 dismiss"), "{output}");
+        view.keybindings = serde_json::from_value(serde_json::json!({"defer":"F11"}))?;
+        assert!(matches!(
+            view.key(key(KeyCode::Char('d'))),
+            Action::Submit(Operation::DismissNotice { id: 7 })
+        ));
+        view.notice_view = false;
+        view.keybindings = serde_json::from_value(serde_json::json!({"dismiss":"F12"}))?;
+        assert!(matches!(
+            view.key(key(KeyCode::Char('d'))),
+            Action::Submit(Operation::DeferDecision { id: 42, .. })
+        ));
+        view.keybindings =
+            serde_json::from_value(serde_json::json!({"defer":"F11","dismiss":"F12"}))?;
+        view.editing = true;
+        view.custom = "draft".into();
+        view.key(key(KeyCode::F(11)));
+        view.key(key(KeyCode::F(12)));
+        assert_eq!(view.custom, "draft");
+        assert!(view.editing);
         Ok(())
     }
 

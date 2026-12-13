@@ -3159,3 +3159,13 @@ with another project and selected details visible. All 148 locked offline
 binary tests and the locked binary build passed. The updated narrow PTY test
 passed Python syntax compilation but was not run because loopback is denied;
 live mouse, terminal and representative acceptance remain open under T-154.
+
+### Configurable defer and dismiss (2026-12-13)
+
+`configured_defer_and_dismiss_are_specific_to_their_queues` passed for F11 and
+F12, the separate defaults when only one action is configured, notice hint and
+draft isolation. All 149 locked offline binary tests and the locked binary build
+passed. An isolated startup rejected a duplicate F11 assignment, and the
+embedded CLI reference contains the new fields. The updated live PTY test passed
+syntax compilation but was not run because loopback is denied; T-123 remains
+OPEN for live persistence, action and representative acceptance.

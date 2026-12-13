@@ -17,6 +17,8 @@ pub struct KeyBindings {
     search: Option<String>,
     resurfacing: Option<String>,
     linked_reply: Option<String>,
+    defer: Option<String>,
+    dismiss: Option<String>,
 }
 
 impl KeyBindings {
@@ -72,7 +74,7 @@ impl KeyBindings {
         Ok(config)
     }
 
-    fn entries(&self) -> [(&'static str, Option<&String>); 10] {
+    fn entries(&self) -> [(&'static str, Option<&String>); 12] {
         [
             ("inbox", self.inbox.as_ref()),
             ("notices", self.notices.as_ref()),
@@ -84,6 +86,8 @@ impl KeyBindings {
             ("search", self.search.as_ref()),
             ("resurfacing", self.resurfacing.as_ref()),
             ("linked_reply", self.linked_reply.as_ref()),
+            ("defer", self.defer.as_ref()),
+            ("dismiss", self.dismiss.as_ref()),
         ]
     }
 
@@ -99,6 +103,8 @@ impl KeyBindings {
             "search" => self.search.as_deref().unwrap_or("/"),
             "resurfacing" => self.resurfacing.as_deref().unwrap_or("r"),
             "linked_reply" => self.linked_reply.as_deref().unwrap_or("f"),
+            "defer" => self.defer.as_deref().unwrap_or("d"),
+            "dismiss" => self.dismiss.as_deref().unwrap_or("d"),
             _ => "?",
         }
     }
@@ -117,6 +123,8 @@ impl KeyBindings {
             if (action == "resurfacing" && !decision_view)
                 || (action == "filter" && (!decision_view || resurfacing))
                 || (action == "linked_reply" && inbox_view)
+                || (action == "defer" && !decision_view)
+                || (action == "dismiss" && (decision_view || inbox_view))
             {
                 continue;
             }
@@ -131,6 +139,7 @@ impl KeyBindings {
                 "search" => '/',
                 "resurfacing" => 'r',
                 "linked_reply" => 'f',
+                "defer" | "dismiss" => 'd',
                 _ => continue,
             };
             if let Some(binding) = binding {

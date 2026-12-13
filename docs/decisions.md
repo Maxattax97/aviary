@@ -1219,3 +1219,9 @@ For SYS-145, each project description summary fits its available display cells
 on one row, using grapheme-safe truncation and an ellipsis when needed. The
 selected details retain the complete description. This keeps the row layout
 and mouse scroll region predictable for wide-character text.
+
+For SYS-114, optional `defer` and `dismiss` function-key bindings independently
+replace `d` in decision and notice queues. Configuring either leaves `d` in the
+other queue unchanged. The same unique-key validation applies across all
+configured actions; help and notice hints show the selected keys, and drafts
+retain their own input handling.
