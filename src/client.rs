@@ -1316,12 +1316,15 @@ fn project_row(project: &ProjectRecord, selected: bool, freshness: &str, width: 
         "blocked" => "blocked",
         other => other,
     };
-    let suffix = format!(
-        " — {} · {freshness} · priority {}",
-        safe(status),
+    let suffix = format!(" — {} · {freshness}", safe(status));
+    let prefix = format!(
+        "{}{:^8} ",
+        if selected { ">" } else { " " },
         project.priority
     );
-    let available = width.saturating_sub(2 + UnicodeWidthStr::width(suffix.as_str()));
+    let available = width.saturating_sub(
+        UnicodeWidthStr::width(prefix.as_str()) + UnicodeWidthStr::width(suffix.as_str()),
+    );
     let id = safe(&project.id);
     let mut visible = String::new();
     if UnicodeWidthStr::width(id.as_str()) <= available {
@@ -1337,7 +1340,7 @@ fn project_row(project: &ProjectRecord, selected: bool, freshness: &str, width: 
         }
         visible.push('…');
     }
-    format!("{}{visible}{suffix}", if selected { "> " } else { "  " })
+    format!("{prefix}{visible}{suffix}")
 }
 
 #[derive(serde::Deserialize)]
@@ -1813,7 +1816,7 @@ impl OverviewView {
             terminal::size()
                 .map(|(_, rows)| rows)
                 .unwrap_or(24)
-                .saturating_sub(12)
+                .saturating_sub(13)
                 / 2,
         )
         .max(1);
@@ -3997,12 +4000,12 @@ impl View {
                                     .filter(|p| p.status != "completed")
                                     .collect()
                             });
-                    let capacity = usize::from(height.saturating_sub(12) / 2).max(1);
+                    let capacity = usize::from(height.saturating_sub(13) / 2).max(1);
                     let shown = active
                         .len()
                         .saturating_sub(overview.project_scroll)
                         .min(capacity);
-                    if usize::from(mouse.row) < 2 + shown * 2 {
+                    if usize::from(mouse.row) < 3 + shown * 2 {
                         if active.is_empty() {
                             false
                         } else {
@@ -6538,7 +6541,7 @@ impl View {
                         terminal::size()
                             .map(|(_, rows)| rows)
                             .unwrap_or(24)
-                            .saturating_sub(12)
+                            .saturating_sub(13)
                             / 2,
                     )
                     .max(1);
@@ -6567,7 +6570,7 @@ impl View {
                         terminal::size()
                             .map(|(_, rows)| rows)
                             .unwrap_or(24)
-                            .saturating_sub(12)
+                            .saturating_sub(13)
                             / 2,
                     )
                     .max(1);
@@ -10488,11 +10491,12 @@ Custom: Enter submits; Ctrl-X editor; Ctrl-W transcribe; Shift-arrows select; Ct
                 if active.is_empty() {
                     println!("No in-flight projects.");
                 } else {
+                    println!("Priority  Project / status / freshness");
                     let capacity = usize::from(
                         terminal::size()
                             .map(|(_, rows)| rows)
                             .unwrap_or(24)
-                            .saturating_sub(12)
+                            .saturating_sub(13)
                             / 2,
                     )
                     .max(1);
@@ -10521,7 +10525,7 @@ Custom: Enter submits; Ctrl-X editor; Ctrl-W transcribe; Shift-arrows select; Ct
                                 usize::from(screen.size()?.width)
                             )
                         );
-                        println!("  {}", preview(&project.description));
+                        println!("          {}", preview(&project.description));
                     }
                     if let Some(project) = active.get(overview.project_selected) {
                         println!("");
@@ -12589,6 +12593,53 @@ mod tests {
             .join("\n")
             .contains("Reported: unknown"));
         assert!(shared_work_detail_text(&work).contains("Reported: unknown"));
+        Ok(())
+    }
+
+    #[test]
+    fn project_rows_align_priority_and_keep_state_and_freshness_visible() -> Result<()> {
+        let project: ProjectRecord = serde_json::from_value(serde_json::json!({
+            "id":"long-project-identifier-123456", "description":"work", "status":"in_progress", "priority":5,
+            "decision_count":0, "owners":null, "latest_update":null, "reported_at":100, "pending_decision":null
+        }))?;
+        let narrow = project_row(&project, true, "fresh", 40);
+        assert!(narrow.starts_with(">   5"), "{narrow}");
+        assert!(narrow.contains("in progress · fresh"), "{narrow}");
+        assert!(!narrow.contains("priority"));
+        assert!(UnicodeWidthStr::width(narrow.as_str()) <= 40);
+        let wide = project_row(&project, false, "stale", 100);
+        assert!(
+            wide.contains(&project.id) && wide.contains("in progress · stale"),
+            "{wide}"
+        );
+        assert!(project_detail_lines(&project, 40)
+            .join("\n")
+            .contains(&project.id));
+        let projects: Vec<ProjectRecord> = serde_json::from_value(serde_json::json!([
+            {"id":"one","description":"first","status":"in_progress","priority":5,"decision_count":0},
+            {"id":"two","description":"second","status":"blocked","priority":2,"decision_count":0}
+        ]))?;
+        let mut view = View::new();
+        view.overview = Some(OverviewView {
+            project_mode: true,
+            projects: Some(projects),
+            ..OverviewView::default()
+        });
+        let mut screen = Terminal::new(ratatui::backend::TestBackend::new(100, 30))?;
+        display(&mut screen, &mut view)?;
+        let rendered = screen
+            .backend()
+            .buffer()
+            .content
+            .chunks(100)
+            .map(|row| row.iter().map(|cell| cell.symbol()).collect::<String>())
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert_eq!(rendered.matches("Priority").count(), 1, "{rendered}");
+        assert!(
+            rendered.contains("one — in progress") && rendered.contains("two — blocked"),
+            "{rendered}"
+        );
         Ok(())
     }
 

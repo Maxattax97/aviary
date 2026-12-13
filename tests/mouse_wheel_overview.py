@@ -23,9 +23,9 @@ def main():
             assert_wheel_inert(terminal, True, 10, 0, before)
             wheel(terminal, True, 10, 3)
             after = wait_for_change(terminal, before)
-            assert "> project-3" in after, after
+            assert ">   1     project-3" in after, after
             bottom = wheel_until_boundary(terminal, True, 10, 3)
-            assert "> project-6" in bottom, bottom
+            assert ">   1     project-6" in bottom, bottom
             assert_wheel_inert(terminal, True, 10, 3, bottom)
             terminal.send("p")
             terminal.expect("Overview")

@@ -3139,3 +3139,14 @@ to match the age-first layout. Its assertion helper was checked offline with
 multi-unit and line-wrapped ages, and Python syntax compilation passed. The
 actual service and terminal scenario remains unrun in this loopback-denied
 execution; T-106 and T-155 remain OPEN.
+
+### Project priority column (2026-12-13)
+
+`project_rows_align_priority_and_keep_state_and_freshness_visible` passed at
+40 and 100 columns, including a shortened ID, visible state and freshness, and
+the complete ID in details. A TestBackend view also showed one priority
+heading for multiple rows. The locked offline binary suite passed 147 tests
+before that additional assertion; the focused test and locked build passed. Updated project, overview and mouse PTY
+tests passed Python syntax compilation but were not run because loopback is
+denied. Live layout, ordering across pages, mouse behavior and representative
+acceptance remain open under T-154.

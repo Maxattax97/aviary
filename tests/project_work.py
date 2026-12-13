@@ -41,7 +41,7 @@ def main():
             service.call({"op": "create_project", "id": "a-before", "description": "Higher-ranked project", "status": "blocked", "priority": 4})
             terminal.send("q")
             screen = terminal.expect("a-before — blocked")
-            assert b"> blocked" in screen and b"Owners: alpha, beta" in screen
+            assert b">   3     blocked" in screen and b"Owners: alpha, beta" in screen
             terminal.expect(f"Pending decision: #{decision}")
             screen = terminal.expect("active — in progress")
             assert b"finished" not in screen

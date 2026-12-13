@@ -913,10 +913,11 @@ independent snapshots: concurrent changes can move or omit a record until a
 later refresh. The legacy unpaged `list_projects` operation is unchanged. The
 new terminal requires a service supporting the paged operation.
 
-Project rows reserve space for the plain status, freshness and priority before
-shortening a long ID; the selected detail shows the complete ID. Limit the
-visible project rows so details and navigation remain accessible on ordinary
-terminal heights. Full descriptions remain available in the details.
+Project rows place numeric priority under a single column heading and reserve
+space for plain status and freshness before shortening a long ID; the selected
+detail shows the complete ID. Limit the visible project rows so details and
+navigation remain accessible on ordinary terminal heights. Full descriptions
+remain available in the details.
 
 For SYS-149, grouped decision and resurfacing queue results carry the selected
 original's project ID and up to 256 characters of its current description in
