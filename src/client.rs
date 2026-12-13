@@ -4088,6 +4088,10 @@ impl View {
             return Action::Redraw;
         }
 
+        if self.selection_scan_active() {
+            return Action::None;
+        }
+
         let has_refresh = self.connection_unavailable
             || if width < 60 {
                 self.poll_summary.is_some()
@@ -4245,6 +4249,9 @@ impl View {
             }
             return Action::None;
         }
+        if self.selection_scan_active() {
+            return Action::None;
+        }
         let has_refresh = self.connection_unavailable
             || if width < 60 {
                 self.poll_summary.is_some()
@@ -4314,6 +4321,16 @@ impl View {
             "Decisions"
         };
         title.len() as u16
+    }
+
+    fn selection_scan_active(&self) -> bool {
+        if self.inbox_view {
+            self.inbox_selection_scan.is_some()
+        } else if self.notice_view {
+            self.notice_selection_scan.is_some()
+        } else {
+            self.request_selection_scan.is_some()
+        }
     }
 
     fn selected_index(&self) -> usize {
@@ -4507,6 +4524,9 @@ impl View {
         if let Some((id, pages)) = self.request_selection_scan {
             if page.requests.iter().any(|item| item.id == id) {
                 self.request_selection_scan = None;
+                if let Some(index) = self.requests.iter().position(|item| item.id == id) {
+                    self.current = index;
+                }
                 self.update(page.requests);
                 self.request_next = page.next_offset;
                 self.request_loaded = true;
@@ -15619,6 +15639,9 @@ mod tests {
             view.update_request_page(page(&[3, 4], Some(4)));
             assert!(!view.request_loaded);
             assert_eq!(view.request_offset, 0);
+            // Even if stale selection state changes, recovery uses the
+            // identity captured when the scan started.
+            view.current = 1;
             view.update_request_page(page(&[1, 2], Some(2)));
             if target == 5 {
                 view.update_request_page(page(&[3, 4], Some(4)));
@@ -15645,6 +15668,37 @@ mod tests {
             view.key(key(KeyCode::Enter)),
             Action::ReloadRequests
         ));
+    }
+
+    #[test]
+    fn mouse_does_not_retarget_a_queue_during_selection_recovery() {
+        for queue in 0..3 {
+            let mut view = View::new();
+            view.list_focus = true;
+            match queue {
+                0 => view.request_selection_scan = Some((1, 0)),
+                1 => {
+                    view.inbox_view = true;
+                    view.inbox_selection_scan = Some((1, 0));
+                }
+                _ => {
+                    view.notice_view = true;
+                    view.notice_selection_scan = Some((1, 0));
+                }
+            }
+            let click = MouseEvent {
+                kind: MouseEventKind::Down(MouseButton::Left),
+                column: 3,
+                row: 3,
+                modifiers: KeyModifiers::NONE,
+            };
+            let wheel = MouseEvent {
+                kind: MouseEventKind::ScrollDown,
+                ..click
+            };
+            assert!(matches!(view.mouse_click(click, 100, 30), Action::None));
+            assert!(matches!(view.mouse_scroll(wheel, 100, 30), Action::None));
+        }
     }
 
     #[test]

@@ -1178,3 +1178,8 @@ can be cancelled, and reports uncertainty when the ID cannot be found. Existing
 custom-answer drafts remain anchored to their original request. Resurfacing
 uses its separate refresh behavior. Independent page snapshots do not guarantee
 recovery under concurrent changes.
+
+During decision, inbox and notice selection recovery, mouse list selection and
+scrolling wait for the scan to finish. Heading navigation and an open decision
+detail overlay retain their existing behavior. Decision recovery applies the
+identity captured at scan start even if stale selection state changes.

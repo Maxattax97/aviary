@@ -3041,3 +3041,12 @@ draft behavior. The locked offline binary suite passed 140 tests and the locked
 binary build passed. Live event-loop, grouped and resurfacing behavior under
 concurrent changes, and representative acceptance remain unverified in this
 loopback-denied execution. T-156 remains OPEN.
+
+### Mouse input during selection recovery (2026-12-13)
+
+`mouse_does_not_retarget_a_queue_during_selection_recovery` passed for decision,
+inbox and notice scans; `decision_refresh_recovers_selected_identity_across_pages`
+also passed after a simulated stale selection change. The 141-test locked offline
+binary suite and locked binary build passed. This is state-level evidence; live
+mouse, PTY, service and concurrent-change verification remain open because this
+execution denies loopback. T-156 remains OPEN.
