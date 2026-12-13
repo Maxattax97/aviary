@@ -1799,6 +1799,7 @@ struct OverviewView {
     approval_max: Cell<usize>,
     approval_error: Option<String>,
     approval_confirmation: Option<ApprovalRecord>,
+    approval_selection_scan: Option<ApprovalSelectionScan>,
     sources: Option<SourcePage>,
     waiting_offset: usize,
     waiting_previous: Vec<usize>,
@@ -1848,7 +1849,88 @@ struct WaitingSelectionScan {
     second_pass: bool,
 }
 
+struct ApprovalSelectionScan {
+    id: i64,
+    original_offset: usize,
+    original_previous: Vec<usize>,
+    previous: Vec<usize>,
+    pages_seen: usize,
+    second_pass: bool,
+}
+
 impl OverviewView {
+    fn update_approval_page(&mut self, page: ApprovalPage) {
+        if let Some(mut scan) = self.approval_selection_scan.take() {
+            scan.pages_seen += 1;
+            if let Some(position) = page.approvals.iter().position(|item| item.id == scan.id) {
+                self.approval_selected = position;
+                self.approval_previous = scan.previous;
+                self.approvals = Some(page);
+                self.approval_error = None;
+                return;
+            }
+            if let Some(next) = page
+                .next_offset
+                .filter(|next| *next > self.approval_offset)
+                .filter(|_| scan.pages_seen < 1000)
+            {
+                scan.previous.push(self.approval_offset);
+                self.approval_offset = next;
+            } else if !scan.second_pass && scan.pages_seen < 1000 {
+                scan.second_pass = true;
+                scan.previous.clear();
+                self.approval_offset = 0;
+            } else {
+                self.approval_offset = scan.original_offset;
+                self.approval_previous = scan.original_previous;
+                self.approval_error =
+                    Some("Selected approval could not be located; R retries, c resets".into());
+                return;
+            }
+            self.approval_selection_scan = Some(scan);
+            self.shared_epoch = self.shared_epoch.wrapping_add(1);
+            self.dirty = true;
+            return;
+        }
+        let selected = self
+            .approvals
+            .as_ref()
+            .and_then(|old| old.approvals.get(self.approval_selected))
+            .map(|item| item.id);
+        if let Some(id) = selected {
+            if let Some(position) = page.approvals.iter().position(|item| item.id == id) {
+                self.approval_selected = position;
+            } else {
+                self.approval_selection_scan = Some(ApprovalSelectionScan {
+                    id,
+                    original_offset: self.approval_offset,
+                    original_previous: self.approval_previous.clone(),
+                    previous: Vec::new(),
+                    pages_seen: 0,
+                    second_pass: false,
+                });
+                self.approval_offset = 0;
+                self.shared_epoch = self.shared_epoch.wrapping_add(1);
+                self.dirty = true;
+                return;
+            }
+        } else {
+            self.approval_selected = self
+                .approval_selected
+                .min(page.approvals.len().saturating_sub(1));
+        }
+        self.approvals = Some(page);
+        self.approval_error = None;
+    }
+
+    fn fail_approval_selection(&mut self, error: String) {
+        if let Some(scan) = self.approval_selection_scan.take() {
+            self.approval_offset = scan.original_offset;
+            self.approval_previous = scan.original_previous;
+        }
+        self.approval_error = Some(error);
+    }
+
     fn update_waiting_selection(
         &mut self,
         selected: Option<WaitingSelectionKey>,
@@ -1931,6 +2013,16 @@ impl OverviewView {
     }
 
     fn invalidate_work_fetch(&mut self) {
+        if let Some(scan) = self
+            .approval_selection_scan
+            .as_mut()
+            .filter(|_| self.approval_mode)
+        {
+            scan.previous.clear();
+            scan.pages_seen = 0;
+            scan.second_pass = false;
+            self.approval_offset = 0;
+        }
         if let Some(scan) = self
             .waiting_selection_scan
             .as_mut()
@@ -6135,6 +6227,20 @@ impl View {
                         overview.dirty = true;
                         return Action::LoadOverview;
                     }
+                    KeyCode::Char('c')
+                        if overview.approval_error.is_some() && !overview.loading =>
+                    {
+                        overview.approval_offset = 0;
+                        overview.approval_previous.clear();
+                        overview.approval_selected = 0;
+                        overview.approval_scroll = 0;
+                        overview.approvals = None;
+                        overview.approval_error = None;
+                        overview.approval_selection_scan = None;
+                        overview.shared_epoch = overview.shared_epoch.wrapping_add(1);
+                        overview.dirty = true;
+                        return Action::LoadOverview;
+                    }
                     KeyCode::Char('g')
                         if self.approval_retry.is_none()
                             && !self.connection_unavailable
@@ -6326,6 +6432,7 @@ impl View {
                     overview.approval_scroll = 0;
                     overview.approvals = None;
                     overview.approval_error = None;
+                    overview.approval_selection_scan = None;
                     overview.shared_epoch = overview.shared_epoch.wrapping_add(1);
                     overview.dirty = true;
                     Action::LoadOverview
@@ -8499,11 +8606,9 @@ pub async fn terminal(address: &str, stale_after: u64) -> Result<()> {
                         if let Some(result) = approvals {
                             match result {
                                 Ok(page) => {
-                                    let selected = overview.approvals.as_ref().and_then(|old| old.approvals.get(overview.approval_selected)).map(|item| item.id);
-                                    overview.approval_selected = selected.and_then(|id| page.approvals.iter().position(|item| item.id == id)).unwrap_or_else(|| overview.approval_selected.min(page.approvals.len().saturating_sub(1)));
-                                    overview.approvals = Some(page); overview.approval_error = None;
+                                    overview.update_approval_page(page);
                                 }
-                                Err(error) => { overview.approval_error = Some(error.to_string()); }
+                                Err(error) => { overview.fail_approval_selection(error.to_string()); }
                             }
                         }
                     }
@@ -10539,7 +10644,14 @@ Custom: Enter submits; Ctrl-X editor; Ctrl-W transcribe; Shift-arrows select; Ct
             } else if view.connection_unavailable {
                 println!("Unavailable: live connection disconnected.");
             } else if overview.loading || overview.dirty {
-                println!("Loading approvals...");
+                println!(
+                    "{}",
+                    if overview.approval_selection_scan.is_some() {
+                        "Finding selected approval; P or q returns."
+                    } else {
+                        "Loading approvals..."
+                    }
+                );
             } else if let Some(error) = &overview.approval_error {
                 println!("Unavailable: {} · R retries", safe(error));
             } else {
@@ -12873,6 +12985,71 @@ mod tests {
             "Reported: {}",
             format_receipt_time(90).expect("valid timestamp")
         )));
+        Ok(())
+    }
+
+    #[test]
+    fn approval_selection_recovery_never_retargets_revocation() -> Result<()> {
+        let page = |ids: &[i64], next: Option<usize>| -> Result<ApprovalPage> {
+            Ok(serde_json::from_value(
+                serde_json::json!({"approvals":ids.iter().map(|id| serde_json::json!({"id":id,"participant":"agent","action_class":format!("class-{id}"),"report_back":"report","granted_at":1,"revoked_at":null})).collect::<Vec<_>>(),"next_offset":next}),
+            )?)
+        };
+        let mut overview = OverviewView {
+            approval_mode: true,
+            approval_offset: 100,
+            approval_previous: vec![0],
+            approvals: Some(page(&[7, 8], None)?),
+            approval_selected: 1,
+            ..OverviewView::default()
+        };
+        overview.update_approval_page(page(&[9], None)?);
+        assert_eq!(overview.approval_offset, 0);
+        assert!(overview.approval_selection_scan.is_some());
+        overview.update_approval_page(page(&[7], Some(100))?);
+        assert_eq!(overview.approval_offset, 100);
+        overview.update_approval_page(page(&[8, 9], None)?);
+        assert_eq!(
+            overview.approvals.as_ref().expect("page").approvals[overview.approval_selected].id,
+            8
+        );
+        assert_eq!(overview.approval_previous, vec![0]);
+        overview.update_approval_page(page(&[9], None)?);
+        overview.fail_approval_selection("page failed".into());
+        assert_eq!(overview.approval_offset, 100);
+        assert_eq!(overview.approval_error.as_deref(), Some("page failed"));
+        overview.update_approval_page(page(&[9], None)?);
+        overview.invalidate_work_fetch();
+        overview.update_approval_page(page(&[9], None)?);
+        overview.update_approval_page(page(&[9], None)?);
+        assert!(overview
+            .approval_error
+            .as_deref()
+            .is_some_and(|error| error.contains("c resets")));
+        let mut view = View::new();
+        overview.dirty = false;
+        overview.approval_confirmation = overview
+            .approvals
+            .as_ref()
+            .and_then(|page| page.approvals.get(overview.approval_selected))
+            .cloned();
+        view.overview = Some(overview);
+        assert!(matches!(view.key(key(KeyCode::Enter)), Action::None));
+        assert!(matches!(view.key(key(KeyCode::Esc)), Action::Redraw));
+        assert!(matches!(view.key(key(KeyCode::Char('r'))), Action::None));
+        assert!(view
+            .overview
+            .as_ref()
+            .expect("overview")
+            .approval_confirmation
+            .is_none());
+        assert!(matches!(
+            view.key(key(KeyCode::Char('c'))),
+            Action::LoadOverview
+        ));
+        let overview = view.overview.as_ref().expect("overview");
+        assert_eq!(overview.approval_offset, 0);
+        assert!(overview.approval_error.is_none());
         Ok(())
     }
 

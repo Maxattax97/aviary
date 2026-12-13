@@ -3301,3 +3301,12 @@ action-gate assertions were added; the expanded focused test then passed. Live
 service, mouse, concurrent page changes and representative operator acceptance
 remain unverified in this loopback-denied session; T-138, T-141 and T-156
 remain OPEN.
+
+### Standing-approval selection recovery (2026-12-13)
+
+`approval_selection_recovery_never_retargets_revocation` passed for a shifted
+page, failed read, change-hint restart, missing approval, confirmation and
+revocation gates, and explicit reset. The locked offline binary suite passed
+160 tests. Live service, mouse, concurrent page changes and representative
+policy acceptance remain unverified in this loopback-denied session; T-134 and
+T-156 remain OPEN.

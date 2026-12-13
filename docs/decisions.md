@@ -1288,3 +1288,10 @@ are attempted. If the item cannot be located or a page fails, item-specific
 actions remain disabled, `R` retries and `c` explicitly resets to the first
 page. These offset pages are independent snapshots and the bounded search does
 not guarantee a result under continuous changes.
+
+The standing-approval overview retains its selected approval ID across shifted
+pages with the same bounded two-pass search used for overview selections. A
+failed or unsuccessful search disables revocation, offers `R` retry and an
+explicit `c` reset, and leaves an open confirmation tied to its original ID.
+Independent pages and continuous mutations can prevent recovery; reset does not
+revoke anything.
