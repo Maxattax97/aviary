@@ -1160,3 +1160,11 @@ enabling notice actions. The search may be cancelled and stops after 1,000
 pages or a non-advancing cursor. If the ID is not found, report uncertainty and
 reload the first page for review. Pages are independent snapshots; concurrent
 changes can still prevent recovery, and this does not prove a consistent scan.
+
+For SYS-147 and SYS-090, when an inbox refresh no longer contains its selected
+message, search from the first page by message ID within the current filter.
+Inbox actions wait while the bounded scan runs; it may be cancelled. If the
+message is not found or traversal cannot advance, report uncertainty and reload
+for review. Each page is a separate snapshot, so concurrent changes can still
+prevent recovery. A message intentionally handled in the unhandled view can
+also disappear and trigger this search.

@@ -3703,6 +3703,7 @@ struct View {
     inbox_previous: Vec<usize>,
     inbox_next: Option<usize>,
     inbox_select_last: Option<bool>,
+    inbox_selection_scan: Option<(i64, usize)>,
     inbox: Vec<InboxItem>,
     inbox_current: usize,
     inbox_page: usize,
@@ -4394,6 +4395,7 @@ impl View {
             inbox_previous: Vec::new(),
             inbox_next: None,
             inbox_select_last: None,
+            inbox_selection_scan: None,
             inbox: Vec::new(),
             inbox_current: 0,
             inbox_page: 0,
@@ -4639,6 +4641,44 @@ impl View {
         self.notice_page = 0;
     }
     fn update_inbox(&mut self, page: InboxPage) -> bool {
+        if let Some((id, pages)) = self.inbox_selection_scan {
+            if let Some(index) = page.messages.iter().position(|item| item.id == id) {
+                self.inbox_selection_scan = None;
+                self.inbox_current = index;
+                self.inbox = page.messages;
+                self.inbox_next = page.next_offset;
+                self.inbox_loaded = true;
+                self.inbox_select_last = None;
+                self.status = None;
+                return true;
+            }
+            if let Some(next) = page.next_offset.filter(|next| *next > self.inbox_offset) {
+                if pages < 999 {
+                    self.inbox_previous.push(self.inbox_offset);
+                    self.inbox_offset = next;
+                    self.inbox_selection_scan = Some((id, pages + 1));
+                    return true;
+                }
+            }
+            self.reset_inbox_selection_scan();
+            self.status = Some("Selected message not found; review the refreshed inbox".into());
+            return true;
+        }
+        if self.inbox_view && self.inbox_loaded && self.wrap_scan.is_none() {
+            if let Some(id) = self.inbox.get(self.inbox_current).map(|message| message.id) {
+                if !page.messages.iter().any(|message| message.id == id) {
+                    self.inbox_selection_scan = Some((id, 0));
+                    self.inbox_offset = 0;
+                    self.inbox_previous.clear();
+                    self.inbox_next = None;
+                    self.inbox_loaded = false;
+                    self.inbox_select_last = None;
+                    self.status = Some("Finding selected message; press any key to stop".into());
+                    self.status_expires = None;
+                    return true;
+                }
+            }
+        }
         if self.inbox_pending && page.messages.is_empty() && self.inbox_offset > 0 {
             self.inbox_offset = self.inbox_previous.pop().unwrap_or(0);
             self.inbox.clear();
@@ -4670,6 +4710,16 @@ impl View {
         self.inbox_next = page.next_offset;
         self.inbox_loaded = true;
         changed
+    }
+    fn reset_inbox_selection_scan(&mut self) {
+        self.inbox_selection_scan = None;
+        self.inbox_offset = 0;
+        self.inbox_previous.clear();
+        self.inbox_next = None;
+        self.inbox_loaded = false;
+        self.inbox_select_last = Some(false);
+        self.inbox_current = 0;
+        self.inbox_page = 0;
     }
     // A page is an independent snapshot. Bound traversal and stop on an error
     // or a shifted-away page rather than implying a complete snapshot.
@@ -4751,6 +4801,16 @@ impl View {
         Some(action)
     }
     fn cancel_navigation_scan(&mut self) -> Option<Action> {
+        if self.inbox_selection_scan.is_some()
+            && self.inbox_view
+            && self.history.is_none()
+            && !self.help
+        {
+            self.reset_inbox_selection_scan();
+            self.status =
+                Some("Message selection search cancelled; review the refreshed inbox".into());
+            return Some(Action::ReloadInbox);
+        }
         if self.notice_selection_scan.is_some()
             && self.notice_view
             && self.history.is_none()
@@ -8350,6 +8410,7 @@ pub async fn terminal(address: &str, stale_after: u64) -> Result<()> {
                     },
                     Action::ToggleNotices => {
                         generation = generation.wrapping_add(1);
+                        view.inbox_selection_scan = None;
                         if view.inbox_view {
                             view.inbox_view = false;
                             view.notice_view = true;
@@ -8365,6 +8426,7 @@ pub async fn terminal(address: &str, stale_after: u64) -> Result<()> {
                     },
                     Action::ToggleInbox => {
                         generation = generation.wrapping_add(1);
+                        view.inbox_selection_scan = None;
                         if view.notice_view {
                             view.notice_view = false;
                             view.inbox_view = true;
@@ -14850,6 +14912,60 @@ mod tests {
             .is_some_and(|s| s.contains("not found")));
         view.update_notices(page(&[8], None)?);
         assert_eq!(view.notices[view.notice_current].id, 8);
+        Ok(())
+    }
+
+    #[test]
+    fn inbox_refresh_recovers_selected_message_before_handling() -> Result<()> {
+        let page = |ids: &[i64], next: Option<usize>| -> Result<InboxPage> {
+            Ok(serde_json::from_value(serde_json::json!({
+                "messages": ids.iter().map(|id| serde_json::json!({
+                    "id": id, "message": {"identity": format!("m{id}"),
+                    "channel": "team", "sender": "a", "target":
+                    {"kind": "participant", "name": "operator"}, "body": "hello"}
+                })).collect::<Vec<_>>(), "next_offset": next
+            }))?)
+        };
+        for target in [1, 5] {
+            let mut view = View::new();
+            view.inbox_view = true;
+            view.inbox_pending = true;
+            view.inbox_offset = 2;
+            view.inbox_previous = vec![0];
+            view.update_inbox(page(&[target, 3], Some(4))?);
+            view.inbox_scroll.set(7);
+            view.update_inbox(page(&[3, 4], Some(4))?);
+            assert!(!view.inbox_loaded);
+            assert_eq!(view.inbox_offset, 0);
+            view.update_inbox(page(&[1, 2], Some(2))?);
+            if target == 5 {
+                view.update_inbox(page(&[3, 4], Some(4))?);
+                view.update_inbox(page(&[5, 6], None)?);
+            }
+            assert!(view.inbox_loaded && view.inbox_pending);
+            assert_eq!(view.inbox[view.inbox_current].id, target);
+            assert_eq!(view.inbox_scroll.get(), 7);
+            assert!(
+                matches!(view.key(key(KeyCode::Char('D'))), Action::Submit(Operation::SetMessageState { id, .. }) if id == target)
+            );
+        }
+        let mut view = View::new();
+        view.inbox_view = true;
+        view.update_inbox(page(&[7], None)?);
+        view.update_inbox(page(&[], None)?);
+        assert!(matches!(
+            view.key(key(KeyCode::Char('D'))),
+            Action::ReloadInbox
+        ));
+        assert!(!view.inbox_loaded && view.inbox_selection_scan.is_none());
+        view.update_inbox(page(&[7], None)?);
+        view.update_inbox(page(&[], None)?);
+        view.update_inbox(page(&[], None)?);
+        assert!(view
+            .status
+            .as_deref()
+            .is_some_and(|s| s.contains("not found")));
+        assert!(!view.inbox_loaded);
         Ok(())
     }
 

@@ -3013,3 +3013,12 @@ the same ID on dismissal. It also checks cancellation and a missing ID. The
 locked offline binary suite passed 137 tests and the binary build passed.
 Loopback socket creation was denied in this run; live event-loop, concurrent
 mutation and representative acceptance remain unverified. T-156 remains OPEN.
+
+### Inbox selection across page shifts (2026-12-13)
+
+`inbox_refresh_recovers_selected_message_before_handling` passed for movement
+in both directions with the unhandled filter, retained detail scroll, correct
+handling target, cancellation and a missing message. The locked offline binary
+suite passed 138 tests and the locked binary build passed. Live terminal,
+service events, concurrent changes and representative acceptance were not
+verified because loopback is denied; T-099 and T-156 remain OPEN.
