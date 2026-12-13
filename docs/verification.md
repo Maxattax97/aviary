@@ -3270,3 +3270,14 @@ wrapping, top-of-list behavior and an explicit page change. The check exercises
 terminal state without a live service; concurrent page shifts, resize, mouse and
 representative operator acceptance remain unverified in this loopback-denied
 session. T-106, T-155 and T-156 remain OPEN.
+
+### Targeted recovery for single-claim work (2026-12-13)
+
+`single_claim_recovery_rejects_a_replacement_and_retries_safely` passed against
+SQLite for a stale claimant and generation, retained replacement, successful
+targeted recovery, identical retry after reopening, conflicting identity and a
+later claimant. The locked offline binary suite passed 157 tests before adding
+an injected receipt-write failure; the expanded focused test passed and
+confirmed rollback and retry. Live protocol, concurrent process, remote,
+OS-crash and representative operator acceptance remain unverified; T-104 and
+T-105 remain OPEN in this loopback-denied session.

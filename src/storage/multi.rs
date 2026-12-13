@@ -178,10 +178,48 @@ impl Storage {
         identity: String,
     ) -> Result<Value> {
         if !self.is_multiple_work(id).await? {
-            return Err(AppError::InvalidRequest);
+            return self
+                .recover_single_claim(id, participant, generation, identity)
+                .await;
         }
         self.end_multi_claim(id, participant, generation, identity, None, true)
             .await
+    }
+
+    async fn recover_single_claim(
+        &self,
+        id: i64,
+        participant: String,
+        generation: i64,
+        identity: String,
+    ) -> Result<Value> {
+        if id <= 0 || participant.is_empty() || generation <= 0 || identity.is_empty() {
+            return Err(AppError::InvalidRequest);
+        }
+        let payload =
+            json!({"id":id,"participant":participant,"generation":generation}).to_string();
+        let mut tx = self.pool.begin_with("BEGIN IMMEDIATE").await?;
+        if let Some(receipt) =
+            Self::action_retry(&mut tx, &identity, "recover_claim", &payload).await?
+        {
+            tx.commit().await?;
+            return Ok(receipt);
+        }
+        Self::reserve_work_action(&mut tx, &identity, "recover_claim", &payload).await?;
+        let changed = sqlx::query("UPDATE shared_work SET status='available',claimant=NULL WHERE id=? AND status='claimed' AND claimant=? AND generation=?")
+            .bind(id).bind(&participant).bind(generation).execute(&mut *tx).await?.rows_affected();
+        if changed != 1 {
+            return Err(AppError::IdentityConflict);
+        }
+        let receipt = json!({"id":id,"released":true});
+        sqlx::query("INSERT INTO shared_work_actions VALUES (?, 'recover_claim', ?, ?)")
+            .bind(identity)
+            .bind(payload)
+            .bind(receipt.to_string())
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        Ok(receipt)
     }
     pub(super) async fn resolve_multi_work(
         &self,

@@ -1273,3 +1273,10 @@ when a refresh changes earlier entries, provided that agent remains on the same
 page. At the top, the view stays at the top so newly inserted labels are visible;
 explicit page changes also start at the top. Separate offset pages can shift a
 label off the current page, so this is not a cross-page snapshot guarantee.
+
+`recover_claim` supports single-claim work as well as multiple-claim work. It
+matches the active participant and generation atomically with recovery, so a
+stale recovery cannot release a replacement. Identical retries return the
+original receipt without affecting a later claim. The existing `recover_work`
+remains untargeted for compatibility and is still rejected for multiple-claim
+items; clients need an upgraded service for targeted single-claim recovery.

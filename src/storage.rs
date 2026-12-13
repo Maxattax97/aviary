@@ -3360,6 +3360,87 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn single_claim_recovery_rejects_a_replacement_and_retries_safely(
+    ) -> std::result::Result<(), Box<dyn std::error::Error>> {
+        let directory = std::env::temp_dir().join(format!(
+            "aviary-single-targeted-recovery-{}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&directory)?;
+        let path = directory.join("state.sqlite");
+        let database = path.to_str().ok_or("database path is not UTF-8")?;
+        let storage = Storage::open(database).await?;
+        let id = storage
+            .submit_work(serde_json::from_value(
+                json!({"identity":"target-work","body":"work"}),
+            )?)
+            .await?["id"]
+            .as_i64()
+            .ok_or("work id")?;
+        let first = storage
+            .claim_work(id, "a".into(), "target-claim-a".into())
+            .await?["generation"]
+            .as_i64()
+            .ok_or("first generation")?;
+        storage
+            .release_work(id, "a".into(), first, "target-release-a".into(), false)
+            .await?;
+        let second = storage
+            .claim_work(id, "b".into(), "target-claim-b".into())
+            .await?["generation"]
+            .as_i64()
+            .ok_or("second generation")?;
+        assert!(matches!(
+            storage
+                .recover_claim(id, "a".into(), first, "target-stale".into())
+                .await,
+            Err(AppError::IdentityConflict)
+        ));
+        let retained = storage.get_work(id).await?;
+        assert_eq!(retained["claimant"], "b");
+        assert_eq!(retained["generation"], second);
+        sqlx::query("CREATE TRIGGER fail_targeted_recovery BEFORE INSERT ON shared_work_actions WHEN NEW.kind='recover_claim' BEGIN SELECT RAISE(ABORT, 'injected'); END")
+            .execute(&storage.pool).await?;
+        assert!(storage
+            .recover_claim(id, "b".into(), second, "target-recover".into())
+            .await
+            .is_err());
+        assert_eq!(storage.get_work(id).await?, retained);
+        sqlx::query("DROP TRIGGER fail_targeted_recovery")
+            .execute(&storage.pool)
+            .await?;
+        let receipt = storage
+            .recover_claim(id, "b".into(), second, "target-recover".into())
+            .await?;
+        assert_eq!(receipt, json!({"id":id,"released":true}));
+        let third = storage
+            .claim_work(id, "c".into(), "target-claim-c".into())
+            .await?["generation"]
+            .as_i64()
+            .ok_or("third generation")?;
+        storage.pool.close().await;
+        let reopened = Storage::open(database).await?;
+        assert_eq!(
+            reopened
+                .recover_claim(id, "b".into(), second, "target-recover".into())
+                .await?,
+            receipt
+        );
+        assert!(matches!(
+            reopened
+                .recover_claim(id, "c".into(), third, "target-recover".into())
+                .await,
+            Err(AppError::IdentityConflict)
+        ));
+        let current = reopened.get_work(id).await?;
+        assert_eq!(current["claimant"], "c");
+        assert_eq!(current["generation"], third);
+        reopened.pool.close().await;
+        std::fs::remove_dir_all(directory)?;
+        Ok(())
+    }
+
+    #[tokio::test]
     async fn shared_work_actions_retry_after_storage_reopen_in_both_policies(
     ) -> std::result::Result<(), Box<dyn std::error::Error>> {
         async fn reopen_and_retry(
