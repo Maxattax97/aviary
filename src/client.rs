@@ -4377,6 +4377,16 @@ impl View {
         }
     }
 
+    fn selection_review_required(&self) -> bool {
+        if self.inbox_view {
+            self.inbox_review_required
+        } else if self.notice_view {
+            self.notice_review_required
+        } else {
+            self.request_review_required
+        }
+    }
+
     fn clear_selection_search_status(&mut self, message: &str) {
         if self.status.as_deref() == Some(message) {
             self.status = None;
@@ -11566,6 +11576,11 @@ fn display_queue_at<B: Backend>(
                     .split(sections[1])
             };
             let focus_style = Style::default().fg(accent).add_modifier(Modifier::BOLD);
+            let list_title = if view.selection_review_required() {
+                "Review · Enter"
+            } else {
+                list_title
+            };
             let list_label = if view.list_focus {
                 format!("[{list_title}]")
             } else {
@@ -16524,6 +16539,63 @@ mod tests {
         view.inbox_view = false;
         assert!(matches!(view.key(key(KeyCode::F(2))), Action::None));
         assert_eq!(view.keybindings.label("inbox_handle"), "F2");
+        Ok(())
+    }
+
+    #[test]
+    fn uncertain_selection_keeps_review_cue_when_status_changes() -> Result<()> {
+        for queue in 0..3 {
+            let mut view = View::new();
+            match queue {
+                0 => {
+                    view.update_request_page(RequestPage {
+                        requests: vec![request(None, 0)],
+                        next_offset: None,
+                        newest_id: None,
+                    });
+                    view.request_review_required = true;
+                }
+                1 => {
+                    view.inbox_view = true;
+                    view.update_inbox(serde_json::from_value(serde_json::json!({"messages":[{
+                        "id":9,"message":{"identity":"m9","channel":"team","sender":"a", "target":{"kind":"participant","name":"operator"},"body":"hello"}
+                    }],"next_offset":null}))?);
+                    view.inbox_review_required = true;
+                }
+                _ => {
+                    view.notice_view = true;
+                    view.update_notices(serde_json::from_value(serde_json::json!({"notices":[{
+                        "id":7,"notice":{"identity":"n7","agent":"a","work":"w","result":"done"},"dismissed":false
+                    }],"next_offset":null}))?);
+                    view.notice_review_required = true;
+                }
+            }
+            view.status = Some("An unrelated operation completed".into());
+            let original_views = (view.inbox_view, view.notice_view);
+            view.inbox_view = queue != 1;
+            view.notice_view = false;
+            assert!(!view.selection_review_required());
+            (view.inbox_view, view.notice_view) = original_views;
+            for width in [40, 100] {
+                let mut screen = Terminal::new(ratatui::backend::TestBackend::new(width, 24))?;
+                display_queue_at(&mut screen, &mut view, Some(100))?;
+                let output = screen
+                    .backend()
+                    .buffer()
+                    .content
+                    .chunks(usize::from(width))
+                    .map(|row| row.iter().map(|cell| cell.symbol()).collect::<String>())
+                    .collect::<Vec<_>>()
+                    .join("\n");
+                assert!(output.contains("Review · Enter"), "{queue}: {output}");
+                assert!(
+                    output.contains("An unrelated operation completed"),
+                    "{queue}: {output}"
+                );
+            }
+            assert!(matches!(view.key(key(KeyCode::Enter)), Action::Redraw));
+            assert!(!view.selection_review_required());
+        }
         Ok(())
     }
 

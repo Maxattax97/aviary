@@ -1256,3 +1256,8 @@ decision or notice follow-up, even when the follow-up did not request a
 response. Opening the reply also recovers its originating decision or notice.
 These links use the existing handling and follow-up records; no new event or
 recursive history traversal is implied.
+
+An uncertain replacement selection keeps a `Review · Enter` cue in its queue
+border until it is explicitly reviewed. The cue is derived from the active
+queue's review state, so an unrelated status message or a view switch cannot
+hide the remaining review requirement.

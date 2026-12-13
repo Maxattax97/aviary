@@ -3242,3 +3242,11 @@ follow-ups, retry, paged history, timeline roots, terminal display and service
 restart. Python syntax compilation passed. The scenario itself was not run in
 this loopback-denied session; its service and terminal assertions remain
 unverified, and T-100, T-101 and T-127 remain OPEN.
+
+### Persistent selection review cue (2026-12-13)
+
+`uncertain_selection_keeps_review_cue_when_status_changes` passed for decision,
+inbox and notice queues at 40 and 100 columns, including an unrelated status,
+queue-state switching and explicit Enter review. This in-memory rendering check
+does not establish live refresh, mouse switching or representative operator
+behavior; T-156 remains OPEN in the loopback-denied session.
