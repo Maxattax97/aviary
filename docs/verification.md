@@ -3330,3 +3330,13 @@ with 101 reports and a new label shifting the visible agent onto the next page.
 The locked offline binary suite passed 163 tests. Live service, mouse, resize,
 concurrent page changes and representative operator acceptance remain unverified
 in this loopback-denied session; T-106, T-155 and T-156 remain OPEN.
+
+### Project replacement review (2026-12-13)
+
+`project_replacement_requires_review_and_can_recover_original` passed for a
+missing project, blocked objective and linked-history actions, the narrow
+review cue, restoration on a later refresh and separate confirmation before
+acting on a replacement. The locked offline binary suite passed 164 tests.
+Live refresh, page mutations, mouse behavior and representative operator
+acceptance remain unverified in this loopback-denied session; T-117, T-154 and
+T-156 remain OPEN.

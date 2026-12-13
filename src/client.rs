@@ -1799,6 +1799,7 @@ struct OverviewView {
     loading: bool,
     project_mode: bool,
     project_selected: usize,
+    project_missing_id: Option<String>,
     project_scroll: usize,
     project_detail_scroll: usize,
     agent_mode: bool,
@@ -2187,11 +2188,13 @@ impl OverviewView {
         true
     }
     fn update_projects(&mut self, projects: Vec<ProjectRecord>) {
-        let selected = self.projects.as_ref().and_then(|old| {
-            old.iter()
-                .filter(|project| project.status != "completed")
-                .nth(self.project_selected)
-                .map(|project| project.id.clone())
+        let selected = self.project_missing_id.clone().or_else(|| {
+            self.projects.as_ref().and_then(|old| {
+                old.iter()
+                    .filter(|project| project.status != "completed")
+                    .nth(self.project_selected)
+                    .map(|project| project.id.clone())
+            })
         });
         let active: Vec<_> = projects
             .iter()
@@ -2202,6 +2205,9 @@ impl OverviewView {
             .and_then(|id| active.iter().position(|project| &project.id == id));
         if selected.is_some() && position.is_none() {
             self.project_detail_scroll = 0;
+            self.project_missing_id = selected;
+        } else if position.is_some() {
+            self.project_missing_id = None;
         }
         self.project_selected =
             position.unwrap_or_else(|| self.project_selected.min(active.len().saturating_sub(1)));
@@ -6315,6 +6321,32 @@ impl View {
                 overview.cancel_agent_scan();
                 overview.shared_epoch = overview.shared_epoch.wrapping_add(1);
                 overview.dirty = true;
+            }
+            if overview.project_mode
+                && overview.project_missing_id.is_some()
+                && !overview.loading
+                && !overview.dirty
+                && overview.error.is_none()
+                && !self.connection_unavailable
+            {
+                match key.code {
+                    KeyCode::Enter => {
+                        overview.project_missing_id = None;
+                        self.status = Some(
+                            "Project selection reviewed; action requires a separate key".into(),
+                        );
+                        self.status_expires = None;
+                        return Action::Redraw;
+                    }
+                    KeyCode::Char('o' | 'H') => {
+                        self.status = Some(
+                            "Review the project selection and press Enter before acting".into(),
+                        );
+                        self.status_expires = None;
+                        return Action::Redraw;
+                    }
+                    _ => {}
+                }
             }
             if overview.approval_mode {
                 if overview.approval_confirmation.is_some() {
@@ -11036,7 +11068,14 @@ Custom: Enter submits; Ctrl-X editor; Ctrl-W transcribe; Shift-arrows select; Ct
             return render(screen, view, &output);
         }
         if overview.project_mode {
-            println!("In-flight projects\r\n");
+            println!(
+                "In-flight projects{}\r\n",
+                if overview.project_missing_id.is_some() {
+                    " · Review · Enter"
+                } else {
+                    ""
+                }
+            );
             if view.connection_unavailable {
                 println!("Unavailable: live connection disconnected.");
             } else if overview.loading || overview.dirty {
@@ -15178,7 +15217,59 @@ mod tests {
         overview.error = None;
         overview.update_projects(projects(&[("a", None)])?);
         assert_eq!(overview.project_detail_scroll, 0);
-        assert!(matches!(view.key(key(KeyCode::Char('H'))), Action::None));
+        assert!(matches!(view.key(key(KeyCode::Char('H'))), Action::Redraw));
+        Ok(())
+    }
+
+    #[test]
+    fn project_replacement_requires_review_and_can_recover_original() -> Result<()> {
+        let projects = |ids: &[(&str, Option<i64>)]| -> Result<Vec<ProjectRecord>> {
+            Ok(serde_json::from_value(serde_json::json!(ids.iter().map(|(id, decision)| serde_json::json!({"id":id,"description":"work","status":"in_progress","priority":1,"decision_count":0,"owners":null,"latest_update":null,"reported_at":null,"pending_decision":decision})).collect::<Vec<_>>()))?)
+        };
+        let mut view = View::new();
+        let mut overview = OverviewView {
+            project_mode: true,
+            objective: Some(PrimaryObjective {
+                project_id: None,
+                revision: 3,
+            }),
+            ..OverviewView::default()
+        };
+        overview.update_projects(projects(&[("a", Some(1)), ("b", Some(2))])?);
+        overview.project_selected = 1;
+        overview.update_projects(projects(&[("a", Some(1))])?);
+        assert_eq!(overview.project_missing_id.as_deref(), Some("b"));
+        view.overview = Some(overview);
+        for code in [KeyCode::Char('o'), KeyCode::Char('H')] {
+            assert!(matches!(view.key(key(code)), Action::Redraw));
+        }
+        let mut screen = Terminal::new(ratatui::backend::TestBackend::new(40, 24))?;
+        display(&mut screen, &mut view)?;
+        let output = screen
+            .backend()
+            .buffer()
+            .content
+            .chunks(40)
+            .map(|row| row.iter().map(|cell| cell.symbol()).collect::<String>())
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert!(output.contains("Review · Enter"), "{output}");
+        let overview = view.overview.as_mut().expect("overview");
+        overview.update_projects(projects(&[("a", Some(1)), ("b", Some(2))])?);
+        assert!(overview.project_missing_id.is_none());
+        assert_eq!(overview.project_selected, 1);
+        assert!(matches!(
+            view.key(key(KeyCode::Char('H'))),
+            Action::OpenHistory(HistoryKind::Decision, 2)
+        ));
+        view.overview
+            .as_mut()
+            .expect("overview")
+            .update_projects(projects(&[("a", Some(1))])?);
+        assert!(matches!(view.key(key(KeyCode::Enter)), Action::Redraw));
+        assert!(
+            matches!(view.key(key(KeyCode::Char('o'))), Action::Submit(Operation::SetPrimaryObjective { project_id: Some(ref id), expected_revision: 3 }) if id == "a")
+        );
         Ok(())
     }
 

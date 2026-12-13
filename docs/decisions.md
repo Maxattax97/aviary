@@ -1302,3 +1302,10 @@ wrapped line if found, restarts on change hints, and offers `R` retry or `c`
 reset if the agent cannot be located. Stale overview fetches are discarded when
 the view or scan changes. Searches are bounded to two passes and 1000 pages;
 continuous mutations and terminal resizing can still affect reading position.
+
+If a refreshed project overview no longer contains the selected project, it
+retains that ID for a later refresh and marks the displayed replacement for
+explicit Enter review before objective changes or linked-history actions. If
+the original reappears first, its selection is restored automatically. This
+also covers a transient omission across independent project pages; it does not
+make those pages a consistent snapshot.
