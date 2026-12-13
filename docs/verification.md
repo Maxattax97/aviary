@@ -3083,3 +3083,12 @@ passed 144 tests before a status-text refinement; the focused tests and locked
 binary build passed after it. Live timer, reconnect, concurrent mutation and
 representative acceptance remain unverified in this loopback-denied execution;
 T-118 and T-156 remain OPEN.
+
+### Prepared live queue selection scenario (2026-12-13)
+
+`tests/queue_selection_recovery.py` prepares bounded decision, notice and
+unhandled-inbox page shifts through the normal service and PTY, checking the
+resulting action targets. Python syntax compilation passed. Execution stopped
+at socket creation with EPERM before starting the service, so the scenario
+itself and its assumptions have not been validated. Run it in a loopback-capable
+session; T-099 and T-156 remain OPEN.
