@@ -3250,3 +3250,14 @@ inbox and notice queues at 40 and 100 columns, including an unrelated status,
 queue-state switching and explicit Enter review. This in-memory rendering check
 does not establish live refresh, mouse switching or representative operator
 behavior; T-156 remains OPEN in the loopback-denied session.
+
+### Known capability publishers and claimants (2026-12-13)
+
+`known_agent_status_includes_documented_sources_without_duplicates` passed for
+participant capability publication and withdrawal, excluded group labels,
+active and released single claims, released multiple claims, ordering,
+deduplication, unknown status and database reopen. The existing
+`work_owner_status_pages_preserve_all_labels_and_reports` pagination test also
+passed. This is local storage coverage; live service, terminal pagination and
+representative operator acceptance remain unverified in this loopback-denied
+session. T-106 and T-155 remain OPEN.

@@ -1261,3 +1261,9 @@ An uncertain replacement selection keeps a `Review · Enter` cue in its queue
 border until it is explicitly reviewed. The cue is derived from the active
 queue's review state, so an unrelated status message or a view switch cannot
 hide the remaining review requirement.
+
+Agent status discovery also includes participant capability declarations and
+current or retained shared-work claimants, including released claims. Group
+capability names are not participant labels. A declaration or claim does not
+supply a status report or establish current availability; those labels remain
+unknown until they report status.

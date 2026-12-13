@@ -1063,7 +1063,7 @@ impl Storage {
     async fn agent_status_page(&self, offset: usize) -> Result<Value> {
         let sql_offset = i64::try_from(offset).map_err(|_| AppError::InvalidRequest)?;
         let rows: Vec<(String, Option<String>, Option<i64>)> = sqlx::query_as(
-            "WITH known(agent) AS (SELECT value FROM channels, json_each(channels.members) WHERE value != 'operator' UNION SELECT json_extract(payload, '$.agent') FROM requests UNION SELECT json_extract(payload, '$.agent') FROM completion_notices UNION SELECT agent FROM agent_status_reports UNION SELECT value FROM project_work_reports, json_each(project_work_reports.owners) UNION SELECT value FROM shared_work_reports, json_each(shared_work_reports.owners) UNION SELECT value FROM independent_work_reports, json_each(independent_work_reports.owners)) SELECT known.agent, r.status, r.reported_at FROM known LEFT JOIN agent_status_reports r ON r.id = (SELECT id FROM agent_status_reports WHERE agent=known.agent ORDER BY id DESC LIMIT 1) WHERE known.agent IS NOT NULL AND known.agent != '' ORDER BY known.agent LIMIT 101 OFFSET ?")
+            "WITH known(agent) AS (SELECT value FROM channels, json_each(channels.members) WHERE value != 'operator' UNION SELECT json_extract(payload, '$.agent') FROM requests UNION SELECT json_extract(payload, '$.agent') FROM completion_notices UNION SELECT agent FROM agent_status_reports UNION SELECT name FROM capability_reports WHERE kind='participant' UNION SELECT claimant FROM shared_work WHERE claimant IS NOT NULL UNION SELECT participant FROM work_claims UNION SELECT json_extract(payload, '$.participant') FROM shared_work_actions WHERE kind='claim' UNION SELECT value FROM project_work_reports, json_each(project_work_reports.owners) UNION SELECT value FROM shared_work_reports, json_each(shared_work_reports.owners) UNION SELECT value FROM independent_work_reports, json_each(independent_work_reports.owners)) SELECT known.agent, r.status, r.reported_at FROM known LEFT JOIN agent_status_reports r ON r.id = (SELECT id FROM agent_status_reports WHERE agent=known.agent ORDER BY id DESC LIMIT 1) WHERE known.agent IS NOT NULL AND known.agent != '' ORDER BY known.agent LIMIT 101 OFFSET ?")
             .bind(sql_offset).fetch_all(&self.pool).await?;
         let mut page = PageBuilder::new(offset);
         let mut more = false;
@@ -3125,6 +3125,9 @@ mod tests {
             json!({"op":"report_project_work","identity":"known-work","project_id":"known-project","owners":["project-only","overlap"],"update":"working"}),
             json!({"op":"report_agent_status","identity":"known-status","agent":"report-only","status":"ready"}),
             json!({"op":"report_agent_status","identity":"known-overlap","agent":"overlap","status":"busy"}),
+            json!({"op":"publish_capabilities","identity":"known-cap","kind":"participant","name":"capability-only","capabilities":["build"]}),
+            json!({"op":"publish_capabilities","identity":"known-cap-withdrawn","kind":"participant","name":"capability-only","capabilities":[]}),
+            json!({"op":"publish_capabilities","identity":"known-group-cap","kind":"group","name":"team","capabilities":["build"]}),
         ] {
             storage.handle(serde_json::from_value(operation)?).await?;
         }
@@ -3132,6 +3135,46 @@ mod tests {
         let work_id = storage.submit_work(work).await?["id"]
             .as_i64()
             .ok_or("missing work id")?;
+        let claim = storage
+            .claim_work(work_id, "past-claimant".into(), "known-claim".into())
+            .await?;
+        storage
+            .release_work(
+                work_id,
+                "past-claimant".into(),
+                claim["generation"].as_i64().ok_or("generation")?,
+                "known-release".into(),
+                false,
+            )
+            .await?;
+        let active = storage
+            .claim_work(
+                work_id,
+                "active-claimant".into(),
+                "known-active-claim".into(),
+            )
+            .await?;
+        assert_eq!(active["current"], true);
+        storage.set_work_policy("multiple".into()).await?;
+        let multi = storage
+            .submit_work(serde_json::from_value(
+                json!({"identity":"known-multi","body":"work"}),
+            )?)
+            .await?["id"]
+            .as_i64()
+            .ok_or("multi work id")?;
+        let multi_claim = storage
+            .claim_work(multi, "multi-claimant".into(), "known-multi-claim".into())
+            .await?;
+        storage
+            .release_work(
+                multi,
+                "multi-claimant".into(),
+                multi_claim["generation"].as_i64().ok_or("generation")?,
+                "known-multi-release".into(),
+                false,
+            )
+            .await?;
         storage
             .report_shared_work(
                 "known-shared-report".into(),
@@ -3163,9 +3206,13 @@ mod tests {
                 .map(|item| item["agent"].as_str().expect("agent label"))
                 .collect::<Vec<_>>(),
             vec![
+                "active-claimant",
+                "capability-only",
                 "channel-only",
                 "independent-only",
+                "multi-claimant",
                 "overlap",
+                "past-claimant",
                 "project-only",
                 "report-only",
                 "request-only",
