@@ -3073,3 +3073,13 @@ loopback is denied in this execution. T-123 and T-160 remain OPEN for live and
 representative acceptance.
 A separate isolated CLI startup rejected a duplicate `history`/`linked_reply`
 F1 assignment before entering the terminal.
+
+### Resurfacing selection across page shifts (2026-12-13)
+
+The two `resurfacing_refresh` state tests passed for retained selection on the
+same page and recovery on a later page, including preserved detail position and
+an acknowledgment targeting the original ID. The locked offline binary suite
+passed 144 tests before a status-text refinement; the focused tests and locked
+binary build passed after it. Live timer, reconnect, concurrent mutation and
+representative acceptance remain unverified in this loopback-denied execution;
+T-118 and T-156 remain OPEN.

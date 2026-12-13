@@ -4500,17 +4500,26 @@ impl View {
         self.update(Vec::new());
     }
     fn restart_resurfacing_page(&mut self) {
-        self.request_selection_scan = None;
+        let selected = self.request_selection_scan.map(|(id, _)| id).or_else(|| {
+            self.request_loaded
+                .then(|| self.current().map(|item| item.id))
+                .flatten()
+        });
         if self.wrap_scan.take().is_some() {
             self.status = Some("Last-page search stopped; queue changed".into());
         }
-        if self.request_offset != 0 {
+        if self.request_offset != 0 || selected.is_some() {
             self.request_loaded = false;
         }
         self.request_offset = 0;
         self.request_previous.clear();
         self.request_next = None;
         self.request_select_last = None;
+        self.request_selection_scan = selected.map(|id| (id, 0));
+        if selected.is_some() {
+            self.status = Some("Finding selected decision; press any key to stop".into());
+            self.status_expires = None;
+        }
     }
     fn update_request_page(&mut self, page: RequestPage) -> bool {
         let arrival_changed = !self.resurfacing && self.arrivals.observe(page.newest_id);
@@ -4548,7 +4557,6 @@ impl View {
         }
         if !self.inbox_view
             && !self.notice_view
-            && !self.resurfacing
             && self.request_loaded
             && !self.editing
             && self.wrap_scan.is_none()
@@ -7797,7 +7805,7 @@ pub async fn terminal(address: &str, stale_after: u64) -> Result<()> {
                 refresh_trigger.notify_one();
                 display(&mut screen, &mut view)?;
             }
-            _ = async { if let Some(deadline) = resurfacing_deadline { time::sleep_until(deadline.into()).await } else { std::future::pending().await } }, if view.resurfacing && !view.editing && !view.help && !view.inbox_view && !view.notice_view && view.history.is_none() && view.group.is_none() && view.overview.is_none() && view.search.is_none() && view.composer.is_none() && resurfacing_deadline.is_some() => {
+            _ = async { if let Some(deadline) = resurfacing_deadline { time::sleep_until(deadline.into()).await } else { std::future::pending().await } }, if view.resurfacing && view.request_selection_scan.is_none() && !view.editing && !view.help && !view.inbox_view && !view.notice_view && view.history.is_none() && view.group.is_none() && view.overview.is_none() && view.search.is_none() && view.composer.is_none() && resurfacing_deadline.is_some() => {
                 resurfacing_deadline = None;
                 generation = generation.wrapping_add(1);
                 view.restart_resurfacing_page();
@@ -14191,6 +14199,40 @@ mod tests {
             newest_id: None,
         });
         assert_eq!(view.current().map(|request| request.id), Some(second.id));
+    }
+
+    #[test]
+    fn resurfacing_refresh_recovers_selected_identity_after_page_shift() {
+        let mut view = View::new();
+        view.resurfacing = true;
+        view.request_loaded = true;
+        let selected = request(None, 1);
+        let mut other = request(None, 1);
+        other.id += 1;
+        view.requests = vec![selected.clone()];
+        view.request_offset = 10;
+        view.request_previous = vec![0];
+        view.detail_scroll.set(6);
+        view.restart_resurfacing_page();
+        assert!(!view.request_loaded);
+        view.update_request_page(RequestPage {
+            requests: vec![other],
+            next_offset: Some(1),
+            newest_id: None,
+        });
+        assert_eq!(view.request_offset, 1);
+        assert!(!view.request_loaded);
+        view.update_request_page(RequestPage {
+            requests: vec![selected.clone()],
+            next_offset: None,
+            newest_id: None,
+        });
+        assert!(view.request_loaded);
+        assert_eq!(view.current().map(|item| item.id), Some(selected.id));
+        assert_eq!(view.detail_scroll.get(), 6);
+        assert!(
+            matches!(view.key(key(KeyCode::Char('a'))), Action::Submit(Operation::AcknowledgeResurfacing { id, .. }) if id == selected.id)
+        );
     }
 
     #[test]

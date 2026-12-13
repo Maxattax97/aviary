@@ -1176,8 +1176,9 @@ the current page starts a bounded ID search from the first page before normal
 queue actions resume. The search retains the active filter and selected detail,
 can be cancelled, and reports uncertainty when the ID cannot be found. Existing
 custom-answer drafts remain anchored to their original request. Resurfacing
-uses its separate refresh behavior. Independent page snapshots do not guarantee
-recovery under concurrent changes.
+captures the selected ID before a timer or reconnect restarts its paging and
+uses the same search; its timer waits for an active search to finish.
+Independent page snapshots do not guarantee recovery under concurrent changes.
 
 During decision, inbox and notice selection recovery, mouse list selection and
 scrolling wait for the scan to finish. Heading navigation and an open decision
