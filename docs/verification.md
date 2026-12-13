@@ -3234,3 +3234,11 @@ handling retry, unrelated-record exclusion and database reopen. The locked
 offline binary suite passed 154 tests. Live CLI, terminal and remote behavior,
 OS-crash recovery and representative acceptance remain unverified in this
 loopback-denied session; T-100, T-101 and T-127 remain OPEN.
+
+### Prepared linked-history service scenario (2026-12-13)
+
+`tests/timeline_links.py` now includes handling replies for decision and notice
+follow-ups, retry, paged history, timeline roots, terminal display and service
+restart. Python syntax compilation passed. The scenario itself was not run in
+this loopback-denied session; its service and terminal assertions remain
+unverified, and T-100, T-101 and T-127 remain OPEN.

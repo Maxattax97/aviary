@@ -30,6 +30,23 @@ def main():
         expected_exchange = [("message", request), ("message", response), ("message", peer), ("message", peer_reply)]
         for entry in (request, response, peer, peer_reply):
             assert pairs(timeline("message", entry)) == expected_exchange
+        # A linked decision/notice follow-up does not request a response.
+        # Atomic handling still creates a reply linked through message_handlings.
+        linked = []
+        for kind, source, followup in (("decision", decision, decision_message), ("notice", notice, notice_message)):
+            handling = {"op": "handle_message", "identity": f"timeline-link-{kind}-handling", "id": followup, "participant": "a", "reply": f"Handled {kind} followup"}
+            receipt = service.call(handling)
+            assert service.call(handling) == receipt
+            reply = receipt["reply_id"]
+            expected = [(kind, source), ("message", followup), ("message", reply)]
+            for root_kind, root_id in ((kind, source), ("message", followup), ("message", reply)):
+                assert pairs(timeline(root_kind, root_id)) == expected
+            page = service.call({"op": "history_page", "kind": kind, "id": source, "section": "messages"})
+            assert [item["id"] for item in page["messages"]] == [followup, reply]
+            section = "decisions" if kind == "decision" else "outcomes"
+            source_page = service.call({"op": "history_page", "kind": "message", "id": reply, "section": section})
+            assert [item["id"] for item in source_page[section]] == [source]
+            linked.append((kind, source, followup, reply))
         with Terminal(service) as terminal:
             terminal.expect("Review")
             terminal.send("H")
@@ -37,12 +54,18 @@ def main():
             terminal.send("5")
             terminal.expect("History | timeline")
             terminal.expect("Decision reply")
+            terminal.send("\x1b[F")  # End reveals later linked timeline entries.
+            terminal.expect("Handled decision followup")
             terminal.send("q")
             terminal.expect("Review")
             terminal.quit()
         stop(service)
         restart(service)
         assert pairs(timeline("message", response)) == expected_exchange
+        for kind, source, followup, reply in linked:
+            expected = [(kind, source), ("message", followup), ("message", reply)]
+            assert pairs(timeline(kind, source)) == expected
+            assert pairs(timeline("message", reply)) == expected
     print("Timeline retained direct decision, notice and reply links without activity")
 
 
