@@ -3224,3 +3224,13 @@ passed for mapped read, selection review, rendered hints and the retained `R`
 failed-refresh retry path. The live restart, conflict and representative
 operator workflow remain unverified in this loopback-denied session; T-123
 remains OPEN.
+
+### Atomic handling replies in linked history (2026-12-13)
+
+`handled_followup_reply_links_history_in_both_directions` passed for decision
+and notice follow-ups without activity labels, including timeline roots at the
+source, follow-up and handling reply, paged and legacy history, identical
+handling retry, unrelated-record exclusion and database reopen. The locked
+offline binary suite passed 154 tests. Live CLI, terminal and remote behavior,
+OS-crash recovery and representative acceptance remain unverified in this
+loopback-denied session; T-100, T-101 and T-127 remain OPEN.

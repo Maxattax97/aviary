@@ -2199,13 +2199,13 @@ impl Storage {
             .get("activity")
             .and_then(Value::as_str)
             .filter(|value| !value.is_empty());
-        let decisions: Vec<(i64, String, Option<String>)> = sqlx::query_as("SELECT id, payload, answer FROM requests WHERE (id = ? AND ? = 'decision') OR (id=(SELECT source_id FROM message_followups WHERE message_id=? AND source_kind='decision') AND ?='message') OR (id=(SELECT f.source_id FROM message_responses x JOIN message_followups f ON f.message_id=x.request_id WHERE x.response_id=? AND f.source_kind='decision') AND ?='message') OR (? IS NOT NULL AND json_extract(payload, '$.activity') = ?) ORDER BY id")
+        let decisions: Vec<(i64, String, Option<String>)> = sqlx::query_as("SELECT id, payload, answer FROM requests WHERE (id = ? AND ? = 'decision') OR (id=(SELECT source_id FROM message_followups WHERE message_id=? AND source_kind='decision') AND ?='message') OR (id=(SELECT f.source_id FROM messages x LEFT JOIN message_responses mr ON mr.response_id=x.id LEFT JOIN message_handlings mh ON mh.reply_id=x.id JOIN message_followups f ON f.message_id=COALESCE(mr.request_id,mh.message_id) WHERE x.id=? AND f.source_kind='decision') AND ?='message') OR (? IS NOT NULL AND json_extract(payload, '$.activity') = ?) ORDER BY id")
             .bind(id).bind(root_kind).bind(id).bind(root_kind).bind(id).bind(root_kind).bind(activity).bind(activity).fetch_all(&mut *tx).await?;
         let decisions = decisions.into_iter().map(|(id, payload, answer)| -> Result<Value> {
             let answer = answer.map(|value| serde_json::from_str::<Value>(&value)).transpose()?;
             Ok(json!({"id":id, "request":serde_json::from_str::<Value>(&payload)?, "answer":answer}))
         }).collect::<Result<Vec<_>>>()?;
-        let messages: Vec<(i64, String, Option<i64>, Option<String>, Option<i64>)> = sqlx::query_as("SELECT m.id, m.payload, COALESCE(r.request_id,h.message_id), f.source_kind, f.source_id FROM messages m LEFT JOIN message_responses r ON r.response_id = m.id LEFT JOIN message_handlings h ON h.reply_id=m.id LEFT JOIN message_followups f ON f.message_id=m.id WHERE (m.id = ? AND ? = 'message') OR (COALESCE(r.request_id,h.message_id) = ? AND ? = 'message') OR (m.id = COALESCE((SELECT request_id FROM message_responses WHERE response_id = ?),(SELECT message_id FROM message_handlings WHERE reply_id = ?)) AND ? = 'message') OR (m.id IN (SELECT message_id FROM message_followups WHERE source_kind=? AND source_id=?)) OR (m.id IN (SELECT response_id FROM message_responses WHERE request_id IN (SELECT message_id FROM message_followups WHERE source_kind=? AND source_id=?))) OR (? IS NOT NULL AND json_extract(m.payload, '$.activity') = ?) ORDER BY m.id")
+        let messages: Vec<(i64, String, Option<i64>, Option<String>, Option<i64>)> = sqlx::query_as("SELECT m.id, m.payload, COALESCE(r.request_id,h.message_id), f.source_kind, f.source_id FROM messages m LEFT JOIN message_responses r ON r.response_id = m.id LEFT JOIN message_handlings h ON h.reply_id=m.id LEFT JOIN message_followups f ON f.message_id=m.id WHERE (m.id = ? AND ? = 'message') OR (COALESCE(r.request_id,h.message_id) = ? AND ? = 'message') OR (m.id = COALESCE((SELECT request_id FROM message_responses WHERE response_id = ?),(SELECT message_id FROM message_handlings WHERE reply_id = ?)) AND ? = 'message') OR (m.id IN (SELECT message_id FROM message_followups WHERE source_kind=? AND source_id=?)) OR (COALESCE(r.request_id,h.message_id) IN (SELECT message_id FROM message_followups WHERE source_kind=? AND source_id=?)) OR (? IS NOT NULL AND json_extract(m.payload, '$.activity') = ?) ORDER BY m.id")
             .bind(id).bind(root_kind).bind(id).bind(root_kind).bind(id).bind(id).bind(root_kind).bind(root_kind).bind(id).bind(root_kind).bind(id).bind(activity).bind(activity).fetch_all(&mut *tx).await?;
         let messages = messages
             .into_iter()
@@ -2213,7 +2213,7 @@ impl Storage {
                 history_message(id, &payload, reply_to, source_kind, source_id)
             })
             .collect::<Result<Vec<_>>>()?;
-        let notices: Vec<(i64, String, bool)> = sqlx::query_as("SELECT id, payload, dismissed FROM completion_notices WHERE (id = ? AND ? = 'notice') OR (id=(SELECT source_id FROM message_followups WHERE message_id=? AND source_kind='notice') AND ?='message') OR (id=(SELECT f.source_id FROM message_responses x JOIN message_followups f ON f.message_id=x.request_id WHERE x.response_id=? AND f.source_kind='notice') AND ?='message') OR (? IS NOT NULL AND json_extract(payload, '$.activity') = ?) ORDER BY id")
+        let notices: Vec<(i64, String, bool)> = sqlx::query_as("SELECT id, payload, dismissed FROM completion_notices WHERE (id = ? AND ? = 'notice') OR (id=(SELECT source_id FROM message_followups WHERE message_id=? AND source_kind='notice') AND ?='message') OR (id=(SELECT f.source_id FROM messages x LEFT JOIN message_responses mr ON mr.response_id=x.id LEFT JOIN message_handlings mh ON mh.reply_id=x.id JOIN message_followups f ON f.message_id=COALESCE(mr.request_id,mh.message_id) WHERE x.id=? AND f.source_kind='notice') AND ?='message') OR (? IS NOT NULL AND json_extract(payload, '$.activity') = ?) ORDER BY id")
             .bind(id).bind(root_kind).bind(id).bind(root_kind).bind(id).bind(root_kind).bind(activity).bind(activity).fetch_all(&mut *tx).await?;
         let outcomes = notices.into_iter().map(|(id, payload, dismissed)| -> Result<Value> {
             Ok(json!({"id":id, "notice":serde_json::from_str::<Value>(&payload)?, "dismissed":dismissed}))
@@ -2258,7 +2258,7 @@ impl Storage {
         let more = if let Ok(sql_offset) = i64::try_from(offset) {
             match section {
                 HistorySection::Decisions => {
-                    let mut rows = sqlx::query_as::<_, (i64, String, Option<String>)>("SELECT id, payload, answer FROM requests WHERE (id = ? AND ? = 'decision') OR (id=(SELECT source_id FROM message_followups WHERE message_id=? AND source_kind='decision') AND ?='message') OR (id=(SELECT f.source_id FROM message_responses x JOIN message_followups f ON f.message_id=x.request_id WHERE x.response_id=? AND f.source_kind='decision') AND ?='message') OR (? IS NOT NULL AND json_extract(payload, '$.activity') = ?) ORDER BY CASE WHEN ? AND ? = 'decision' AND id = ? THEN 0 ELSE 1 END, id LIMIT -1 OFFSET ?")
+                    let mut rows = sqlx::query_as::<_, (i64, String, Option<String>)>("SELECT id, payload, answer FROM requests WHERE (id = ? AND ? = 'decision') OR (id=(SELECT source_id FROM message_followups WHERE message_id=? AND source_kind='decision') AND ?='message') OR (id=(SELECT f.source_id FROM messages x LEFT JOIN message_responses mr ON mr.response_id=x.id LEFT JOIN message_handlings mh ON mh.reply_id=x.id JOIN message_followups f ON f.message_id=COALESCE(mr.request_id,mh.message_id) WHERE x.id=? AND f.source_kind='decision') AND ?='message') OR (? IS NOT NULL AND json_extract(payload, '$.activity') = ?) ORDER BY CASE WHEN ? AND ? = 'decision' AND id = ? THEN 0 ELSE 1 END, id LIMIT -1 OFFSET ?")
                         .bind(id).bind(root_kind).bind(id).bind(root_kind).bind(id).bind(root_kind).bind(activity).bind(activity).bind(root_first).bind(root_kind).bind(id).bind(sql_offset).fetch(&mut *tx);
                     loop {
                         match rows.try_next().await? {
@@ -2276,7 +2276,7 @@ impl Storage {
                     }
                 }
                 HistorySection::Messages => {
-                    let mut rows = sqlx::query_as::<_, (i64, String, Option<i64>, Option<String>, Option<i64>)>("SELECT m.id, m.payload, COALESCE(r.request_id,h.message_id), f.source_kind, f.source_id FROM messages m LEFT JOIN message_responses r ON r.response_id = m.id LEFT JOIN message_handlings h ON h.reply_id=m.id LEFT JOIN message_followups f ON f.message_id=m.id WHERE (m.id = ? AND ? = 'message') OR (COALESCE(r.request_id,h.message_id) = ? AND ? = 'message') OR (m.id = COALESCE((SELECT request_id FROM message_responses WHERE response_id = ?),(SELECT message_id FROM message_handlings WHERE reply_id = ?)) AND ? = 'message') OR (m.id IN (SELECT message_id FROM message_followups WHERE source_kind=? AND source_id=?)) OR (m.id IN (SELECT response_id FROM message_responses WHERE request_id IN (SELECT message_id FROM message_followups WHERE source_kind=? AND source_id=?))) OR (? IS NOT NULL AND json_extract(m.payload, '$.activity') = ?) ORDER BY CASE WHEN ? AND ? = 'message' AND m.id = ? THEN 0 ELSE 1 END, m.id LIMIT -1 OFFSET ?")
+                    let mut rows = sqlx::query_as::<_, (i64, String, Option<i64>, Option<String>, Option<i64>)>("SELECT m.id, m.payload, COALESCE(r.request_id,h.message_id), f.source_kind, f.source_id FROM messages m LEFT JOIN message_responses r ON r.response_id = m.id LEFT JOIN message_handlings h ON h.reply_id=m.id LEFT JOIN message_followups f ON f.message_id=m.id WHERE (m.id = ? AND ? = 'message') OR (COALESCE(r.request_id,h.message_id) = ? AND ? = 'message') OR (m.id = COALESCE((SELECT request_id FROM message_responses WHERE response_id = ?),(SELECT message_id FROM message_handlings WHERE reply_id = ?)) AND ? = 'message') OR (m.id IN (SELECT message_id FROM message_followups WHERE source_kind=? AND source_id=?)) OR (COALESCE(r.request_id,h.message_id) IN (SELECT message_id FROM message_followups WHERE source_kind=? AND source_id=?)) OR (? IS NOT NULL AND json_extract(m.payload, '$.activity') = ?) ORDER BY CASE WHEN ? AND ? = 'message' AND m.id = ? THEN 0 ELSE 1 END, m.id LIMIT -1 OFFSET ?")
                         .bind(id).bind(root_kind).bind(id).bind(root_kind).bind(id).bind(id).bind(root_kind).bind(root_kind).bind(id).bind(root_kind).bind(id).bind(activity).bind(activity).bind(root_first).bind(root_kind).bind(id).bind(sql_offset).fetch(&mut *tx);
                     loop {
                         match rows.try_next().await? {
@@ -2297,7 +2297,7 @@ impl Storage {
                     }
                 }
                 HistorySection::Outcomes => {
-                    let mut rows = sqlx::query_as::<_, (i64, String, bool)>("SELECT id, payload, dismissed FROM completion_notices WHERE (id = ? AND ? = 'notice') OR (id=(SELECT source_id FROM message_followups WHERE message_id=? AND source_kind='notice') AND ?='message') OR (id=(SELECT f.source_id FROM message_responses x JOIN message_followups f ON f.message_id=x.request_id WHERE x.response_id=? AND f.source_kind='notice') AND ?='message') OR (? IS NOT NULL AND json_extract(payload, '$.activity') = ?) ORDER BY CASE WHEN ? AND ? = 'notice' AND id = ? THEN 0 ELSE 1 END, id LIMIT -1 OFFSET ?")
+                    let mut rows = sqlx::query_as::<_, (i64, String, bool)>("SELECT id, payload, dismissed FROM completion_notices WHERE (id = ? AND ? = 'notice') OR (id=(SELECT source_id FROM message_followups WHERE message_id=? AND source_kind='notice') AND ?='message') OR (id=(SELECT f.source_id FROM messages x LEFT JOIN message_responses mr ON mr.response_id=x.id LEFT JOIN message_handlings mh ON mh.reply_id=x.id JOIN message_followups f ON f.message_id=COALESCE(mr.request_id,mh.message_id) WHERE x.id=? AND f.source_kind='notice') AND ?='message') OR (? IS NOT NULL AND json_extract(payload, '$.activity') = ?) ORDER BY CASE WHEN ? AND ? = 'notice' AND id = ? THEN 0 ELSE 1 END, id LIMIT -1 OFFSET ?")
                         .bind(id).bind(root_kind).bind(id).bind(root_kind).bind(id).bind(root_kind).bind(activity).bind(activity).bind(root_first).bind(root_kind).bind(id).bind(sql_offset).fetch(&mut *tx);
                     loop {
                         match rows.try_next().await? {
@@ -4860,6 +4860,144 @@ mod tests {
             .await?;
         assert_eq!(request_count, 1);
         recovered.pool.close().await;
+        std::fs::remove_dir_all(directory)?;
+        Ok(())
+    }
+    #[tokio::test]
+    async fn handled_followup_reply_links_history_in_both_directions(
+    ) -> std::result::Result<(), Box<dyn std::error::Error>> {
+        let directory = std::env::temp_dir().join(format!(
+            "aviary-handled-followup-history-{}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&directory)?;
+        let path = directory.join("state.sqlite");
+        let database = path.to_str().ok_or("database path is not UTF-8")?;
+        let storage = Storage::open(database).await?;
+        storage
+        .handle(serde_json::from_value(
+            json!({"op":"create_channel","channel":{"name":"all","members":["operator","agent"]}}),
+        )?)
+        .await?;
+        let decision = storage.handle(serde_json::from_value(json!({"op":"submit","request":{"identity":"hist-d","agent":"agent","question":"Question","options":[]}}))?).await?["id"].as_i64().ok_or("decision id")?;
+        let notice = storage.handle(serde_json::from_value(json!({"op":"submit_notice","notice":{"identity":"hist-n","agent":"agent","work":"Work","result":"Done"}}))?).await?["id"].as_i64().ok_or("notice id")?;
+        let mut links = Vec::new();
+        for (kind, source_id, name) in [
+            (HistoryKind::Decision, decision, "decision"),
+            (HistoryKind::Notice, notice, "notice"),
+        ] {
+            let followup = storage.handle(serde_json::from_value(json!({"op":"send_followup","identity":format!("hist-{name}-followup"),"kind":name,"source_id":source_id,"recipient":"agent","body":"Followup"}))?).await?["id"].as_i64().ok_or("followup id")?;
+            let handling = json!({"op":"handle_message","identity":format!("hist-{name}-handling"),"id":followup,"participant":"agent","reply":"Handled"});
+            let receipt = storage
+                .handle(serde_json::from_value(handling.clone())?)
+                .await?;
+            let reply = receipt["reply_id"].as_i64().ok_or("reply id")?;
+            links.push((kind, source_id, reply));
+            assert_eq!(
+                storage.handle(serde_json::from_value(handling)?).await?,
+                receipt
+            );
+            for (root_kind, root_id) in [
+                (kind, source_id),
+                (HistoryKind::Message, followup),
+                (HistoryKind::Message, reply),
+            ] {
+                let timeline = storage
+                    .activity_timeline_page(root_kind, root_id, 0, false, false, false, false)
+                    .await?;
+                let items = timeline["items"].as_array().ok_or("timeline items")?;
+                assert_eq!(items.len(), 3, "{timeline}");
+                assert!(
+                    items
+                        .iter()
+                        .any(|item| item["kind"] == name && item["record"]["id"] == source_id),
+                    "{timeline}"
+                );
+                assert!(
+                    items
+                        .iter()
+                        .any(|item| item["kind"] == "message" && item["record"]["id"] == followup),
+                    "{timeline}"
+                );
+                assert!(
+                    items
+                        .iter()
+                        .any(|item| item["kind"] == "message" && item["record"]["id"] == reply),
+                    "{timeline}"
+                );
+            }
+            for history in [
+                storage.history(kind, source_id).await?,
+                storage.history(HistoryKind::Message, reply).await?,
+            ] {
+                let source_field = if name == "decision" {
+                    "decisions"
+                } else {
+                    "outcomes"
+                };
+                assert!(
+                    history[source_field]
+                        .as_array()
+                        .ok_or("history source")?
+                        .iter()
+                        .any(|item| item["id"] == source_id),
+                    "{history}"
+                );
+                assert!(
+                    history["messages"]
+                        .as_array()
+                        .ok_or("history messages")?
+                        .iter()
+                        .any(|item| item["id"] == reply),
+                    "{history}"
+                );
+            }
+            let section = if name == "decision" {
+                HistorySection::Decisions
+            } else {
+                HistorySection::Outcomes
+            };
+            let source_page = storage
+                .history_page(HistoryKind::Message, reply, section, 0, false)
+                .await?;
+            let source_field = if name == "decision" {
+                "decisions"
+            } else {
+                "outcomes"
+            };
+            assert!(
+                source_page[source_field]
+                    .as_array()
+                    .ok_or("source page")?
+                    .iter()
+                    .any(|item| item["id"] == source_id),
+                "{source_page}"
+            );
+            let message_page = storage
+                .history_page(kind, source_id, HistorySection::Messages, 0, false)
+                .await?;
+            assert!(
+                message_page["messages"]
+                    .as_array()
+                    .ok_or("message page")?
+                    .iter()
+                    .any(|item| item["id"] == reply),
+                "{message_page}"
+            );
+        }
+        storage.pool.close().await;
+        let reopened = Storage::open(database).await?;
+        for (kind, source_id, reply) in links {
+            let page = reopened
+                .history_page(kind, source_id, HistorySection::Messages, 0, false)
+                .await?;
+            assert!(page["messages"]
+                .as_array()
+                .ok_or("reopened messages")?
+                .iter()
+                .any(|item| item["id"] == reply));
+        }
+        reopened.pool.close().await;
         std::fs::remove_dir_all(directory)?;
         Ok(())
     }

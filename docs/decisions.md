@@ -1250,3 +1250,9 @@ reply confirmation still apply to remapped keys.
 The optional `inbox_read` binding adds a function-key shortcut for the recipient
 read action. `R` remains available for read and for retrying failed refreshes,
 so configuring it cannot remove the recovery path.
+
+History and the activity timeline include atomic handling replies to a linked
+decision or notice follow-up, even when the follow-up did not request a
+response. Opening the reply also recovers its originating decision or notice.
+These links use the existing handling and follow-up records; no new event or
+recursive history traversal is implied.
