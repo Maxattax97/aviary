@@ -3122,3 +3122,12 @@ binary build passed, and the updated `tests/agent_status.py` passed Python
 syntax compilation. Its live timestamp, update and narrow-terminal checks were
 not run because loopback is denied. T-106 and T-155 remain OPEN for live and
 representative acceptance.
+
+### Work report timestamp display (2026-12-13)
+
+`work_details_show_formatted_or_unknown_report_times` passed for project and
+shared/independent detail formatting, including missing and unrepresentable
+values. The existing controlled offset tests, all 146 locked offline binary
+tests and the locked binary build passed. Live overview rendering and
+representative acceptance remain unverified because loopback is denied; T-107
+and T-147 remain OPEN.

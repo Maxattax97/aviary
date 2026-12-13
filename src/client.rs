@@ -1294,7 +1294,8 @@ fn project_detail_lines(project: &ProjectRecord, width: usize) -> Vec<String> {
         .map_or_else(|| "unknown".to_owned(), |value| safe(value));
     let time = project
         .reported_at
-        .map_or_else(|| "unknown".to_owned(), |value| format!("Unix {value}"));
+        .and_then(format_receipt_time)
+        .unwrap_or_else(|| "unknown".to_owned());
     let decision = project
         .pending_decision
         .map_or_else(|| "none".to_owned(), |id| format!("#{id}"));
@@ -1482,7 +1483,8 @@ fn shared_work_detail_text(work: &SharedWorkReport) -> String {
         .map_or_else(|| "unknown".into(), |value| safe(value));
     let time = work
         .reported_at
-        .map_or_else(|| "unknown".into(), |value| format!("Unix {value}"));
+        .and_then(format_receipt_time)
+        .unwrap_or_else(|| "unknown".into());
     let decision = work
         .pending_decision
         .map_or_else(|| "none reported or pending".into(), |id| format!("#{id}"));
@@ -12559,6 +12561,34 @@ mod tests {
             "Reported: {}",
             format_receipt_time(90).expect("valid timestamp")
         )));
+        Ok(())
+    }
+
+    #[test]
+    fn work_details_show_formatted_or_unknown_report_times() -> Result<()> {
+        let mut project: ProjectRecord = serde_json::from_value(serde_json::json!({
+            "id":"release", "description":"work", "status":"in_progress", "priority":1,
+            "decision_count":0, "owners":null, "latest_update":null,
+            "reported_at":100, "pending_decision":null
+        }))?;
+        let mut work: SharedWorkReport = serde_json::from_value(serde_json::json!({
+            "id":1, "body":"work", "owners":null, "status":null, "update":null,
+            "reported_at":100, "pending_decision":null
+        }))?;
+        let expected = format!(
+            "Reported: {}",
+            format_receipt_time(100).expect("valid timestamp")
+        );
+        assert!(project_detail_lines(&project, 80)
+            .join("\n")
+            .contains(&expected));
+        assert!(shared_work_detail_text(&work).contains(&expected));
+        project.reported_at = None;
+        work.reported_at = Some(i64::MAX);
+        assert!(project_detail_lines(&project, 80)
+            .join("\n")
+            .contains("Reported: unknown"));
+        assert!(shared_work_detail_text(&work).contains("Reported: unknown"));
         Ok(())
     }
 

@@ -1208,3 +1208,8 @@ well as the advancing age. A reported status with a missing or unformattable
 time displays `Reported: unknown`; a future timestamp remains visible while its
 age is unknown. The time follows the complete wrapped status, so a long report
 may require scrolling to reach it.
+
+For SYS-098 and SYS-138, project, shared-work and independent-work details
+format service report times with the existing local-offset/UTC formatter instead
+of raw Unix seconds. Missing or unrepresentable times remain unknown; this does
+not change stored timestamps or freshness classification.
