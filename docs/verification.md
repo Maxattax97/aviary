@@ -3472,3 +3472,9 @@ live PTY and operator acceptance remain unverified; T-123 and T-126 remain OPEN.
 filter and workspace bindings across terminal restarts, including an unavailable
 workspace. Python compilation passed. The PTY scenario has not run in this
 socket-restricted environment and is not acceptance evidence.
+
+2026-12-13: `cargo test --locked outbox::tests` passed both outbox unit tests.
+The source feedback test checks local staging, blank-note rejection for
+unhelpful feedback, receipt matching, and replay after database reopen. An
+older retry returns its original receipt and preserves the newer feedback.
+The network send path was outside this check.

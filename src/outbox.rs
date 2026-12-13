@@ -50,6 +50,22 @@ fn valid_message_state_receipt(
         )
 }
 
+fn valid_source_feedback_receipt(
+    receipt: &Value,
+    source: &str,
+    unhelpful: bool,
+    note: &str,
+) -> bool {
+    receipt
+        .get("id")
+        .and_then(Value::as_i64)
+        .is_some_and(|id| id > 0)
+        && receipt.get("source").and_then(Value::as_str) == Some(source)
+        && receipt.get("unhelpful").and_then(Value::as_bool) == Some(unhelpful)
+        && receipt.get("note").and_then(Value::as_str) == Some(note)
+        && receipt.get("recorded_at").and_then(Value::as_i64).is_some()
+}
+
 fn validate(entry: &Entry) -> Result<()> {
     if entry.version != 1 || entry.address.trim().is_empty() || entry.address.len() > 1024 {
         return Err(AppError::InvalidRequest);
@@ -99,6 +115,20 @@ fn validate(entry: &Entry) -> Result<()> {
             state,
         } => {
             if *id <= 0 || participant.is_empty() || !matches!(state.as_str(), "read" | "handled") {
+                return Err(AppError::InvalidRequest);
+            }
+        }
+        Operation::SetSourceFeedback {
+            identity,
+            source,
+            unhelpful,
+            note,
+        } => {
+            if !valid_text(identity, 256)
+                || !valid_text(source, 256)
+                || note.len() > 4096
+                || (*unhelpful && note.trim().is_empty())
+            {
                 return Err(AppError::InvalidRequest);
             }
         }
@@ -415,6 +445,12 @@ pub async fn send(path: PathBuf) -> Result<Value> {
             participant,
             state,
         } => valid_message_state_receipt(&receipt, *id, participant, state),
+        Operation::SetSourceFeedback {
+            source,
+            unhelpful,
+            note,
+            ..
+        } => valid_source_feedback_receipt(&receipt, source, *unhelpful, note),
         Operation::ReportAgentStatus { agent, status, .. } => {
             valid_report(json!({"agent":agent,"status":status}))
         }
@@ -515,6 +551,85 @@ pub async fn send(path: PathBuf) -> Result<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn retained_source_feedback_retry_does_not_replace_newer_feedback(
+    ) -> std::result::Result<(), Box<dyn std::error::Error>> {
+        let directory =
+            std::env::temp_dir().join(format!("aviary-outbox-feedback-{}", std::process::id()));
+        fs::create_dir_all(&directory)?;
+        let database_path = directory.join("state.sqlite");
+        let database = database_path.to_str().ok_or("database path")?;
+        let storage = crate::storage::Storage::open(database).await?;
+        let operation = || Operation::SetSourceFeedback {
+            identity: "feedback-1".into(),
+            source: "agent-a".into(),
+            unhelpful: true,
+            note: "Duplicates".into(),
+        };
+        let path = directory.join("feedback.json");
+        stage(&path, "127.0.0.1:7432".into(), operation())?;
+        let bytes = fs::read(&path)?;
+        let entry: Entry = serde_json::from_slice(&bytes)?;
+        let first = storage.handle(entry.operation).await?;
+        assert!(valid_source_feedback_receipt(
+            &first,
+            "agent-a",
+            true,
+            "Duplicates"
+        ));
+        assert!(!valid_source_feedback_receipt(
+            &first,
+            "agent-b",
+            true,
+            "Duplicates"
+        ));
+        assert!(!valid_source_feedback_receipt(
+            &first,
+            "agent-a",
+            false,
+            "Duplicates"
+        ));
+        storage
+            .handle(Operation::SetSourceFeedback {
+                identity: "feedback-2".into(),
+                source: "agent-a".into(),
+                unhelpful: false,
+                note: "Resolved".into(),
+            })
+            .await?;
+        drop(storage);
+        let reopened = crate::storage::Storage::open(database).await?;
+        assert_eq!(reopened.handle(operation()).await?, first);
+        let page = reopened
+            .handle(Operation::SourceAttentionPage { offset: 0 })
+            .await?;
+        let source = page["sources"]
+            .as_array()
+            .ok_or("sources")?
+            .iter()
+            .find(|item| item["source"] == "agent-a")
+            .ok_or("source")?;
+        assert_eq!(source["feedback"]["unhelpful"], false);
+        assert_eq!(source["feedback"]["note"], "Resolved");
+        assert_eq!(fs::read(&path)?, bytes);
+        let invalid = directory.join("invalid.json");
+        assert!(stage(
+            &invalid,
+            "127.0.0.1:7432".into(),
+            Operation::SetSourceFeedback {
+                identity: "invalid".into(),
+                source: "agent-a".into(),
+                unhelpful: true,
+                note: " ".into()
+            }
+        )
+        .is_err());
+        assert!(!invalid.exists());
+        drop(reopened);
+        fs::remove_dir_all(directory)?;
+        Ok(())
+    }
 
     #[tokio::test]
     async fn retained_message_state_retries_monotonically_after_reopen(
