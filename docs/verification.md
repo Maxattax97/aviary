@@ -3320,3 +3320,13 @@ message shifted the selected message onto the preceding page and the search
 found the same ID. This combines real local SQLite pages with terminal state;
 it does not exercise the live service, terminal events or concurrent page
 mutations. T-138, T-141 and T-156 remain OPEN.
+
+### Agent-status cross-page position (2026-12-13)
+
+`agent_status_recovers_scrolled_label_across_pages` passed for a shifted label,
+relative line, stale fetch rejection, failed read, change-hint restart, missing
+label and explicit reset. `agent_status_recovery_uses_real_storage_pages` passed
+with 101 reports and a new label shifting the visible agent onto the next page.
+The locked offline binary suite passed 163 tests. Live service, mouse, resize,
+concurrent page changes and representative operator acceptance remain unverified
+in this loopback-denied session; T-106, T-155 and T-156 remain OPEN.

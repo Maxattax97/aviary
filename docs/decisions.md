@@ -1295,3 +1295,10 @@ failed or unsuccessful search disables revocation, offers `R` retry and an
 explicit `c` reset, and leaves an open confirmation tied to its original ID.
 Independent pages and continuous mutations can prevent recovery; reset does not
 revoke anything.
+
+Agent-status reading-position recovery also searches bounded pages when the
+scrolled agent moves off the current page. It retains the label and relative
+wrapped line if found, restarts on change hints, and offers `R` retry or `c`
+reset if the agent cannot be located. Stale overview fetches are discarded when
+the view or scan changes. Searches are bounded to two passes and 1000 pages;
+continuous mutations and terminal resizing can still affect reading position.

@@ -1764,6 +1764,26 @@ fn agent_scroll_after_refresh(
     )
 }
 
+fn agent_scroll_anchor(
+    page: &AgentStatusPage,
+    width: usize,
+    scroll: usize,
+    now: Option<i64>,
+) -> Option<(String, usize)> {
+    if scroll == 0 {
+        return None;
+    }
+    let mut start = 0;
+    for agent in &page.agents {
+        let count = agent_status_record_lines(agent, width, now).len();
+        if scroll < start + count {
+            return Some((agent.agent.clone(), scroll - start));
+        }
+        start += count;
+    }
+    None
+}
+
 #[derive(Default)]
 struct OverviewView {
     service_build: Option<(String, Option<String>, String)>,
@@ -1786,6 +1806,7 @@ struct OverviewView {
     agent_previous: Vec<usize>,
     agent_scroll: usize,
     agent_loaded_offset: Option<usize>,
+    agent_selection_scan: Option<AgentSelectionScan>,
     agents: Option<AgentStatusPage>,
     shared_mode: bool,
     waiting_mode: bool,
@@ -1851,6 +1872,16 @@ struct WaitingSelectionScan {
 
 struct ApprovalSelectionScan {
     id: i64,
+    original_offset: usize,
+    original_previous: Vec<usize>,
+    previous: Vec<usize>,
+    pages_seen: usize,
+    second_pass: bool,
+}
+
+struct AgentSelectionScan {
+    agent: String,
+    line: usize,
     original_offset: usize,
     original_previous: Vec<usize>,
     previous: Vec<usize>,
@@ -2000,6 +2031,70 @@ impl OverviewView {
     }
 
     fn update_agents(&mut self, agents: AgentStatusPage, width: usize, now: Option<i64>) {
+        if !self.agent_mode {
+            self.cancel_agent_scan();
+        }
+        if let Some(mut scan) = self.agent_selection_scan.take() {
+            scan.pages_seen += 1;
+            let mut start = 0;
+            for agent in &agents.agents {
+                let count = agent_status_record_lines(agent, width, now).len();
+                if agent.agent == scan.agent {
+                    self.agent_scroll = start + scan.line.min(count.saturating_sub(1));
+                    self.agent_previous = scan.previous;
+                    self.agents = Some(agents);
+                    self.agent_loaded_offset = Some(self.agent_offset);
+                    self.agent_error = None;
+                    return;
+                }
+                start += count;
+            }
+            if let Some(next) = agents
+                .next_offset
+                .filter(|next| *next > self.agent_offset)
+                .filter(|_| scan.pages_seen < 1000)
+            {
+                scan.previous.push(self.agent_offset);
+                self.agent_offset = next;
+            } else if !scan.second_pass && scan.pages_seen < 1000 {
+                scan.second_pass = true;
+                scan.previous.clear();
+                self.agent_offset = 0;
+            } else {
+                self.agent_offset = scan.original_offset;
+                self.agent_previous = scan.original_previous;
+                self.agent_error =
+                    Some("Selected agent could not be located; R retries, c resets".into());
+                return;
+            }
+            self.agent_selection_scan = Some(scan);
+            self.shared_epoch = self.shared_epoch.wrapping_add(1);
+            self.dirty = true;
+            return;
+        }
+        if self.agent_mode && self.agent_loaded_offset == Some(self.agent_offset) {
+            if let Some((agent, line)) = self
+                .agents
+                .as_ref()
+                .and_then(|old| agent_scroll_anchor(old, width, self.agent_scroll, now))
+            {
+                if !agents.agents.iter().any(|item| item.agent == agent) {
+                    self.agent_selection_scan = Some(AgentSelectionScan {
+                        agent,
+                        line,
+                        original_offset: self.agent_offset,
+                        original_previous: self.agent_previous.clone(),
+                        previous: Vec::new(),
+                        pages_seen: 0,
+                        second_pass: false,
+                    });
+                    self.agent_offset = 0;
+                    self.shared_epoch = self.shared_epoch.wrapping_add(1);
+                    self.dirty = true;
+                    return;
+                }
+            }
+        }
         self.agent_scroll = if self.agent_loaded_offset == Some(self.agent_offset) {
             self.agents.as_ref().map_or(0, |old| {
                 agent_scroll_after_refresh(old, &agents, width, self.agent_scroll, now)
@@ -2012,7 +2107,46 @@ impl OverviewView {
         self.agent_error = None;
     }
 
+    fn cancel_agent_scan(&mut self) {
+        if let Some(scan) = self.agent_selection_scan.take() {
+            self.agent_offset = scan.original_offset;
+            self.agent_previous = scan.original_previous;
+        }
+    }
+
+    fn fail_agent_selection(&mut self, error: String) {
+        self.cancel_agent_scan();
+        self.agent_error = Some(error);
+    }
+
+    fn accept_agent_fetch(
+        &mut self,
+        epoch: u64,
+        result: Result<AgentStatusPage>,
+        width: usize,
+        now: Option<i64>,
+    ) {
+        if self.shared_epoch != epoch {
+            self.dirty = true;
+            return;
+        }
+        match result {
+            Ok(agents) => self.update_agents(agents, width, now),
+            Err(error) => self.fail_agent_selection(error.to_string()),
+        }
+    }
+
     fn invalidate_work_fetch(&mut self) {
+        if let Some(scan) = self
+            .agent_selection_scan
+            .as_mut()
+            .filter(|_| self.agent_mode)
+        {
+            scan.previous.clear();
+            scan.pages_seen = 0;
+            scan.second_pass = false;
+            self.agent_offset = 0;
+        }
         if let Some(scan) = self
             .approval_selection_scan
             .as_mut()
@@ -6171,6 +6305,17 @@ impl View {
         }
         let search_active = self.search.is_some();
         if let Some(overview) = self.overview.as_mut().filter(|_| !search_active) {
+            if overview.agent_selection_scan.is_some()
+                && matches!(
+                    key.code,
+                    KeyCode::Esc
+                        | KeyCode::Char('a' | 'p' | 's' | 'i' | 'w' | 'z' | 'P' | 'q' | 'v')
+                )
+            {
+                overview.cancel_agent_scan();
+                overview.shared_epoch = overview.shared_epoch.wrapping_add(1);
+                overview.dirty = true;
+            }
             if overview.approval_mode {
                 if overview.approval_confirmation.is_some() {
                     match key.code {
@@ -6512,6 +6657,22 @@ impl View {
                     overview.sources = None;
                     overview.waiting_error = None;
                     overview.waiting_selection_scan = None;
+                    overview.shared_epoch = overview.shared_epoch.wrapping_add(1);
+                    overview.dirty = true;
+                    Action::LoadOverview
+                }
+                KeyCode::Char('c')
+                    if overview.agent_mode
+                        && overview.agent_error.is_some()
+                        && !overview.loading =>
+                {
+                    overview.cancel_agent_scan();
+                    overview.agent_offset = 0;
+                    overview.agent_previous.clear();
+                    overview.agent_scroll = 0;
+                    overview.agent_loaded_offset = None;
+                    overview.agents = None;
+                    overview.agent_error = None;
                     overview.shared_epoch = overview.shared_epoch.wrapping_add(1);
                     overview.dirty = true;
                     Action::LoadOverview
@@ -8571,13 +8732,8 @@ pub async fn terminal(address: &str, stale_after: u64) -> Result<()> {
                         Ok(projects) => { overview.update_projects(projects); overview.error = None; }
                         Err(error) => { overview.error = Some(error.to_string()); }
                     }
-                    match agents {
-                        Ok(agents) => {
-                            let width = usize::from(terminal::size().map(|(w, _)| w).unwrap_or(80));
-                            overview.update_agents(agents, width, current_unix_time());
-                        }
-                        Err(error) => { overview.agent_error = Some(error.to_string()); }
-                    }
+                    let width = usize::from(terminal::size().map(|(w, _)| w).unwrap_or(80));
+                    overview.accept_agent_fetch(epoch, agents, width, current_unix_time());
                     if overview.shared_epoch == epoch && overview.waiting_mode {
                         if let Some(result) = waiting {
                             match result {
@@ -10843,7 +10999,14 @@ Custom: Enter submits; Ctrl-X editor; Ctrl-W transcribe; Shift-arrows select; Ct
             if view.connection_unavailable {
                 println!("Unavailable: live connection disconnected.");
             } else if overview.loading || overview.dirty {
-                println!("Loading agent status...");
+                println!(
+                    "{}",
+                    if overview.agent_selection_scan.is_some() {
+                        "Finding selected agent; a returns."
+                    } else {
+                        "Loading agent status..."
+                    }
+                );
             } else if let Some(error) = &overview.agent_error {
                 println!("Unavailable: {}\r\nR retries.", safe(error));
             } else if let Some(page) = &overview.agents {
@@ -13264,6 +13427,136 @@ mod tests {
             assert_eq!(overview.waiting_offset, 0);
             assert!(overview.waiting_error.is_none());
         }
+    }
+
+    #[tokio::test]
+    async fn agent_status_recovery_uses_real_storage_pages() -> Result<()> {
+        let directory =
+            std::env::temp_dir().join(format!("aviary-agent-page-recovery-{}", std::process::id()));
+        std::fs::create_dir_all(&directory)?;
+        let path = directory.join("state.sqlite");
+        let database = path
+            .to_str()
+            .ok_or(crate::error::AppError::InvalidRequest)?;
+        let storage = crate::storage::Storage::open(database).await?;
+        for index in 0..101 {
+            storage.handle(serde_json::from_value(serde_json::json!({"op":"report_agent_status","identity":format!("agent-report-{index}"),"agent":format!("agent-{index:03}"),"status":"working"}))?).await?;
+        }
+        let original: AgentStatusPage = serde_json::from_value(
+            storage
+                .handle(Operation::AgentStatusPage { offset: 0 })
+                .await?,
+        )?;
+        assert_eq!(original.agents.len(), 100);
+        let target = original.agents[99].agent.clone();
+        let start = original.agents[..99]
+            .iter()
+            .map(|agent| agent_status_record_lines(agent, 80, Some(100)).len())
+            .sum::<usize>();
+        storage.handle(serde_json::from_value(serde_json::json!({"op":"report_agent_status","identity":"agent-report-new","agent":"agent-000a","status":"working"}))?).await?;
+        let shifted: AgentStatusPage = serde_json::from_value(
+            storage
+                .handle(Operation::AgentStatusPage { offset: 0 })
+                .await?,
+        )?;
+        let mut overview = OverviewView {
+            agent_mode: true,
+            agent_offset: 0,
+            agent_loaded_offset: Some(0),
+            agent_scroll: start + 1,
+            agents: Some(original),
+            ..OverviewView::default()
+        };
+        overview.update_agents(shifted, 80, Some(100));
+        assert!(overview.agent_selection_scan.is_some());
+        for _ in 0..3 {
+            let page: AgentStatusPage = serde_json::from_value(
+                storage
+                    .handle(Operation::AgentStatusPage {
+                        offset: overview.agent_offset,
+                    })
+                    .await?,
+            )?;
+            overview.update_agents(page, 80, Some(100));
+            if overview.agent_selection_scan.is_none() {
+                break;
+            }
+        }
+        assert_eq!(overview.agent_offset, 100);
+        assert_eq!(
+            overview.agents.as_ref().expect("page").agents[0].agent,
+            target
+        );
+        assert_eq!(overview.agent_scroll, 1);
+        drop(storage);
+        std::fs::remove_dir_all(directory)?;
+        Ok(())
+    }
+
+    #[test]
+    fn agent_status_recovers_scrolled_label_across_pages() -> Result<()> {
+        let page = |names: &[&str], next: Option<usize>| -> Result<AgentStatusPage> {
+            Ok(serde_json::from_value(
+                serde_json::json!({"agents":names.iter().map(|name| serde_json::json!({"agent":name,"status":"working","reported_at":90})).collect::<Vec<_>>(),"next_offset":next}),
+            )?)
+        };
+        let old = page(&["alpha", "target"], None)?;
+        let target_line = agent_status_record_lines(&old.agents[0], 40, Some(100)).len() + 1;
+        let mut overview = OverviewView {
+            agent_mode: true,
+            agent_offset: 100,
+            agent_loaded_offset: Some(100),
+            agent_previous: vec![0],
+            agent_scroll: target_line,
+            agents: Some(old),
+            ..OverviewView::default()
+        };
+        overview.update_agents(page(&["other"], None)?, 40, Some(100));
+        assert_eq!(overview.agent_offset, 0);
+        assert!(overview.agent_selection_scan.is_some());
+        overview.update_agents(page(&["alpha"], Some(100))?, 40, Some(100));
+        assert_eq!(overview.agent_offset, 100);
+        overview.update_agents(page(&["target", "other"], None)?, 40, Some(100));
+        assert_eq!(
+            overview.agents.as_ref().expect("page").agents[0].agent,
+            "target"
+        );
+        assert_eq!(overview.agent_scroll, 1);
+        assert_eq!(overview.agent_previous, vec![0]);
+        assert_eq!(overview.agent_loaded_offset, Some(100));
+        let old_epoch = overview.shared_epoch;
+        overview.shared_epoch = overview.shared_epoch.wrapping_add(1);
+        overview.dirty = false;
+        overview.accept_agent_fetch(old_epoch, Ok(page(&["obsolete"], None)?), 40, Some(100));
+        assert!(overview.dirty);
+        assert_eq!(
+            overview.agents.as_ref().expect("page").agents[0].agent,
+            "target"
+        );
+        overview.update_agents(page(&["other"], None)?, 40, Some(100));
+        overview.fail_agent_selection("page failed".into());
+        assert_eq!(overview.agent_offset, 100);
+        assert_eq!(overview.agent_error.as_deref(), Some("page failed"));
+        overview.update_agents(page(&["other"], None)?, 40, Some(100));
+        overview.invalidate_work_fetch();
+        overview.update_agents(page(&["other"], None)?, 40, Some(100));
+        overview.update_agents(page(&["other"], None)?, 40, Some(100));
+        assert!(overview
+            .agent_error
+            .as_deref()
+            .is_some_and(|error| error.contains("c resets")));
+        assert_eq!(overview.agent_offset, 100);
+        overview.dirty = false;
+        let mut view = View::new();
+        view.overview = Some(overview);
+        assert!(matches!(
+            view.key(key(KeyCode::Char('c'))),
+            Action::LoadOverview
+        ));
+        let overview = view.overview.as_ref().expect("overview");
+        assert_eq!(overview.agent_offset, 0);
+        assert!(overview.agent_error.is_none());
+        Ok(())
     }
 
     #[test]
