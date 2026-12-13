@@ -3290,3 +3290,14 @@ Exactly one old-claim action succeeded, and retrying the recovery left the
 replacement intact. These in-process trials do not exhaust interleavings or
 establish live service, cross-process, remote or OS-crash behavior; T-104 and
 T-105 remain OPEN.
+
+### Awaiting-response and source selection recovery (2026-12-13)
+
+`waiting_and_source_selection_recover_or_require_reset` passed for message and
+source keys moving across pages, failed-read retry, change-hint restart, a
+missing item, disabled history/workspace/feedback actions and explicit reset.
+The locked offline binary suite passed 159 tests before the failure and
+action-gate assertions were added; the expanded focused test then passed. Live
+service, mouse, concurrent page changes and representative operator acceptance
+remain unverified in this loopback-denied session; T-138, T-141 and T-156
+remain OPEN.

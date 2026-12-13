@@ -1807,6 +1807,7 @@ struct OverviewView {
     waiting_wheel_max: Cell<usize>,
     waiting: Option<WaitingPage>,
     waiting_error: Option<String>,
+    waiting_selection_scan: Option<WaitingSelectionScan>,
     independent_mode: bool,
     shared_offset: usize,
     shared_previous: Vec<usize>,
@@ -1832,7 +1833,90 @@ struct WorkSelectionScan {
     pages_seen: usize,
 }
 
+#[derive(Clone, PartialEq, Eq)]
+enum WaitingSelectionKey {
+    Message(i64),
+    Source(String),
+}
+
+struct WaitingSelectionScan {
+    key: WaitingSelectionKey,
+    original_offset: usize,
+    original_previous: Vec<usize>,
+    previous: Vec<usize>,
+    pages_seen: usize,
+    second_pass: bool,
+}
+
 impl OverviewView {
+    fn update_waiting_selection(
+        &mut self,
+        selected: Option<WaitingSelectionKey>,
+        keys: &[WaitingSelectionKey],
+        next: Option<usize>,
+    ) -> bool {
+        if let Some(mut scan) = self.waiting_selection_scan.take() {
+            scan.pages_seen += 1;
+            if let Some(position) = keys.iter().position(|key| key == &scan.key) {
+                self.waiting_selected = position;
+                self.waiting_previous = scan.previous;
+                self.waiting_error = None;
+                return true;
+            }
+            if let Some(next) = next
+                .filter(|next| *next > self.waiting_offset)
+                .filter(|_| scan.pages_seen < 1000)
+            {
+                scan.previous.push(self.waiting_offset);
+                self.waiting_offset = next;
+            } else if !scan.second_pass && scan.pages_seen < 1000 {
+                scan.second_pass = true;
+                scan.previous.clear();
+                self.waiting_offset = 0;
+            } else {
+                self.waiting_offset = scan.original_offset;
+                self.waiting_previous = scan.original_previous;
+                self.waiting_error =
+                    Some("Selected item could not be located; R retries, c resets".into());
+                return false;
+            }
+            self.waiting_selection_scan = Some(scan);
+            self.shared_epoch = self.shared_epoch.wrapping_add(1);
+            self.dirty = true;
+            return false;
+        }
+        if let Some(key) = selected {
+            if let Some(position) = keys.iter().position(|item| item == &key) {
+                self.waiting_selected = position;
+            } else {
+                self.waiting_selection_scan = Some(WaitingSelectionScan {
+                    key,
+                    original_offset: self.waiting_offset,
+                    original_previous: self.waiting_previous.clone(),
+                    previous: Vec::new(),
+                    pages_seen: 0,
+                    second_pass: false,
+                });
+                self.waiting_offset = 0;
+                self.shared_epoch = self.shared_epoch.wrapping_add(1);
+                self.dirty = true;
+                return false;
+            }
+        } else {
+            self.waiting_selected = self.waiting_selected.min(keys.len().saturating_sub(1));
+        }
+        self.waiting_error = None;
+        true
+    }
+
+    fn fail_waiting_selection(&mut self, error: String) {
+        if let Some(scan) = self.waiting_selection_scan.take() {
+            self.waiting_offset = scan.original_offset;
+            self.waiting_previous = scan.original_previous;
+        }
+        self.waiting_error = Some(error);
+    }
+
     fn update_agents(&mut self, agents: AgentStatusPage, width: usize, now: Option<i64>) {
         self.agent_scroll = if self.agent_loaded_offset == Some(self.agent_offset) {
             self.agents.as_ref().map_or(0, |old| {
@@ -1847,6 +1931,16 @@ impl OverviewView {
     }
 
     fn invalidate_work_fetch(&mut self) {
+        if let Some(scan) = self
+            .waiting_selection_scan
+            .as_mut()
+            .filter(|_| self.waiting_mode)
+        {
+            scan.previous.clear();
+            scan.pages_seen = 0;
+            scan.second_pass = false;
+            self.waiting_offset = 0;
+        }
         self.cancel_selection_scan();
         if self.shared_wrap_scan.take().is_some() {
             self.shared_previous.clear();
@@ -6269,6 +6363,7 @@ impl View {
                     overview.waiting = None;
                     overview.sources = None;
                     overview.waiting_error = None;
+                    overview.waiting_selection_scan = None;
                     overview.dirty = true;
                     Action::LoadOverview
                 }
@@ -6296,6 +6391,23 @@ impl View {
                     } else {
                         Action::None
                     }
+                }
+                KeyCode::Char('c')
+                    if overview.waiting_mode
+                        && overview.waiting_error.is_some()
+                        && !overview.loading =>
+                {
+                    overview.waiting_offset = 0;
+                    overview.waiting_previous.clear();
+                    overview.waiting_selected = 0;
+                    overview.waiting_scroll = 0;
+                    overview.waiting = None;
+                    overview.sources = None;
+                    overview.waiting_error = None;
+                    overview.waiting_selection_scan = None;
+                    overview.shared_epoch = overview.shared_epoch.wrapping_add(1);
+                    overview.dirty = true;
+                    Action::LoadOverview
                 }
                 KeyCode::Char('f') | KeyCode::Char('x')
                     if overview.waiting_mode
@@ -8363,12 +8475,11 @@ pub async fn terminal(address: &str, stale_after: u64) -> Result<()> {
                         if let Some(result) = waiting {
                             match result {
                                 Ok(page) => {
-                                    let selected = overview.waiting.as_ref().and_then(|old| old.messages.get(overview.waiting_selected)).map(|item| item.id);
-                                    overview.waiting_selected = selected.and_then(|id| page.messages.iter().position(|item| item.id == id)).unwrap_or_else(|| overview.waiting_selected.min(page.messages.len().saturating_sub(1)));
-                                    overview.waiting = Some(page);
-                                    overview.waiting_error = None;
+                                    let selected = overview.waiting.as_ref().and_then(|old| old.messages.get(overview.waiting_selected)).map(|item| WaitingSelectionKey::Message(item.id));
+                                    let keys = page.messages.iter().map(|item| WaitingSelectionKey::Message(item.id)).collect::<Vec<_>>();
+                                    if overview.update_waiting_selection(selected, &keys, page.next_offset) { overview.waiting = Some(page); }
                                 }
-                                Err(error) => { overview.waiting_error = Some(error.to_string()); }
+                                Err(error) => { overview.fail_waiting_selection(error.to_string()); }
                             }
                         }
                     }
@@ -8376,12 +8487,11 @@ pub async fn terminal(address: &str, stale_after: u64) -> Result<()> {
                         if let Some(result) = sources {
                             match result {
                                 Ok(page) => {
-                                    let selected = overview.sources.as_ref().and_then(|old| old.sources.get(overview.waiting_selected)).map(|item| item.source.clone());
-                                    overview.waiting_selected = selected.and_then(|source| page.sources.iter().position(|item| item.source == source)).unwrap_or_else(|| overview.waiting_selected.min(page.sources.len().saturating_sub(1)));
-                                    overview.sources = Some(page);
-                                    overview.waiting_error = None;
+                                    let selected = overview.sources.as_ref().and_then(|old| old.sources.get(overview.waiting_selected)).map(|item| WaitingSelectionKey::Source(item.source.clone()));
+                                    let keys = page.sources.iter().map(|item| WaitingSelectionKey::Source(item.source.clone())).collect::<Vec<_>>();
+                                    if overview.update_waiting_selection(selected, &keys, page.next_offset) { overview.sources = Some(page); }
                                 }
-                                Err(error) => { overview.waiting_error = Some(error.to_string()); }
+                                Err(error) => { overview.fail_waiting_selection(error.to_string()); }
                             }
                         }
                     }
@@ -10472,7 +10582,14 @@ Custom: Enter submits; Ctrl-X editor; Ctrl-W transcribe; Shift-arrows select; Ct
             if view.connection_unavailable {
                 println!("Unavailable: live connection disconnected.");
             } else if overview.loading || overview.dirty {
-                println!("Loading sources...");
+                println!(
+                    "{}",
+                    if overview.waiting_selection_scan.is_some() {
+                        "Finding selected source; z returns."
+                    } else {
+                        "Loading sources..."
+                    }
+                );
             } else if let Some(error) = &overview.waiting_error {
                 println!("Unavailable: {}\r\nR retries.", safe(error));
             } else if let Some(page) = &overview.sources {
@@ -10542,7 +10659,14 @@ Custom: Enter submits; Ctrl-X editor; Ctrl-W transcribe; Shift-arrows select; Ct
             if view.connection_unavailable {
                 println!("Unavailable: live connection disconnected.");
             } else if overview.loading || overview.dirty {
-                println!("Loading messages...");
+                println!(
+                    "{}",
+                    if overview.waiting_selection_scan.is_some() {
+                        "Finding selected message; w returns."
+                    } else {
+                        "Loading messages..."
+                    }
+                );
             } else if let Some(error) = &overview.waiting_error {
                 println!("Unavailable: {}\r\nR retries.", safe(error));
             } else if let Some(page) = &overview.waiting {
@@ -12750,6 +12874,94 @@ mod tests {
             format_receipt_time(90).expect("valid timestamp")
         )));
         Ok(())
+    }
+
+    #[test]
+    fn waiting_and_source_selection_recover_or_require_reset() {
+        for target in [
+            WaitingSelectionKey::Message(8),
+            WaitingSelectionKey::Source("target".into()),
+        ] {
+            let other = match &target {
+                WaitingSelectionKey::Message(_) => WaitingSelectionKey::Message(9),
+                WaitingSelectionKey::Source(_) => WaitingSelectionKey::Source("other".into()),
+            };
+            let mut overview = OverviewView {
+                waiting_mode: true,
+                waiting_offset: 100,
+                waiting_previous: vec![0],
+                ..OverviewView::default()
+            };
+            assert!(!overview.update_waiting_selection(
+                Some(target.clone()),
+                std::slice::from_ref(&other),
+                None
+            ));
+            assert_eq!(overview.waiting_offset, 0);
+            assert!(!overview.update_waiting_selection(
+                None,
+                std::slice::from_ref(&other),
+                Some(100)
+            ));
+            assert_eq!(overview.waiting_offset, 100);
+            assert!(overview.update_waiting_selection(
+                None,
+                &[other.clone(), target.clone()],
+                None
+            ));
+            assert_eq!(overview.waiting_selected, 1);
+            assert_eq!(overview.waiting_previous, vec![0]);
+            assert!(overview.waiting_selection_scan.is_none());
+
+            assert!(!overview.update_waiting_selection(
+                Some(target.clone()),
+                std::slice::from_ref(&other),
+                None
+            ));
+            overview.fail_waiting_selection("page failed".into());
+            assert_eq!(overview.waiting_offset, 100);
+            assert_eq!(overview.waiting_error.as_deref(), Some("page failed"));
+            assert!(!overview.update_waiting_selection(
+                Some(target.clone()),
+                std::slice::from_ref(&other),
+                None
+            ));
+            assert!(overview.waiting_selection_scan.is_some());
+            overview.fail_waiting_selection("page failed".into());
+            assert!(!overview.update_waiting_selection(
+                Some(target.clone()),
+                std::slice::from_ref(&other),
+                None
+            ));
+            overview.invalidate_work_fetch();
+            assert_eq!(overview.waiting_offset, 0);
+            assert!(!overview.update_waiting_selection(None, std::slice::from_ref(&other), None));
+            assert!(!overview.update_waiting_selection(None, std::slice::from_ref(&other), None));
+            assert!(overview
+                .waiting_error
+                .as_deref()
+                .is_some_and(|error| error.contains("c resets")));
+            assert_eq!(overview.waiting_offset, 100);
+            assert_eq!(overview.waiting_previous, vec![0]);
+            let mut view = View::new();
+            overview.dirty = false;
+            overview.sources_mode = matches!(target, WaitingSelectionKey::Source(_));
+            view.overview = Some(overview);
+            if matches!(target, WaitingSelectionKey::Source(_)) {
+                assert!(matches!(view.key(key(KeyCode::Char('f'))), Action::None));
+                assert!(view.composer.is_none());
+            } else {
+                assert!(matches!(view.key(key(KeyCode::Char('H'))), Action::None));
+                assert!(matches!(view.key(key(KeyCode::Char('O'))), Action::None));
+            }
+            assert!(matches!(
+                view.key(key(KeyCode::Char('c'))),
+                Action::LoadOverview
+            ));
+            let overview = view.overview.as_ref().expect("overview remains open");
+            assert_eq!(overview.waiting_offset, 0);
+            assert!(overview.waiting_error.is_none());
+        }
     }
 
     #[test]

@@ -1280,3 +1280,11 @@ stale recovery cannot release a replacement. Identical retries return the
 original receipt without affecting a later claim. The existing `recover_work`
 remains untargeted for compatibility and is still rejected for multiple-claim
 items; clients need an upgraded service for targeted single-claim recovery.
+
+The Awaiting responses and Source activity views search bounded pages for the
+selected message ID or source label when a refreshed page no longer contains
+it. A change hint restarts the search; at most two traversals and 1000 pages
+are attempted. If the item cannot be located or a page fails, item-specific
+actions remain disabled, `R` retries and `c` explicitly resets to the first
+page. These offset pages are independent snapshots and the bounded search does
+not guarantee a result under continuous changes.
