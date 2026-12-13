@@ -3131,3 +3131,11 @@ values. The existing controlled offset tests, all 146 locked offline binary
 tests and the locked binary build passed. Live overview rendering and
 representative acceptance remain unverified because loopback is denied; T-107
 and T-147 remain OPEN.
+
+### Agent-status test alignment (2026-12-13)
+
+Updated the prepared agent-status PTY test's remaining reported-agent assertion
+to match the age-first layout. Its assertion helper was checked offline with
+multi-unit and line-wrapped ages, and Python syntax compilation passed. The
+actual service and terminal scenario remains unrun in this loopback-denied
+execution; T-106 and T-155 remain OPEN.

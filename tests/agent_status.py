@@ -16,6 +16,11 @@ def local_report_time(timestamp):
     return value[:-2] + ":" + value[-2:]
 
 
+def expect_agent_status(terminal, name, status):
+    screen = " ".join(terminal.expect(status).decode().split())
+    assert re.search(rf"{re.escape(name)}: age (?:\d+[dhms] ?)+ · {re.escape(status)}", screen), screen
+
+
 def main():
     with Service() as service:
         service.call({"op": "create_channel", "channel": {"name": "team", "members": ["operator", "alpha", "beta", "quiet"]}})
@@ -28,13 +33,13 @@ def main():
             terminal.send("v")
             terminal.expect("Pending decisions")
             terminal.send("a")
-            assert re.search(r"alpha: age \S+ · building", terminal.expect("building").decode())
+            expect_agent_status(terminal, "alpha", "building")
             terminal.expect("Reported: " + local_report_time(original["reported_at"]))
-            assert re.search(r"beta: age \S+ · blocked", terminal.expect("blocked").decode())
+            expect_agent_status(terminal, "beta", "blocked")
             terminal.expect("quiet: unknown")
             time.sleep(1.1)  # Reports use whole seconds; make the displayed update distinguishable.
             second = service.call({"op": "report_agent_status", "identity": "status-alpha-2", "agent": "alpha", "status": "testing"})
-            assert re.search(r"alpha: age \S+ · testing", terminal.expect("testing").decode())
+            expect_agent_status(terminal, "alpha", "testing")
             terminal.expect("Reported: " + local_report_time(second["reported_at"]))
             assert second["id"] > original["id"] and second["reported_at"] > original["reported_at"]
             assert service.call(first) == original
@@ -48,9 +53,9 @@ def main():
             terminal.send("v")
             terminal.expect("Pending decisions")
             terminal.send("a")
-            assert re.search(r"alpha: age \S+ · testing", terminal.expect("testing").decode())
+            expect_agent_status(terminal, "alpha", "testing")
             terminal.expect("Reported: " + local_report_time(second["reported_at"]))
-            assert re.search(r"beta: age \S+ · blocked", terminal.expect("blocked").decode())
+            expect_agent_status(terminal, "beta", "blocked")
             terminal.expect("quiet: unknown (no status report)")
             terminal.send("q")
             terminal.expect("No decisions")
@@ -119,8 +124,9 @@ def main():
             terminal.send("v")
             terminal.expect("Pending decisions")
             terminal.send("a")
-            for label in ["channel-only: unknown", "independent-only: unknown", "notice-only: unknown", "overlap: unknown", "project-only: unknown", "report-only: ready", "request-only: unknown", "shared-only: unknown"]:
+            for label in ["channel-only: unknown", "independent-only: unknown", "notice-only: unknown", "overlap: unknown", "project-only: unknown", "request-only: unknown", "shared-only: unknown"]:
                 terminal.expect(label)
+            expect_agent_status(terminal, "report-only", "ready")
             service.call({"op": "submit_notice", "notice": {"identity": "live-sources-notice", "agent": "live-notice-only", "work": "Build", "result": "Done"}})
             terminal.expect("live-notice-only: unknown")
             terminal.send("q")
