@@ -108,6 +108,27 @@ def main():
             terminal.quit()
         assert service.call({"op": "get", "id": decision})["answer"] is None
         assert any(item["id"] == notice and item["dismissed"] for item in service.call({"op": "notices_page", "include_dismissed": True})["notices"])
+        # These bindings replace only the primary queue actions. Restart the
+        # terminal to exercise the saved configuration through the real UI.
+        config.write_text(json.dumps({"inbox": "F2", "inbox_filter": "F5", "workspace": "F6"}))
+        for _ in range(2):
+            with Terminal(service, env=env) as terminal:
+                terminal.expect("Bindings decision")
+                terminal.send("?")
+                terminal.expect("F6 workspace")
+                terminal.expect("F5 toggles unhandled")
+                terminal.send("\x1b")
+                terminal.expect("Bindings decision")
+                terminal.send("\x1bOQ")  # F2 opens inbox.
+                terminal.expect("Bindings inbox message")
+                terminal.expect("F6 workspace")
+                terminal.send("\x1b[15~")  # F5 switches to unhandled inbox.
+                terminal.expect("Operator inbox · unhandled")
+                terminal.send("\x1b[15~")
+                terminal.expect("Bindings inbox message")
+                terminal.send("\x1b[17~")  # F6 reports missing workspace safely.
+                terminal.expect("Workspace unavailable")
+                terminal.quit()
         config.write_text(json.dumps({"history": "F1", "linked_reply": "F1"}))
         result = subprocess.run([str(BINARY), "tui", service.address], env=env, text=True, capture_output=True, timeout=10)
         assert result.returncode != 0 and "conflicting keybinding F1" in result.stderr

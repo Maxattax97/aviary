@@ -3467,3 +3467,8 @@ in decision and inbox queues, the replaced default, selection review and offline
 guards, and notice-view isolation. The focused workspace and inbox keybinding
 tests and package formatting passed. Configuration restart, actual tmux switch,
 live PTY and operator acceptance remain unverified; T-123 and T-126 remain OPEN.
+
+2026-12-13: Extended `tests/keybindings_terminal.py` to exercise saved inbox
+filter and workspace bindings across terminal restarts, including an unavailable
+workspace. Python compilation passed. The PTY scenario has not run in this
+socket-restricted environment and is not acceptance evidence.
