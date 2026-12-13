@@ -3187,3 +3187,12 @@ review, the gate survives closing details, and opening them after review uses
 the normal seen-mark snapshot. The locked offline binary suite passed 149 tests
 and the locked binary build passed. Live PTY, seen-state race and representative
 acceptance remain unverified because loopback is denied; T-156 remains OPEN.
+
+### Selection search retry and view switching (2026-12-13)
+
+`failed_selection_search_retries_without_losing_its_target` passed for all
+three queues, including disconnected retry. `switching_views_preserves_in_progress_selection_searches`
+passed for inbox and notice search state and position. All 151 locked offline
+binary tests and the locked binary build passed. Live failed reads, reconnect,
+mouse view switching and representative acceptance remain unverified because
+loopback is denied; T-156 remains OPEN.

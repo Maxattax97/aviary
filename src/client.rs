@@ -4373,6 +4373,31 @@ impl View {
         }
     }
 
+    fn toggle_notices(&mut self) {
+        if self.inbox_view {
+            self.inbox_view = false;
+            self.notice_view = true;
+        } else {
+            self.notice_view = !self.notice_view;
+        }
+        if self.notice_selection_scan.is_none() {
+            self.reset_notice_page();
+        }
+    }
+
+    fn toggle_inbox(&mut self) {
+        if self.notice_view {
+            self.notice_view = false;
+            self.inbox_view = true;
+        } else {
+            self.inbox_view = !self.inbox_view;
+        }
+        if self.inbox_selection_scan.is_none() {
+            self.inbox_loaded = false;
+            self.inbox_page = 0;
+        }
+    }
+
     fn selected_index(&self) -> usize {
         if self.inbox_view {
             self.inbox_current
@@ -5020,6 +5045,45 @@ impl View {
         }
         None
     }
+
+    fn retry_failed_selection_scan(&mut self, key: KeyEvent) -> Option<Action> {
+        if key.code != KeyCode::Char('R')
+            || key.modifiers != KeyModifiers::NONE
+            || (!self.connection_unavailable && self.poll_error.is_none())
+            || self.help
+            || self.busy
+            || self.history.is_some()
+            || self.composer.is_some()
+            || self.group.is_some()
+            || self.overview.is_some()
+            || self.search.is_some()
+            || self.history_lookup.is_some()
+            || self.editing
+            || self.priority_edit
+            || self.filter_edit
+            || self.detail_page.is_some()
+        {
+            return None;
+        }
+        let action = if self.inbox_view && self.inbox_selection_scan.is_some() {
+            Action::ReloadInbox
+        } else if self.notice_view && self.notice_selection_scan.is_some() {
+            Action::ReloadNotices
+        } else if !self.inbox_view && !self.notice_view && self.request_selection_scan.is_some() {
+            Action::ReloadRequests
+        } else {
+            return None;
+        };
+        if self.connection_unavailable {
+            self.status = Some("Connection unavailable; selection search retained".into());
+            self.status_expires = None;
+            Some(Action::Redraw)
+        } else {
+            self.status = Some("Retrying selection search".into());
+            self.status_expires = None;
+            Some(action)
+        }
+    }
     // Presentation position maps back to the original suggestion index; custom is last.
     fn choices(&self) -> Vec<usize> {
         let Some(pending) = self.current() else {
@@ -5186,6 +5250,9 @@ impl View {
             }
         }
 
+        if let Some(action) = self.retry_failed_selection_scan(key) {
+            return action;
+        }
         if let Some(action) = self.cancel_navigation_scan() {
             return action;
         }
@@ -8650,14 +8717,7 @@ pub async fn terminal(address: &str, stale_after: u64) -> Result<()> {
                     },
                     Action::ToggleNotices => {
                         generation = generation.wrapping_add(1);
-                        view.inbox_selection_scan = None;
-                        if view.inbox_view {
-                            view.inbox_view = false;
-                            view.notice_view = true;
-                        } else {
-                            view.notice_view = !view.notice_view;
-                        }
-                        view.reset_notice_page();
+                        view.toggle_notices();
                         display(&mut screen, &mut view)?; refresh_trigger.notify_one();
                     },
                     Action::ReloadNotices => {
@@ -8666,15 +8726,7 @@ pub async fn terminal(address: &str, stale_after: u64) -> Result<()> {
                     },
                     Action::ToggleInbox => {
                         generation = generation.wrapping_add(1);
-                        view.inbox_selection_scan = None;
-                        if view.notice_view {
-                            view.notice_view = false;
-                            view.inbox_view = true;
-                        } else {
-                            view.inbox_view = !view.inbox_view;
-                        }
-                        view.inbox_loaded = false;
-                        view.inbox_page = 0;
+                        view.toggle_inbox();
                         display(&mut screen, &mut view)?;
                         refresh_trigger.notify_one();
                     },
@@ -16422,6 +16474,84 @@ mod tests {
         assert!(matches!(view.key(key(KeyCode::Char('4'))), Action::Redraw));
         assert!(view.priority_edit);
         Ok(())
+    }
+
+    #[test]
+    fn failed_selection_search_retries_without_losing_its_target() {
+        for queue in 0..3 {
+            let mut view = View::new();
+            view.poll_error = Some("page unavailable".into());
+            match queue {
+                0 => {
+                    view.request_selection_scan = Some((42, 3));
+                    view.request_offset = 12;
+                }
+                1 => {
+                    view.inbox_view = true;
+                    view.inbox_selection_scan = Some((42, 3));
+                    view.inbox_offset = 12;
+                }
+                _ => {
+                    view.notice_view = true;
+                    view.notice_selection_scan = Some((42, 3));
+                    view.notice_offset = 12;
+                }
+            }
+            let action = view.key(key(KeyCode::Char('R')));
+            assert!(matches!(
+                (queue, action),
+                (0, Action::ReloadRequests) | (1, Action::ReloadInbox) | (2, Action::ReloadNotices)
+            ));
+            view.connection_unavailable = true;
+            assert!(matches!(view.key(key(KeyCode::Char('R'))), Action::Redraw));
+            match queue {
+                0 => assert_eq!(
+                    (view.request_selection_scan, view.request_offset),
+                    (Some((42, 3)), 12)
+                ),
+                1 => assert_eq!(
+                    (view.inbox_selection_scan, view.inbox_offset),
+                    (Some((42, 3)), 12)
+                ),
+                _ => assert_eq!(
+                    (view.notice_selection_scan, view.notice_offset),
+                    (Some((42, 3)), 12)
+                ),
+            }
+        }
+    }
+
+    #[test]
+    fn switching_views_preserves_in_progress_selection_searches() {
+        let mut view = View::new();
+        view.inbox_view = true;
+        view.inbox_selection_scan = Some((42, 3));
+        view.inbox_offset = 12;
+        view.inbox_page = 2;
+        view.toggle_notices();
+        assert!(view.notice_view && !view.inbox_view);
+        view.toggle_inbox();
+        assert_eq!(
+            (
+                view.inbox_selection_scan,
+                view.inbox_offset,
+                view.inbox_page
+            ),
+            (Some((42, 3)), 12, 2)
+        );
+        view.notice_selection_scan = Some((7, 2));
+        view.notice_offset = 8;
+        view.toggle_notices();
+        assert_eq!(
+            (view.notice_selection_scan, view.notice_offset),
+            (Some((7, 2)), 8)
+        );
+        view.toggle_inbox();
+        view.toggle_notices();
+        assert_eq!(
+            (view.notice_selection_scan, view.notice_offset),
+            (Some((7, 2)), 8)
+        );
     }
 
     #[test]

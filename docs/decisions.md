@@ -1231,3 +1231,10 @@ and workspace shortcuts. Decision details remain available for inspection
 before review without implicitly marking the replacement seen. A configured
 history key follows the same gate; unrelated lookup, navigation and failed-read
 retry remain available.
+
+During a failed queue selection search, `R` retries the same page and retains
+the target; while disconnected it reports the unavailable connection without
+cancelling the search. Mouse view switching preserves in-progress inbox and
+notice searches so they can resume on return. Other keyboard input still cancels a search
+and requires review of a replacement. This does not make independent pages a
+consistent snapshot.
