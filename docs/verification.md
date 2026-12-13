@@ -3178,3 +3178,12 @@ remapped history and grouped-request actions were also checked after review. All
 the locked binary build passed. The live terminal, seen-state race and
 representative acceptance remain unverified because loopback is denied;
 T-156 remains OPEN.
+
+### Inspecting a replacement before review (2026-12-13)
+
+`uncertain_replacement_requires_explicit_review_before_action` passed with a
+seen revision present: decision details open without a seen-mark request before
+review, the gate survives closing details, and opening them after review uses
+the normal seen-mark snapshot. The locked offline binary suite passed 149 tests
+and the locked binary build passed. Live PTY, seen-state race and representative
+acceptance remain unverified because loopback is denied; T-156 remains OPEN.

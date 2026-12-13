@@ -5197,6 +5197,21 @@ impl View {
                 Some("Decision is still being located; wait before changing importance".into());
             return Action::Redraw;
         }
+        if navigation
+            && key.modifiers == KeyModifiers::NONE
+            && key.code == KeyCode::Char('c')
+            && !self.inbox_view
+            && !self.notice_view
+            && self.request_review_required
+            && self.request_loaded
+            && self.current().is_some()
+        {
+            // Inspection is safe before review, but must not mark the
+            // replacement as seen implicitly.
+            self.detail_option = None;
+            self.detail_page = Some(0);
+            return Action::OpenDecisionDetail(None);
+        }
         if navigation && key.modifiers == KeyModifiers::NONE {
             let (review, ready, selected, action) = if self.inbox_view {
                 (
@@ -5223,18 +5238,7 @@ impl View {
                     matches!(
                         key.code,
                         KeyCode::Char(
-                            'f' | 'C'
-                                | 'X'
-                                | 'd'
-                                | 'p'
-                                | 'a'
-                                | 'A'
-                                | 'U'
-                                | 'S'
-                                | 'H'
-                                | 'G'
-                                | 'c'
-                                | 'O'
+                            'f' | 'C' | 'X' | 'd' | 'p' | 'a' | 'A' | 'U' | 'S' | 'H' | 'G' | 'O'
                         )
                     ),
                 )
@@ -16345,18 +16349,29 @@ mod tests {
             next_offset: None,
             newest_id: None,
         });
+        view.requests[0].operator_seen = Some(crate::protocol::OperatorSeen {
+            revision: 7,
+            seen_revision: None,
+        });
         view.request_review_required = true;
         view.keybindings = serde_json::from_value(serde_json::json!({"history":"F5"}))?;
-        for code in [
-            KeyCode::F(5),
-            KeyCode::Char('G'),
-            KeyCode::Char('c'),
-            KeyCode::Char('O'),
-        ] {
+        for code in [KeyCode::F(5), KeyCode::Char('G'), KeyCode::Char('O')] {
             assert!(matches!(view.key(key(code)), Action::Redraw));
         }
+        assert!(matches!(
+            view.key(key(KeyCode::Char('c'))),
+            Action::OpenDecisionDetail(None)
+        ));
+        assert!(view.request_review_required && view.detail_page.is_some());
+        assert!(matches!(view.key(key(KeyCode::Esc)), Action::Redraw));
+        assert!(view.request_review_required);
         assert!(matches!(view.key(key(KeyCode::Char('d'))), Action::Redraw));
         assert!(matches!(view.key(key(KeyCode::Enter)), Action::Redraw));
+        assert!(matches!(
+            view.key(key(KeyCode::Char('c'))),
+            Action::OpenDecisionDetail(Some((42, 7)))
+        ));
+        assert!(matches!(view.key(key(KeyCode::Esc)), Action::Redraw));
         assert!(matches!(
             view.key(key(KeyCode::F(5))),
             Action::OpenHistory(HistoryKind::Decision, 42)

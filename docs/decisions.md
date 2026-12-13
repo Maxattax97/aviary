@@ -1226,7 +1226,8 @@ other queue unchanged. The same unique-key validation applies across all
 configured actions; help and notice hints show the selected keys, and drafts
 retain their own input handling.
 
-The uncertain-selection review gate also covers selected-record history, group,
-detail and workspace shortcuts. This prevents an indirect action or seen-state
-change on a replacement before review. A configured history key follows the same
-gate; unrelated lookup, navigation and failed-read retry remain available.
+The uncertain-selection review gate also covers selected-record history, group
+and workspace shortcuts. Decision details remain available for inspection
+before review without implicitly marking the replacement seen. A configured
+history key follows the same gate; unrelated lookup, navigation and failed-read
+retry remain available.
