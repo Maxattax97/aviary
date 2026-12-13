@@ -3031,3 +3031,13 @@ receipts. The locked offline binary suite passed 139 tests and the locked binary
 build passed. This is state-level evidence; live handling with and without a
 reply and uncertain-receipt recovery remain unverified in this loopback-denied
 execution. T-099, T-100 and T-156 remain OPEN.
+
+### Decision selection across page shifts (2026-12-13)
+
+`decision_refresh_recovers_selected_identity_across_pages` passed for movement
+in both directions, detail position, cancellation and an open detail overlay;
+`page_shift_keeps_custom_draft_with_original_request` passed with the existing
+draft behavior. The locked offline binary suite passed 140 tests and the locked
+binary build passed. Live event-loop, grouped and resurfacing behavior under
+concurrent changes, and representative acceptance remain unverified in this
+loopback-denied execution. T-156 remains OPEN.

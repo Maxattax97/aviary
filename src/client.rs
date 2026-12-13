@@ -3658,6 +3658,7 @@ struct View {
     request_previous: Vec<usize>,
     request_next: Option<usize>,
     request_loaded: bool,
+    request_selection_scan: Option<(i64, usize)>,
     request_filter: Option<u8>,
     filter_edit: bool,
     request_select_last: Option<bool>,
@@ -4350,6 +4351,7 @@ impl View {
             request_previous: Vec::new(),
             request_next: None,
             request_loaded: false,
+            request_selection_scan: None,
             request_filter: None,
             filter_edit: false,
             request_select_last: None,
@@ -4472,6 +4474,7 @@ impl View {
         true
     }
     fn reset_request_page(&mut self) {
+        self.request_selection_scan = None;
         self.request_offset = 0;
         self.request_previous.clear();
         self.request_next = None;
@@ -4480,6 +4483,7 @@ impl View {
         self.update(Vec::new());
     }
     fn restart_resurfacing_page(&mut self) {
+        self.request_selection_scan = None;
         if self.wrap_scan.take().is_some() {
             self.status = Some("Last-page search stopped; queue changed".into());
         }
@@ -4498,6 +4502,49 @@ impl View {
             if self.status.is_none() || self.status_expires.is_some() {
                 self.status = Some("New decision received".into());
                 self.status_expires = Some(Instant::now() + Duration::from_secs(4));
+            }
+        }
+        if let Some((id, pages)) = self.request_selection_scan {
+            if page.requests.iter().any(|item| item.id == id) {
+                self.request_selection_scan = None;
+                self.update(page.requests);
+                self.request_next = page.next_offset;
+                self.request_loaded = true;
+                self.request_select_last = None;
+                self.status = None;
+                return true;
+            }
+            if let Some(next) = page.next_offset.filter(|next| *next > self.request_offset) {
+                if pages < 999 {
+                    self.request_previous.push(self.request_offset);
+                    self.request_offset = next;
+                    self.request_selection_scan = Some((id, pages + 1));
+                    return true;
+                }
+            }
+            self.reset_request_page();
+            self.status = Some("Selected decision not found; review the refreshed queue".into());
+            return true;
+        }
+        if !self.inbox_view
+            && !self.notice_view
+            && !self.resurfacing
+            && self.request_loaded
+            && !self.editing
+            && self.wrap_scan.is_none()
+        {
+            if let Some(id) = self.current().map(|item| item.id) {
+                if !page.requests.iter().any(|item| item.id == id) {
+                    self.request_selection_scan = Some((id, 0));
+                    self.request_offset = 0;
+                    self.request_previous.clear();
+                    self.request_next = None;
+                    self.request_loaded = false;
+                    self.request_select_last = None;
+                    self.status = Some("Finding selected decision; press any key to stop".into());
+                    self.status_expires = None;
+                    return true;
+                }
             }
         }
         if !self.editing && page.requests.is_empty() && self.request_offset > 0 {
@@ -4818,6 +4865,20 @@ impl View {
         Some(action)
     }
     fn cancel_navigation_scan(&mut self) -> Option<Action> {
+        if self.request_selection_scan.is_some()
+            && !self.inbox_view
+            && !self.notice_view
+            && self.history.is_none()
+            && !self.help
+            && !self.filter_edit
+            && !self.priority_edit
+            && self.detail_page.is_none()
+        {
+            self.reset_request_page();
+            self.status =
+                Some("Decision selection search cancelled; review the refreshed queue".into());
+            return Some(Action::ReloadRequests);
+        }
         if self.inbox_selection_scan.is_some()
             && self.inbox_view
             && self.history.is_none()
@@ -15519,8 +15580,71 @@ mod tests {
             next_offset: Some(1),
             newest_id: Some(43),
         });
+        view.update_request_page(RequestPage {
+            requests: vec![],
+            next_offset: None,
+            newest_id: Some(43),
+        });
+        let mut replacement = request(None, 0);
+        replacement.id = 43;
+        view.update_request_page(RequestPage {
+            requests: vec![replacement],
+            next_offset: None,
+            newest_id: Some(43),
+        });
         assert_eq!(view.current().map(|item| item.id), Some(43));
         assert!(!view.draft_request_missing);
+    }
+
+    #[test]
+    fn decision_refresh_recovers_selected_identity_across_pages() {
+        let page = |ids: &[i64], next| RequestPage {
+            requests: ids
+                .iter()
+                .map(|id| {
+                    let mut item = request(None, 0);
+                    item.id = *id;
+                    item
+                })
+                .collect(),
+            next_offset: next,
+            newest_id: None,
+        };
+        for target in [1, 5] {
+            let mut view = View::new();
+            view.request_offset = 2;
+            view.request_previous = vec![0];
+            view.update_request_page(page(&[target, 3], Some(4)));
+            view.detail_scroll.set(7);
+            view.update_request_page(page(&[3, 4], Some(4)));
+            assert!(!view.request_loaded);
+            assert_eq!(view.request_offset, 0);
+            view.update_request_page(page(&[1, 2], Some(2)));
+            if target == 5 {
+                view.update_request_page(page(&[3, 4], Some(4)));
+                view.update_request_page(page(&[5, 6], None));
+            }
+            assert!(view.request_loaded);
+            assert_eq!(view.current().map(|item| item.id), Some(target));
+            assert_eq!(view.detail_scroll.get(), 7);
+        }
+        let mut view = View::new();
+        view.update_request_page(page(&[7], None));
+        view.update_request_page(page(&[8], None));
+        assert!(matches!(
+            view.key(key(KeyCode::Enter)),
+            Action::ReloadRequests
+        ));
+        assert!(!view.request_loaded && view.request_selection_scan.is_none());
+        view.update_request_page(page(&[7], None));
+        view.detail_page = Some(0);
+        view.update_request_page(page(&[8], None));
+        assert!(matches!(view.key(key(KeyCode::Esc)), Action::Redraw));
+        assert!(view.detail_page.is_none() && view.request_selection_scan.is_some());
+        assert!(matches!(
+            view.key(key(KeyCode::Enter)),
+            Action::ReloadRequests
+        ));
     }
 
     #[test]

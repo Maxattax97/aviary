@@ -1170,3 +1170,11 @@ prevent recovery. A validated receipt confirming that the selected operator
 message was handled instead reloads the unhandled view from the first page,
 including when handling includes a reply. Uncertain outcomes do not take this
 path.
+
+For SYS-147, a main decision-queue refresh that moves the selected request off
+the current page starts a bounded ID search from the first page before normal
+queue actions resume. The search retains the active filter and selected detail,
+can be cancelled, and reports uncertainty when the ID cannot be found. Existing
+custom-answer drafts remain anchored to their original request. Resurfacing
+uses its separate refresh behavior. Independent page snapshots do not guarantee
+recovery under concurrent changes.
