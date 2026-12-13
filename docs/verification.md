@@ -3394,3 +3394,14 @@ All 169 locked offline binary tests passed. Earlier direct mouse-helper checks
 did not cover the dispatcher, which previously cancelled the search. Live PTY,
 physical mouse and representative acceptance remain unverified in this
 loopback-denied session; T-156 remains OPEN.
+
+### Retained recipient-state transitions (2026-12-13)
+
+`retained_message_state_retries_monotonically_after_reopen` passed for local
+outbox publication without overwrite, invalid state rejection, recipient-state
+application and reopen, an old read retried after handled, receipt identity and
+state validation, another recipient remaining unread, and file retention. The
+locked offline binary suite passed 170 tests. This uses direct local storage,
+not the live outbox-send network path; interrupted send, remote and
+representative agent acceptance remain unverified in this loopback-denied
+session. T-099 and T-142 remain OPEN.

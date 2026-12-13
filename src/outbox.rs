@@ -36,6 +36,20 @@ fn valid_owners(owners: &[String]) -> bool {
             == owners.len()
 }
 
+fn valid_message_state_receipt(
+    receipt: &Value,
+    id: i64,
+    participant: &str,
+    requested: &str,
+) -> bool {
+    receipt.get("id").and_then(Value::as_i64) == Some(id)
+        && receipt.get("participant").and_then(Value::as_str) == Some(participant)
+        && matches!(
+            (requested, receipt.get("state").and_then(Value::as_str)),
+            ("read", Some("read" | "handled")) | ("handled", Some("handled"))
+        )
+}
+
 fn validate(entry: &Entry) -> Result<()> {
     if entry.version != 1 || entry.address.trim().is_empty() || entry.address.len() > 1024 {
         return Err(AppError::InvalidRequest);
@@ -76,6 +90,15 @@ fn validate(entry: &Entry) -> Result<()> {
                 || participant.is_empty()
                 || reply.as_ref().is_some_and(|text| text.trim().is_empty())
             {
+                return Err(AppError::InvalidRequest);
+            }
+        }
+        Operation::SetMessageState {
+            id,
+            participant,
+            state,
+        } => {
+            if *id <= 0 || participant.is_empty() || !matches!(state.as_str(), "read" | "handled") {
                 return Err(AppError::InvalidRequest);
             }
         }
@@ -387,6 +410,11 @@ pub async fn send(path: PathBuf) -> Result<Value> {
                     None => receipt.get("reply_id").is_some_and(Value::is_null),
                 }
         }
+        Operation::SetMessageState {
+            id,
+            participant,
+            state,
+        } => valid_message_state_receipt(&receipt, *id, participant, state),
         Operation::ReportAgentStatus { agent, status, .. } => {
             valid_report(json!({"agent":agent,"status":status}))
         }
@@ -482,4 +510,85 @@ pub async fn send(path: PathBuf) -> Result<Value> {
         ));
     }
     Ok(json!({"state":"accepted", "receipt":receipt}))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn retained_message_state_retries_monotonically_after_reopen(
+    ) -> std::result::Result<(), Box<dyn std::error::Error>> {
+        let directory = std::env::temp_dir().join(format!(
+            "aviary-outbox-message-state-{}",
+            std::process::id()
+        ));
+        fs::create_dir_all(&directory)?;
+        let database_path = directory.join("state.sqlite");
+        let database = database_path.to_str().ok_or("database path")?;
+        let storage = crate::storage::Storage::open(database).await?;
+        storage
+            .handle(serde_json::from_value(
+                json!({"op":"create_channel","channel":{"name":"team","members":["a","b","c"]}}),
+            )?)
+            .await?;
+        let id = storage.handle(serde_json::from_value(json!({"op":"send_message","message":{"identity":"state-message","channel":"team","sender":"a","target":{"kind":"group"},"body":"work"}}))?).await?["id"].as_i64().ok_or("message id")?;
+        let path = directory.join("read.json");
+        let operation = || Operation::SetMessageState {
+            id,
+            participant: "b".into(),
+            state: "read".into(),
+        };
+        let staged = stage(&path, "127.0.0.1:7432".into(), operation())?;
+        assert_eq!(staged["state"], "retained");
+        let original = fs::read(&path)?;
+        assert!(stage(&path, "127.0.0.1:7432".into(), operation()).is_err());
+        assert_eq!(fs::read(&path)?, original);
+        let entry: Entry = serde_json::from_slice(&original)?;
+        validate(&entry)?;
+        assert_eq!(
+            serde_json::to_value(&entry.operation)?,
+            serde_json::to_value(operation())?
+        );
+        let invalid = directory.join("invalid.json");
+        assert!(stage(
+            &invalid,
+            "127.0.0.1:7432".into(),
+            Operation::SetMessageState {
+                id,
+                participant: "b".into(),
+                state: "unread".into()
+            }
+        )
+        .is_err());
+        assert!(!invalid.exists());
+        let read = storage.handle(entry.operation).await?;
+        assert!(valid_message_state_receipt(&read, id, "b", "read"));
+        storage
+            .handle(Operation::SetMessageState {
+                id,
+                participant: "b".into(),
+                state: "handled".into(),
+            })
+            .await?;
+        drop(storage);
+        let reopened = crate::storage::Storage::open(database).await?;
+        let retry = reopened.handle(operation()).await?;
+        assert!(valid_message_state_receipt(&retry, id, "b", "read"));
+        assert_eq!(retry["state"], "handled");
+        assert!(!valid_message_state_receipt(&read, id, "b", "handled"));
+        assert!(!valid_message_state_receipt(&retry, id + 1, "b", "read"));
+        assert!(!valid_message_state_receipt(&retry, id, "c", "read"));
+        let other = reopened
+            .handle(Operation::MessageState {
+                id,
+                participant: "c".into(),
+            })
+            .await?;
+        assert_eq!(other["state"], "unread");
+        assert_eq!(fs::read(&path)?, original);
+        drop(reopened);
+        fs::remove_dir_all(directory)?;
+        Ok(())
+    }
 }

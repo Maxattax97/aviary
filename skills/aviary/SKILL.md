@@ -123,6 +123,8 @@ the same service database. Record the returned acceptance receipt before
 removing the file. Retention and acceptance do not mean the recipient read it.
 See the CLI reference for limits and failure details.
 
+The outbox can also retain `set_message_state` for an addressed recipient. Repeating the same read or handled transition is safe because state advances monotonically; a retried read may return handled. The action has no submission identity, and its receipt records only the recipient state, not proof of external work.
+
 The outbox also retains `submit_work`, `claim_work`, `release_work`,
 `recover_work`, `recover_claim`, and `resolve_work`. Save the claim's returned
 generation and participant for subsequent fenced actions. A retried claim's

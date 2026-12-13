@@ -1334,3 +1334,9 @@ The terminal mouse dispatcher now lets active decision, inbox and notice
 selection searches reach the queue's mouse guards. Wheel input cannot retarget a
 search, and a header click can switch views without cancelling the target.
 Other navigation searches retain their existing mouse-cancellation behavior.
+
+The retained outbox accepts `set_message_state` for a named recipient. This
+operation has no submission identity, but its read/handled transitions are
+monotonic and can be retried unchanged. A read retry may legitimately return
+handled; the outbox validates the message ID, participant and compatible
+returned state before reporting acceptance. The retained file is not removed.
