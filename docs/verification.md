@@ -3461,3 +3461,9 @@ filter toggling, the replaced default, help text and view-specific scope. The
 focused locked offline test and package formatting passed. Configuration-file
 restart, live PTY and representative operator acceptance for this binding remain
 unverified; T-123 stays OPEN.
+
+2026-12-13: In-memory terminal tests exercised a configured workspace shortcut
+in decision and inbox queues, the replaced default, selection review and offline
+guards, and notice-view isolation. The focused workspace and inbox keybinding
+tests and package formatting passed. Configuration restart, actual tmux switch,
+live PTY and operator acceptance remain unverified; T-123 and T-126 remain OPEN.

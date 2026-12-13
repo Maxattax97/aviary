@@ -10234,7 +10234,7 @@ fn display<B: Backend>(screen: &mut Terminal<B>, view: &mut View) -> Result<()> 
     }
     if view.help {
         let help = format!("Mouse: drag across text; release copies the selection
-Decisions: h/l request; j/k or 1-9 choose; Enter confirms; {} Reply; C clarify; X supersede; O workspace
+Decisions: h/l request; j/k or 1-9 choose; Enter confirms; {} Reply; C clarify; X supersede; {} workspace
 {} filter decisions by maximum importance; 0-5 applies, a clears
 G inspect grouped requesters; each answer targets only the displayed request
 {} defer; U retry unconfirmed deferral; p importance; c context; o answer detail
@@ -10248,7 +10248,7 @@ Projects: managed records with status and priority, possibly linked to decisions
 Shared work: claimable queue items; multiple agents may contribute
 Independent work: reported work outside projects and the shared queue
 {} search retained records
-Inbox: Tab focus; {} toggles unhandled; O opens workspace; arrows move; S mark seen; {} read; {} handled; {} handle with reply; {} reply
+Inbox: Tab focus; {} toggles unhandled; {} opens workspace; arrows move; S mark seen; {} read; {} handled; {} handle with reply; {} reply
 Notices: Tab focus; arrows move; S mark seen; {} dismiss; {} Reply
 History: {} selected; {} lookup; 1-3 sections; 4 recipients/corrections; 5 timeline; V record; S seen
 Decision history: C corrects the original answer without undoing it
@@ -10257,7 +10257,7 @@ Instruction: Enter sends; Ctrl-N newline; Ctrl-X editor; Ctrl-W transcribe; Shif
 Reply: Enter continues/confirms; Esc cancels
 Custom: Enter submits; Ctrl-X editor; Ctrl-W transcribe; Shift-arrows select; Ctrl-O suspends/resumes
 ? opens help outside text entry
-! inspection states; Ctrl-G opens help anywhere; Ctrl-C quits", view.keybindings.label("linked_reply"), view.keybindings.label("filter"), view.keybindings.label("defer"), view.keybindings.label("resurfacing"), view.keybindings.label("defer"), view.keybindings.label("inbox"), view.keybindings.label("notices"), view.keybindings.label("compose"), view.keybindings.label("overview"), view.keybindings.label("search"), view.keybindings.label("inbox_filter"), view.keybindings.label("inbox_read"), view.keybindings.label("inbox_handle"), view.keybindings.label("inbox_handle_reply"), view.keybindings.label("inbox_reply"), view.keybindings.label("dismiss"), view.keybindings.label("linked_reply"), view.keybindings.label("history"), view.keybindings.label("lookup"));
+! inspection states; Ctrl-G opens help anywhere; Ctrl-C quits", view.keybindings.label("linked_reply"), view.keybindings.label("workspace"), view.keybindings.label("filter"), view.keybindings.label("defer"), view.keybindings.label("resurfacing"), view.keybindings.label("defer"), view.keybindings.label("inbox"), view.keybindings.label("notices"), view.keybindings.label("compose"), view.keybindings.label("overview"), view.keybindings.label("search"), view.keybindings.label("inbox_filter"), view.keybindings.label("workspace"), view.keybindings.label("inbox_read"), view.keybindings.label("inbox_handle"), view.keybindings.label("inbox_handle_reply"), view.keybindings.label("inbox_reply"), view.keybindings.label("dismiss"), view.keybindings.label("linked_reply"), view.keybindings.label("history"), view.keybindings.label("lookup"));
         view.rendered = Some(draw_with_selection(
             screen,
             view.mouse_selection.clone(),
@@ -11792,7 +11792,7 @@ fn display_queue_at<B: Backend>(
                 let reply = if view.suspended_instruction.is_none() && item.message.expects_reply
                     && matches!(&item.message.target, Target::Participant { name } if name == "operator") { format!("{} reply · ", view.keybindings.label("inbox_reply")) } else { String::new() };
                 format!(
-                    "From: {}\nWork: {}\nMessage: {}\nActivity: {}\nRecipient state: {}\n\n{} read · {} handled · {} handle with reply · O workspace · {reply}{} history",
+                    "From: {}\nWork: {}\nMessage: {}\nActivity: {}\nRecipient state: {}\n\n{} read · {} handled · {} handle with reply · {} workspace · {reply}{} history",
                     safe(&item.message.sender),
                     safe(item.message.context.as_deref().unwrap_or("(none supplied)")),
                     safe(&item.message.body),
@@ -11806,6 +11806,7 @@ fn display_queue_at<B: Backend>(
                     view.keybindings.label("inbox_read"),
                     view.keybindings.label("inbox_handle"),
                     view.keybindings.label("inbox_handle_reply"),
+                    view.keybindings.label("workspace"),
                     view.keybindings.label("history")
                 )
             })
@@ -18035,6 +18036,43 @@ mod tests {
             view.update_inbox(page(&[9])?);
             assert_eq!(view.inbox[view.inbox_current].id, 9);
         }
+        Ok(())
+    }
+
+    #[test]
+    fn configured_workspace_key_preserves_queue_safety() -> Result<()> {
+        let mut view = View::new();
+        view.keybindings = serde_json::from_value(serde_json::json!({"workspace":"F6"}))?;
+        let mut item = request(None, 0);
+        item.id = 7;
+        view.update_request_page(RequestPage {
+            requests: vec![item],
+            next_offset: None,
+            newest_id: None,
+        });
+        assert!(matches!(view.key(key(KeyCode::Char('O'))), Action::None));
+        assert!(matches!(
+            view.key(key(KeyCode::F(6))),
+            Action::OpenWorkspace(_)
+        ));
+        view.request_review_required = true;
+        assert!(matches!(view.key(key(KeyCode::F(6))), Action::Redraw));
+        view.request_review_required = false;
+        view.inbox_view = true;
+        view.update_inbox(serde_json::from_value(serde_json::json!({"messages":[{
+            "id":9,"message":{"identity":"m9","channel":"team","sender":"a",
+            "target":{"kind":"participant","name":"operator"},"body":"hello"}
+        }],"next_offset":null}))?);
+        assert!(matches!(
+            view.key(key(KeyCode::F(6))),
+            Action::OpenWorkspace(_)
+        ));
+        view.connection_unavailable = true;
+        assert!(matches!(view.key(key(KeyCode::F(6))), Action::None));
+        view.connection_unavailable = false;
+        view.inbox_view = false;
+        view.notice_view = true;
+        assert!(matches!(view.key(key(KeyCode::F(6))), Action::None));
         Ok(())
     }
 

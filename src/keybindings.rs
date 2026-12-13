@@ -24,6 +24,7 @@ pub struct KeyBindings {
     inbox_handle_reply: Option<String>,
     inbox_read: Option<String>,
     inbox_filter: Option<String>,
+    workspace: Option<String>,
 }
 
 impl KeyBindings {
@@ -79,7 +80,7 @@ impl KeyBindings {
         Ok(config)
     }
 
-    fn entries(&self) -> [(&'static str, Option<&String>); 17] {
+    fn entries(&self) -> [(&'static str, Option<&String>); 18] {
         [
             ("inbox", self.inbox.as_ref()),
             ("notices", self.notices.as_ref()),
@@ -98,6 +99,7 @@ impl KeyBindings {
             ("inbox_handle_reply", self.inbox_handle_reply.as_ref()),
             ("inbox_read", self.inbox_read.as_ref()),
             ("inbox_filter", self.inbox_filter.as_ref()),
+            ("workspace", self.workspace.as_ref()),
         ]
     }
 
@@ -120,6 +122,7 @@ impl KeyBindings {
             "inbox_handle_reply" => self.inbox_handle_reply.as_deref().unwrap_or("A"),
             "inbox_read" => self.inbox_read.as_deref().unwrap_or("R"),
             "inbox_filter" => self.inbox_filter.as_deref().unwrap_or("U"),
+            "workspace" => self.workspace.as_deref().unwrap_or("O"),
             _ => "?",
         }
     }
@@ -140,6 +143,7 @@ impl KeyBindings {
                 || (action == "linked_reply" && inbox_view)
                 || (action == "defer" && !decision_view)
                 || (action == "dismiss" && (decision_view || inbox_view))
+                || (action == "workspace" && !(decision_view || inbox_view))
                 || (matches!(
                     action,
                     "inbox_reply"
@@ -168,6 +172,7 @@ impl KeyBindings {
                 "inbox_handle_reply" => 'A',
                 "inbox_read" => 'R',
                 "inbox_filter" => 'U',
+                "workspace" => 'O',
                 _ => continue,
             };
             if let Some(binding) = binding {
