@@ -1340,3 +1340,12 @@ operation has no submission identity, but its read/handled transitions are
 monotonic and can be retried unchanged. A read retry may legitimately return
 handled; the outbox validates the message ID, participant and compatible
 returned state before reporting acceptance. The retained file is not removed.
+
+Successful queue submissions now reset only the queue whose selected record is
+expected to leave: answers and resurfacing acknowledgments reload decisions,
+while notice dismissal reloads notices. Recipient-state updates leave decision
+and notice selections intact; deferral and importance changes retain the
+selected decision for refresh recovery. Returning to Notices reloads before
+allowing actions and restores the previous notice or searches for it if its
+page shifted. Background notice refreshes retain the same selection without
+replacing an unrelated status message.

@@ -3405,3 +3405,14 @@ locked offline binary suite passed 170 tests. This uses direct local storage,
 not the live outbox-send network path; interrupted send, remote and
 representative agent acceptance remain unverified in this loopback-denied
 session. T-099 and T-142 remain OPEN.
+
+### Queue selection after unrelated actions (2026-12-13)
+
+`queue_submission_preserves_unrelated_selections` passed for action
+classification, recipient-state updates, importance, deferral, answer and
+notice-dismissal effects. `hidden_notice_refresh_recovers_original_selection`
+passed for a shifted background page, status preservation, notice reentry,
+loading guard and selection recovery. All 172 locked offline binary tests
+passed. Live action receipts, terminal view switching, concurrent page changes
+and representative operator acceptance remain unverified in this
+loopback-denied session; T-099, T-101 and T-156 remain OPEN.

@@ -4116,6 +4116,7 @@ struct View {
     notice_select_last: Option<bool>,
     notice_fallback_id: Option<i64>,
     notice_selection_scan: Option<(i64, usize)>,
+    notice_reenter_id: Option<i64>,
     inbox_view: bool,
     inbox_pending: bool,
     inbox_loaded: bool,
@@ -4797,8 +4798,12 @@ impl View {
         } else {
             self.notice_view = !self.notice_view;
         }
-        if self.notice_selection_scan.is_none() {
-            self.reset_notice_page();
+        if self.notice_view && self.notice_selection_scan.is_some() {
+            self.status = Some(FINDING_NOTICE.into());
+            self.status_expires = None;
+        } else if self.notice_view {
+            self.notice_reenter_id = self.notices.get(self.notice_current).map(|item| item.id);
+            self.notice_loaded = false;
         }
     }
 
@@ -4892,6 +4897,7 @@ impl View {
             notice_select_last: None,
             notice_fallback_id: None,
             notice_selection_scan: None,
+            notice_reenter_id: None,
             inbox_view: false,
             inbox_pending: false,
             inbox_loaded: false,
@@ -5089,6 +5095,28 @@ impl View {
         changed || next_changed || !was_loaded || arrival_changed
     }
     fn update_notices(&mut self, page: NoticePage) -> bool {
+        if let Some(id) = self.notice_reenter_id.take() {
+            if let Some(index) = page.notices.iter().position(|item| item.id == id) {
+                self.notice_current = index;
+                self.notices = page.notices;
+                self.notice_next = page.next_offset;
+                self.notice_loaded = true;
+                self.notice_select_last = None;
+                return true;
+            }
+            self.notice_selection_scan = Some((id, 0));
+            self.notice_offset = 0;
+            self.notice_previous.clear();
+            self.notice_next = None;
+            self.notice_loaded = false;
+            self.notice_select_last = None;
+            self.notice_fallback_id = None;
+            if self.notice_view {
+                self.status = Some(FINDING_NOTICE.into());
+                self.status_expires = None;
+            }
+            return true;
+        }
         if let Some((id, pages)) = self.notice_selection_scan {
             if let Some(index) = page.notices.iter().position(|item| item.id == id) {
                 self.notice_selection_scan = None;
@@ -5113,15 +5141,14 @@ impl View {
             self.notice_selection_scan = None;
             self.reset_notice_page();
             self.notice_review_required = true;
-            self.status =
-                Some("Selected notice not found; review selection and press Enter".into());
+            if self.notice_view {
+                self.status =
+                    Some("Selected notice not found; review selection and press Enter".into());
+                self.status_expires = None;
+            }
             return true;
         }
-        if self.notice_view
-            && self.notice_loaded
-            && !page.notices.is_empty()
-            && self.wrap_scan.is_none()
-        {
+        if self.notice_loaded && !page.notices.is_empty() && self.wrap_scan.is_none() {
             if let Some(id) = self
                 .notices
                 .get(self.notice_current)
@@ -5135,8 +5162,10 @@ impl View {
                     self.notice_loaded = false;
                     self.notice_select_last = None;
                     self.notice_fallback_id = None;
-                    self.status = Some(FINDING_NOTICE.into());
-                    self.status_expires = None;
+                    if self.notice_view {
+                        self.status = Some(FINDING_NOTICE.into());
+                        self.status_expires = None;
+                    }
                     return true;
                 }
             }
@@ -5174,14 +5203,15 @@ impl View {
         let fallback_id = self.notice_fallback_id.take();
         let fallback =
             fallback_id.and_then(|id| page.notices.iter().position(|item| item.id == id));
-        if self.notice_view
-            && ((fallback_id.is_some() && fallback.is_none())
-                || (self.notice_loaded && previous.is_some() && page.notices.is_empty()))
+        if (fallback_id.is_some() && fallback.is_none())
+            || (self.notice_loaded && previous.is_some() && page.notices.is_empty())
         {
             self.notice_review_required = true;
-            self.status =
-                Some("Selected notice not found; review selection and press Enter".into());
-            self.status_expires = None;
+            if self.notice_view {
+                self.status =
+                    Some("Selected notice not found; review selection and press Enter".into());
+                self.status_expires = None;
+            }
         }
         let current = match (fallback, self.notice_select_last.take()) {
             (Some(index), _) => index,
@@ -5209,6 +5239,7 @@ impl View {
         self.notice_select_last = Some(false);
         self.notice_fallback_id = None;
         self.notice_selection_scan = None;
+        self.notice_reenter_id = None;
         self.notice_current = 0;
         self.notice_page = 0;
     }
@@ -8417,6 +8448,45 @@ enum Action {
     Submit(Operation),
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum SubmissionKind {
+    Composed,
+    Notice,
+    Defer,
+    ResurfacingAck,
+    Answer,
+    Importance,
+    Other,
+}
+
+impl SubmissionKind {
+    fn for_operation(operation: &Operation) -> Self {
+        match operation {
+            Operation::DismissNotice { .. } => Self::Notice,
+            Operation::DeferDecision { .. } => Self::Defer,
+            Operation::AcknowledgeResurfacing { .. } => Self::ResurfacingAck,
+            Operation::Answer { .. } | Operation::AnswerCustom { .. } => Self::Answer,
+            Operation::SetImportance { .. } => Self::Importance,
+            _ => Self::Other,
+        }
+    }
+}
+
+impl View {
+    fn finish_queue_submission(&mut self, kind: SubmissionKind, response: &serde_json::Value) {
+        self.refresh_after_handled_message(response);
+        match kind {
+            SubmissionKind::Answer | SubmissionKind::ResurfacingAck => {
+                self.reset_selection();
+                self.reset_request_page();
+            }
+            SubmissionKind::Importance => self.priority_edit = false,
+            SubmissionKind::Notice => self.reset_notice_page(),
+            _ => {}
+        }
+    }
+}
+
 pub async fn terminal(address: &str, stale_after: u64) -> Result<()> {
     let keybindings = crate::keybindings::KeyBindings::load()?;
     // Register handlers before entering raw mode, so ordinary termination
@@ -8455,7 +8525,7 @@ pub async fn terminal(address: &str, stale_after: u64) -> Result<()> {
     let mut generation = 0u64;
     let mut refresh: Option<tokio::task::JoinHandle<_>> = None;
     let mut submission: Option<
-        tokio::task::JoinHandle<(bool, bool, bool, bool, Result<serde_json::Value>)>,
+        tokio::task::JoinHandle<(SubmissionKind, Result<serde_json::Value>)>,
     > = None;
     let mut resurfacing_deadline: Option<Instant> = None;
     let mut history_task: Option<tokio::task::JoinHandle<_>> = None;
@@ -8927,7 +8997,11 @@ pub async fn terminal(address: &str, stale_after: u64) -> Result<()> {
                 submission = None;
                 view.busy = false;
                 view.status_expires = None;
-                let (is_instruction, is_notice, is_defer, is_resurfacing_ack, result) = result.map_err(|error| crate::error::AppError::Task(error.to_string()))?;
+                let (kind, result) = result.map_err(|error| crate::error::AppError::Task(error.to_string()))?;
+                let is_instruction = kind == SubmissionKind::Composed;
+                let is_notice = kind == SubmissionKind::Notice;
+                let is_defer = kind == SubmissionKind::Defer;
+                let is_resurfacing_ack = kind == SubmissionKind::ResurfacingAck;
                 if view.grant_submitting {
                     view.grant_submitting = false;
                     match result {
@@ -8977,7 +9051,7 @@ pub async fn terminal(address: &str, stale_after: u64) -> Result<()> {
                     }
                 } else {
                     match result {
-                        Ok(response) => { if is_defer { view.defer_retry = None; } if is_resurfacing_ack { view.resurfacing_retry = None; } view.refresh_after_handled_message(&response); view.status = Some(if is_notice { "Notice dismissed".into() } else if is_defer { "Decision deferred; notice recorded".into() } else if is_resurfacing_ack { "Resurfacing acknowledged; decision remains pending".into() } else if response.get("participant").and_then(serde_json::Value::as_str) == Some("operator") && response.get("state").and_then(serde_json::Value::as_str).is_some_and(|state| matches!(state, "read" | "handled")) { format!("Message recorded as {}", response["state"].as_str().expect("validated message state")) } else { "Action accepted".into() }); view.status_expires = Some(Instant::now() + Duration::from_secs(4)); if !is_notice { view.reset_selection(); view.reset_request_page(); } view.reset_notice_page(); }
+                        Ok(response) => { if is_defer { view.defer_retry = None; } if is_resurfacing_ack { view.resurfacing_retry = None; } view.finish_queue_submission(kind, &response); view.status = Some(if is_notice { "Notice dismissed".into() } else if is_defer { "Decision deferred; notice recorded".into() } else if is_resurfacing_ack { "Resurfacing acknowledged; decision remains pending".into() } else if response.get("participant").and_then(serde_json::Value::as_str) == Some("operator") && response.get("state").and_then(serde_json::Value::as_str).is_some_and(|state| matches!(state, "read" | "handled")) { format!("Message recorded as {}", response["state"].as_str().expect("validated message state")) } else { "Action accepted".into() }); view.status_expires = Some(Instant::now() + Duration::from_secs(4));  }
                         Err(error) => { if is_defer && rejection(&error) { view.defer_retry = None; } if is_resurfacing_ack && rejection(&error) { view.resurfacing_retry = None; } view.status = Some(if rejection(&error) { format!("Rejected: {error}; inspect current state") } else if is_defer { format!("Unconfirmed deferral: {error}; U retries the same action") } else if is_resurfacing_ack { format!("Unconfirmed acknowledgment: {error}; A retries the same action") } else { format!("Unconfirmed: {error}; check state before retry") }); }
                     }
                 }
@@ -9256,7 +9330,7 @@ pub async fn terminal(address: &str, stale_after: u64) -> Result<()> {
                         display(&mut screen, &mut view)?;
                         let address = address.to_owned();
                         submission = Some(tokio::spawn(async move {
-                            (true, false, false, false, submit_checked(&address, &Operation::SendMessage { message, observe_listener: true }).await)
+                            (SubmissionKind::Composed, submit_checked(&address, &Operation::SendMessage { message, observe_listener: true }).await)
                         }));
                     },
                     Action::SendFollowup(operation) => {
@@ -9266,7 +9340,7 @@ pub async fn terminal(address: &str, stale_after: u64) -> Result<()> {
                         display(&mut screen, &mut view)?;
                         let address = address.to_owned();
                         submission = Some(tokio::spawn(async move {
-                            (true, false, false, false, submit_checked(&address, &operation).await)
+                            (SubmissionKind::Composed, submit_checked(&address, &operation).await)
                         }));
                     },
                     Action::SendCorrection(operation) => {
@@ -9276,7 +9350,7 @@ pub async fn terminal(address: &str, stale_after: u64) -> Result<()> {
                         display(&mut screen, &mut view)?;
                         let address = address.to_owned();
                         submission = Some(tokio::spawn(async move {
-                            (true, false, false, false, submit_checked(&address, &operation).await)
+                            (SubmissionKind::Composed, submit_checked(&address, &operation).await)
                         }));
                     },
                     Action::SendWork(work) => {
@@ -9286,7 +9360,7 @@ pub async fn terminal(address: &str, stale_after: u64) -> Result<()> {
                         display(&mut screen, &mut view)?;
                         let address = address.to_owned();
                         submission = Some(tokio::spawn(async move {
-                            (true, false, false, false, submit_checked(&address, &Operation::SubmitWork { work }).await)
+                            (SubmissionKind::Composed, submit_checked(&address, &Operation::SubmitWork { work }).await)
                         }));
                     },
                     Action::HandleReply(reply) => {
@@ -9296,7 +9370,7 @@ pub async fn terminal(address: &str, stale_after: u64) -> Result<()> {
                         display(&mut screen, &mut view)?;
                         let address = address.to_owned();
                         submission = Some(tokio::spawn(async move {
-                            (true, false, false, false, submit_checked(&address, &Operation::HandleMessage { identity: reply.identity, id: reply.request_id, participant: reply.sender, reply: Some(reply.body), observe_listener: true }).await)
+                            (SubmissionKind::Composed, submit_checked(&address, &Operation::HandleMessage { identity: reply.identity, id: reply.request_id, participant: reply.sender, reply: Some(reply.body), observe_listener: true }).await)
                         }));
                     },
                     Action::SendReply(reply) => {
@@ -9306,7 +9380,7 @@ pub async fn terminal(address: &str, stale_after: u64) -> Result<()> {
                         display(&mut screen, &mut view)?;
                         let address = address.to_owned();
                         submission = Some(tokio::spawn(async move {
-                            (true, false, false, false, submit_checked(&address, &Operation::ReplyMessage { reply, observe_listener: true }).await)
+                            (SubmissionKind::Composed, submit_checked(&address, &Operation::ReplyMessage { reply, observe_listener: true }).await)
                         }));
                     },
                     Action::Submit(operation) => {
@@ -9317,11 +9391,9 @@ pub async fn terminal(address: &str, stale_after: u64) -> Result<()> {
                         let address = address.to_owned();
                         view.approval_submitting = matches!(&operation, Operation::RevokeStandingApproval { .. });
                         view.grant_submitting = matches!(&operation, Operation::GrantStandingApproval { .. });
-                        let is_notice = matches!(&operation, Operation::DismissNotice { .. });
-                        let is_defer = matches!(&operation, Operation::DeferDecision { .. });
-                        let is_resurfacing_ack = matches!(&operation, Operation::AcknowledgeResurfacing { .. });
+                        let kind = SubmissionKind::for_operation(&operation);
                         submission = Some(tokio::spawn(async move {
-                            (false, is_notice, is_defer, is_resurfacing_ack, submit_checked(&address, &operation).await)
+                            (kind, submit_checked(&address, &operation).await)
                         }));
                     }
                 }
@@ -16652,6 +16724,150 @@ mod tests {
             .as_deref()
             .is_some_and(|s| s.contains("not found")));
         assert!(!view.inbox_loaded);
+        Ok(())
+    }
+
+    #[test]
+    fn queue_submission_preserves_unrelated_selections() -> Result<()> {
+        assert!(matches!(
+            SubmissionKind::for_operation(&Operation::Answer { id: 42, index: 0 }),
+            SubmissionKind::Answer
+        ));
+        assert!(matches!(
+            SubmissionKind::for_operation(&Operation::AnswerCustom {
+                id: 42,
+                value: "yes".into()
+            }),
+            SubmissionKind::Answer
+        ));
+        assert!(matches!(
+            SubmissionKind::for_operation(&Operation::AcknowledgeResurfacing {
+                id: 42,
+                identity: "ack".into()
+            }),
+            SubmissionKind::ResurfacingAck
+        ));
+        assert!(matches!(
+            SubmissionKind::for_operation(&Operation::DeferDecision {
+                id: 42,
+                identity: "defer".into()
+            }),
+            SubmissionKind::Defer
+        ));
+        assert!(matches!(
+            SubmissionKind::for_operation(&Operation::SetImportance {
+                id: 42,
+                importance: 3
+            }),
+            SubmissionKind::Importance
+        ));
+        assert!(matches!(
+            SubmissionKind::for_operation(&Operation::DismissNotice { id: 7 }),
+            SubmissionKind::Notice
+        ));
+        let mut view = View::new();
+        let mut second = request(None, 0);
+        second.id = 43;
+        view.update_request_page(RequestPage {
+            requests: vec![request(None, 0), second],
+            next_offset: Some(10),
+            newest_id: Some(43),
+        });
+        view.current = 1;
+        view.request_offset = 5;
+        view.request_previous = vec![0];
+        view.update_notices(serde_json::from_value(serde_json::json!({"notices":[
+            {"id":7,"notice":{"identity":"n7","agent":"a","work":"w","result":"done"},"dismissed":false},
+            {"id":8,"notice":{"identity":"n8","agent":"a","work":"w","result":"done"},"dismissed":false}
+        ],"next_offset":null}))?);
+        view.notice_current = 1;
+        view.notice_offset = 4;
+        view.notice_previous = vec![0];
+        let operation = Operation::SetMessageState {
+            id: 9,
+            participant: "operator".into(),
+            state: "read".into(),
+        };
+        view.finish_queue_submission(
+            SubmissionKind::for_operation(&operation),
+            &serde_json::json!({"id":9,"participant":"operator","state":"read"}),
+        );
+        assert_eq!(
+            (view.request_offset, view.current().map(|item| item.id)),
+            (5, Some(43))
+        );
+        assert_eq!(
+            (view.notice_offset, view.notices[view.notice_current].id),
+            (4, 8)
+        );
+        view.toggle_notices();
+        assert_eq!(
+            (view.notice_offset, view.notices[view.notice_current].id),
+            (4, 8)
+        );
+        view.toggle_notices();
+        view.priority_edit = true;
+        view.finish_queue_submission(SubmissionKind::Importance, &serde_json::json!({}));
+        assert!(!view.priority_edit);
+        assert_eq!(view.current().map(|item| item.id), Some(43));
+        view.finish_queue_submission(SubmissionKind::Defer, &serde_json::json!({}));
+        assert_eq!(view.current().map(|item| item.id), Some(43));
+        view.finish_queue_submission(SubmissionKind::Answer, &serde_json::json!({}));
+        assert!(!view.request_loaded);
+        assert_eq!(
+            (view.notice_offset, view.notices[view.notice_current].id),
+            (4, 8)
+        );
+        view.update_request_page(RequestPage {
+            requests: vec![request(None, 0)],
+            next_offset: None,
+            newest_id: None,
+        });
+        view.finish_queue_submission(SubmissionKind::Notice, &serde_json::json!({}));
+        assert_eq!(view.current().map(|item| item.id), Some(42));
+        assert!(!view.notice_loaded);
+        Ok(())
+    }
+
+    #[test]
+    fn hidden_notice_refresh_recovers_original_selection() -> Result<()> {
+        let page = |ids: &[i64], next| -> Result<NoticePage> {
+            Ok(serde_json::from_value(
+                serde_json::json!({"notices":ids.iter().map(|id| serde_json::json!({"id":id,"notice":{"identity":format!("n{id}"),"agent":"a","work":"w","result":"done"},"dismissed":false})).collect::<Vec<_>>(),"next_offset":next}),
+            )?)
+        };
+        let mut view = View::new();
+        view.notice_view = true;
+        view.update_notices(page(&[7, 8], Some(2))?);
+        view.notice_current = 1;
+        view.notice_offset = 2;
+        view.notice_previous = vec![0];
+        view.toggle_notices();
+        view.status = Some("Unrelated action completed".into());
+        view.update_notices(page(&[9], None)?);
+        assert_eq!(view.notice_selection_scan, Some((8, 0)));
+        assert_eq!(view.status.as_deref(), Some("Unrelated action completed"));
+        view.update_notices(page(&[7, 8], Some(2))?);
+        assert_eq!(view.notices[view.notice_current].id, 8);
+        view.toggle_notices();
+        assert_eq!(view.notices[view.notice_current].id, 8);
+        assert!(view.notice_selection_scan.is_none());
+        assert!(!view.notice_loaded);
+        assert!(matches!(view.key(key(KeyCode::Char('d'))), Action::Redraw));
+        view.update_notices(page(&[7, 8], Some(2))?);
+        assert!(view.notice_loaded);
+        assert!(matches!(
+            view.key(key(KeyCode::Char('d'))),
+            Action::Submit(Operation::DismissNotice { id: 8 })
+        ));
+        view.toggle_notices();
+        view.toggle_notices();
+        view.update_notices(page(&[9], None)?);
+        assert_eq!(view.notice_selection_scan, Some((8, 0)));
+        assert!(!view.notice_loaded);
+        view.update_notices(page(&[7, 8], None)?);
+        assert_eq!(view.notices[view.notice_current].id, 8);
+        assert!(view.notice_loaded);
         Ok(())
     }
 
