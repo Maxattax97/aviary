@@ -1322,3 +1322,10 @@ review fails explicitly on a page containing a record without revision
 metadata, rather than presenting an incomplete list or inventing an unseen state;
 earlier unaffected pages remain usable. No metadata is
 reconstructed automatically; this protects reads but does not repair the store.
+
+Notice reads detect a missing order-index entry in the same SQLite snapshot and
+report an incomplete index instead of silently omitting a retained notice or
+inventing its position. Open-only reads require the open-notice index; reads
+including dismissed notices require the full index. New swaps fail while an open
+entry is missing, while an identical retry of a previously committed swap still
+returns its original receipt. This detects but does not repair missing order data.

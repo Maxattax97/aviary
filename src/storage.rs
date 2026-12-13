@@ -1474,10 +1474,25 @@ impl Storage {
         Ok(json!({"id": id}))
     }
 
+    async fn ensure_notice_order(
+        tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+        include_dismissed: bool,
+    ) -> Result<()> {
+        let missing: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM completion_notices n LEFT JOIN notice_order o ON o.notice_id=n.id WHERE (? OR n.dismissed=0) AND o.notice_id IS NULL)")
+            .bind(include_dismissed).fetch_one(&mut **tx).await?;
+        if missing {
+            return Err(AppError::NoticeOrderIncomplete);
+        }
+        Ok(())
+    }
+
     async fn list_notices(&self, include_dismissed: bool) -> Result<Value> {
+        let mut tx = self.pool.begin().await?;
+        Self::ensure_notice_order(&mut tx, include_dismissed).await?;
         let rows: Vec<(i64, String, bool, Option<i64>)> = sqlx::query_as("SELECT n.id, n.payload, n.dismissed, n.received_at FROM completion_notices n JOIN notice_order o ON o.notice_id=n.id WHERE ? OR n.dismissed = 0 ORDER BY json_extract(n.payload, '$.priority') DESC, o.position, n.id")
-            .bind(include_dismissed).fetch_all(&self.pool).await?;
+            .bind(include_dismissed).fetch_all(&mut *tx).await?;
         let notices = rows.into_iter().map(|(id, payload, dismissed, received_at)| -> Result<Value> { Ok(json!({"id":id, "notice":serde_json::from_str::<CompletionNotice>(&payload)?, "dismissed":dismissed, "received_at":received_at})) }).collect::<Result<Vec<_>>>()?;
+        tx.commit().await?;
         Ok(json!({"notices":notices}))
     }
 
@@ -2750,8 +2765,11 @@ impl Storage {
         let Ok(sql_offset) = i64::try_from(offset) else {
             return Ok(page.finish("notices", false));
         };
+        let mut tx = self.pool.begin().await?;
+        Self::ensure_notice_order(&mut tx, include_dismissed).await?;
         let mut rows = sqlx::query_as::<_, (i64, String, bool, Option<i64>, Option<i64>, Option<i64>, i64)>("SELECT n.id, n.payload, n.dismissed, n.received_at, s.revision, s.seen_revision, o.version FROM completion_notices n LEFT JOIN operator_record_revisions s ON s.kind='notice' AND s.record_id=n.id JOIN notice_order o ON o.notice_id=n.id WHERE ? OR n.dismissed = 0 ORDER BY json_extract(n.payload, '$.priority') DESC, o.position, n.id LIMIT -1 OFFSET ?")
-            .bind(include_dismissed).bind(sql_offset).fetch(&self.pool);
+            .bind(include_dismissed).bind(sql_offset).fetch(&mut *tx);
+        let mut more = false;
         while let Some((
             id,
             payload,
@@ -2773,10 +2791,13 @@ impl Storage {
                 item["order_version"] = json!(order_version);
             }
             if !page.push(item)? {
-                return Ok(page.finish("notices", true));
+                more = true;
+                break;
             }
         }
-        Ok(page.finish("notices", false))
+        drop(rows);
+        tx.commit().await?;
+        Ok(page.finish("notices", more))
     }
 
     async fn list_page(

@@ -29,6 +29,7 @@ impl Storage {
         let inserted = sqlx::query("INSERT INTO submission_keys(identity, kind, payload) VALUES (?, 'swap_notices', ?) ON CONFLICT(identity) DO NOTHING")
             .bind(&identity).bind(&payload).execute(&mut *tx).await?.rows_affected() == 1;
         if inserted {
+            Self::ensure_notice_order(&mut tx, false).await?;
             let read = |id| {
                 sqlx::query_as::<_, (i64, i64, Option<i64>)>(
                 "SELECT o.position, o.version, json_extract(n.payload, '$.priority') FROM completion_notices n JOIN notice_order o ON o.notice_id=n.id WHERE n.id=? AND n.dismissed=0"
@@ -66,6 +67,102 @@ impl Storage {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn incomplete_notice_order_is_reported_without_losing_retry_or_records(
+    ) -> std::result::Result<(), Box<dyn std::error::Error>> {
+        let dir = std::env::temp_dir().join(format!(
+            "aviary-incomplete-notice-order-{}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&dir)?;
+        let path = dir.join("state.sqlite");
+        let database = path.to_str().ok_or("invalid path")?;
+        let db = Storage::open(database).await?;
+        let mut ids = Vec::new();
+        for index in 0..3 {
+            let notice = serde_json::from_value(
+                json!({"identity":format!("index-notice-{index}"),"agent":"a","work":"w","result":"done"}),
+            )?;
+            ids.push(
+                db.submit_notice(notice).await?["id"]
+                    .as_i64()
+                    .ok_or("notice id")?,
+            );
+        }
+        let receipt = db
+            .swap_notices(ids[0], 0, ids[1], 0, "prior-swap".into())
+            .await?;
+        let removed: (i64, i64) =
+            sqlx::query_as("SELECT position,version FROM notice_order WHERE notice_id=?")
+                .bind(ids[2])
+                .fetch_one(&db.pool)
+                .await?;
+        sqlx::query("DELETE FROM notice_order WHERE notice_id=?")
+            .bind(ids[2])
+            .execute(&db.pool)
+            .await?;
+        assert!(matches!(
+            db.list_notices(false).await,
+            Err(AppError::NoticeOrderIncomplete)
+        ));
+        assert!(matches!(
+            db.notices_page(false, 0, true, true).await,
+            Err(AppError::NoticeOrderIncomplete)
+        ));
+        assert_eq!(
+            db.swap_notices(ids[0], 0, ids[1], 0, "prior-swap".into())
+                .await?,
+            receipt
+        );
+        assert!(matches!(
+            db.swap_notices(ids[0], 1, ids[1], 1, "blocked-swap".into())
+                .await,
+            Err(AppError::NoticeOrderIncomplete)
+        ));
+        let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM completion_notices")
+            .fetch_one(&db.pool)
+            .await?;
+        assert_eq!(count, 3);
+        sqlx::query("INSERT INTO notice_order(notice_id,position,version) VALUES (?,?,?)")
+            .bind(ids[2])
+            .bind(removed.0)
+            .bind(removed.1)
+            .execute(&db.pool)
+            .await?;
+        db.swap_notices(ids[0], 1, ids[1], 1, "blocked-swap".into())
+            .await?;
+        assert_eq!(
+            db.notices_page(false, 0, true, true).await?["notices"]
+                .as_array()
+                .ok_or("notices")?
+                .len(),
+            3
+        );
+        db.dismiss_notice(ids[2]).await?;
+        sqlx::query("DELETE FROM notice_order WHERE notice_id=?")
+            .bind(ids[2])
+            .execute(&db.pool)
+            .await?;
+        assert_eq!(
+            db.notices_page(false, 0, true, true).await?["notices"]
+                .as_array()
+                .ok_or("open notices")?
+                .len(),
+            2
+        );
+        assert!(matches!(
+            db.notices_page(true, 0, true, true).await,
+            Err(AppError::NoticeOrderIncomplete)
+        ));
+        assert!(matches!(
+            db.list_notices(true).await,
+            Err(AppError::NoticeOrderIncomplete)
+        ));
+        db.pool.close().await;
+        std::fs::remove_dir_all(dir)?;
+        Ok(())
+    }
 
     #[tokio::test]
     async fn migration_failure_rolls_back_and_retains_notices(

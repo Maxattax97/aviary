@@ -3373,3 +3373,14 @@ kind-and-ID ordering, cursor boundaries, audience exclusion and reopening.
 This is local storage evidence; live protocol, terminal and representative
 operator acceptance remain unverified in the loopback-denied session. T-129
 remains OPEN.
+
+### Incomplete notice order index (2026-12-13)
+
+`incomplete_notice_order_is_reported_without_losing_retry_or_records` passed
+with a removed order row in a disposable SQLite database: ordered reads and new
+swaps reported the incomplete index, retained notices and an old swap retry
+remained intact, and the failed new swap succeeded after restoring the exact
+index entry. A missing dismissed entry affected full-history reads but not the
+open-only page. All 168 locked offline binary tests passed. Live service,
+concurrent processes, OS-crash and representative acceptance remain unverified;
+T-148 and T-156 remain OPEN.
