@@ -3436,3 +3436,9 @@ this environment denies loopback socket creation.
 pending inbox is hidden or reentering, and preservation of the all-messages view.
 The locked offline binary suite passed 175 tests. Live receipt timing, PTY and
 operator acceptance remain unverified because loopback socket creation is denied.
+
+2026-12-13: In-memory terminal coverage exercises a decision page shifting
+while Inbox or Notices is visible, identity recovery, failed recovery review,
+and preservation of unrelated status. The locked offline binary suite passed
+176 tests. Live refresh timing, PTY and operator acceptance remain unverified
+because this environment denies loopback socket creation.

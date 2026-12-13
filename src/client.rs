@@ -4792,6 +4792,19 @@ impl View {
         }
     }
 
+    fn show_decision_recovery_status(&mut self) {
+        if !self.inbox_view && !self.notice_view {
+            if self.request_selection_scan.is_some() {
+                self.status = Some(FINDING_DECISION.into());
+                self.status_expires = None;
+            } else if self.request_review_required {
+                self.status =
+                    Some("Selected decision not found; review selection and press Enter".into());
+                self.status_expires = None;
+            }
+        }
+    }
+
     fn toggle_notices(&mut self) {
         if self.inbox_view {
             self.inbox_view = false;
@@ -4806,6 +4819,7 @@ impl View {
             self.notice_reenter_id = self.notices.get(self.notice_current).map(|item| item.id);
             self.notice_loaded = false;
         }
+        self.show_decision_recovery_status();
     }
 
     fn toggle_inbox(&mut self) {
@@ -4823,6 +4837,7 @@ impl View {
             self.inbox_loaded = false;
             self.inbox_page = 0;
         }
+        self.show_decision_recovery_status();
     }
 
     fn selected_index(&self) -> usize {
@@ -5050,16 +5065,14 @@ impl View {
             }
             self.reset_request_page();
             self.request_review_required = true;
-            self.status =
-                Some("Selected decision not found; review selection and press Enter".into());
+            if !self.inbox_view && !self.notice_view {
+                self.status =
+                    Some("Selected decision not found; review selection and press Enter".into());
+                self.status_expires = None;
+            }
             return true;
         }
-        if !self.inbox_view
-            && !self.notice_view
-            && self.request_loaded
-            && !self.editing
-            && self.wrap_scan.is_none()
-        {
+        if self.request_loaded && !self.editing && self.wrap_scan.is_none() {
             if let Some(id) = self.current().map(|item| item.id) {
                 if !page.requests.iter().any(|item| item.id == id) {
                     self.request_selection_scan = Some((id, 0));
@@ -5068,8 +5081,10 @@ impl View {
                     self.request_next = None;
                     self.request_loaded = false;
                     self.request_select_last = None;
-                    self.status = Some(FINDING_DECISION.into());
-                    self.status_expires = None;
+                    if !self.inbox_view && !self.notice_view {
+                        self.status = Some(FINDING_DECISION.into());
+                        self.status_expires = None;
+                    }
                     return true;
                 }
             }
@@ -17519,6 +17534,52 @@ mod tests {
         });
         assert_eq!(view.current().map(|item| item.id), Some(43));
         assert!(!view.draft_request_missing);
+    }
+
+    #[test]
+    fn hidden_decision_refresh_preserves_selection_and_other_status() {
+        let page = |ids: &[i64], next| RequestPage {
+            requests: ids
+                .iter()
+                .map(|id| {
+                    let mut item = request(None, 0);
+                    item.id = *id;
+                    item
+                })
+                .collect(),
+            next_offset: next,
+            newest_id: None,
+        };
+        for inbox in [false, true] {
+            let mut view = View::new();
+            view.update_request_page(page(&[7, 8], None));
+            view.current = 1;
+            if inbox {
+                view.toggle_inbox();
+            } else {
+                view.toggle_notices();
+            }
+            view.status = Some("Other queue status".into());
+            view.update_request_page(page(&[7, 9], None));
+            assert_eq!(view.request_selection_scan, Some((8, 0)));
+            assert_eq!(view.status.as_deref(), Some("Other queue status"));
+            view.update_request_page(page(&[7, 8], None));
+            assert_eq!(view.current().map(|item| item.id), Some(8));
+            assert_eq!(view.status.as_deref(), Some("Other queue status"));
+            view.update_request_page(page(&[9], None));
+            view.update_request_page(page(&[9], None));
+            assert!(view.request_review_required);
+            assert_eq!(view.status.as_deref(), Some("Other queue status"));
+            if inbox {
+                view.toggle_inbox();
+            } else {
+                view.toggle_notices();
+            }
+            assert!(view
+                .status
+                .as_deref()
+                .is_some_and(|s| s.contains("review selection")));
+        }
     }
 
     #[test]

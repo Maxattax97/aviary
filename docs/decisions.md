@@ -1361,3 +1361,7 @@ an explicit filter change or acknowledged removal clears pending reentry intent.
 An acknowledged handling receipt invalidates the matching selected pending
 inbox message even when another view is active or inbox reentry is loading.
 The all-messages view retains the handled message and its selection.
+
+Decision refreshes retain the selected identity even while another queue is
+visible. Background recovery leaves that queue's status intact; returning to
+Decisions surfaces an ongoing search or the required replacement review.
