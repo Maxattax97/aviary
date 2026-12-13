@@ -5353,8 +5353,7 @@ impl View {
         self.inbox_page = 0;
     }
     fn refresh_after_handled_message(&mut self, response: &serde_json::Value) {
-        if self.inbox_view
-            && self.inbox_pending
+        if self.inbox_pending
             && response
                 .get("participant")
                 .and_then(serde_json::Value::as_str)
@@ -16957,6 +16956,49 @@ mod tests {
         assert!(!view.inbox_loaded);
         assert!(view.inbox_selection_scan.is_none());
         assert!(view.inbox_pending);
+        Ok(())
+    }
+
+    #[test]
+    fn handled_receipt_resets_hidden_or_reentering_pending_inbox() -> Result<()> {
+        let page = || -> Result<InboxPage> {
+            Ok(serde_json::from_value(serde_json::json!({
+                "messages": [{"id": 7, "message": {"identity": "m7", "channel": "team",
+                "sender": "a", "target": {"kind": "participant", "name": "operator"},
+                "body": "hello"}}], "next_offset": null
+            }))?)
+        };
+        let receipt = serde_json::json!({"id": 7, "participant": "operator", "state": "handled"});
+        for reenter in [false, true] {
+            let mut view = View::new();
+            view.inbox_view = true;
+            view.inbox_pending = true;
+            view.update_inbox(page()?);
+            view.toggle_inbox();
+            if reenter {
+                view.toggle_inbox();
+                assert_eq!(view.inbox_reenter_id, Some(7));
+            }
+            view.refresh_after_handled_message(&receipt);
+            assert!(!view.inbox_loaded);
+            assert!(view.inbox_reenter_id.is_none());
+            assert!(view.inbox_selection_scan.is_none());
+            if !reenter {
+                view.toggle_inbox();
+            }
+            view.update_inbox(serde_json::from_value(serde_json::json!({
+                "messages": [], "next_offset": null
+            }))?);
+            assert!(view.inbox_loaded);
+            assert!(!view.inbox_review_required);
+        }
+        let mut all = View::new();
+        all.inbox_view = true;
+        all.inbox_pending = false;
+        all.update_inbox(page()?);
+        all.toggle_inbox();
+        all.refresh_after_handled_message(&receipt);
+        assert!(all.inbox_loaded);
         Ok(())
     }
 

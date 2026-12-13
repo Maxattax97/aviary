@@ -3431,3 +3431,8 @@ action blocking while loading, and an explicit filter change. The full offline
 binary suite passed (174 tests): `CCACHE_DISABLE=1 cargo test --locked --offline
 --bin aviary -- --test-threads=1`. Live service and PTY acceptance remain open;
 this environment denies loopback socket creation.
+
+2026-12-13: In-memory terminal tests cover a matching handling receipt while the
+pending inbox is hidden or reentering, and preservation of the all-messages view.
+The locked offline binary suite passed 175 tests. Live receipt timing, PTY and
+operator acceptance remain unverified because loopback socket creation is denied.

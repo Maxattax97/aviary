@@ -1357,3 +1357,7 @@ reset after an acknowledged dismissal does not resurrect the dismissed item.
 Returning to Inbox reloads before message actions and retains the selected
 message identity. If its page shifted, the terminal searches for that identity;
 an explicit filter change or acknowledged removal clears pending reentry intent.
+
+An acknowledged handling receipt invalidates the matching selected pending
+inbox message even when another view is active or inbox reentry is loading.
+The all-messages view retains the handled message and its selection.
