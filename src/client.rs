@@ -4537,6 +4537,18 @@ impl View {
             self.notice_next = None;
             return true;
         }
+        // A larger concurrent removal can move the selected notice past more
+        // than one page. Continue toward the start before choosing a fallback.
+        if self
+            .notice_fallback_id
+            .is_some_and(|id| !page.notices.iter().any(|notice| notice.id == id))
+            && self.notice_offset > 0
+        {
+            self.notice_offset = self.notice_previous.pop().unwrap_or(0);
+            self.notice_loaded = false;
+            self.notice_next = None;
+            return true;
+        }
         let changed = !self.notice_loaded
             || self.notices != page.notices
             || self.notice_next != page.next_offset;
@@ -14681,6 +14693,40 @@ mod tests {
         assert!(matches!(
             view.key(key(KeyCode::Char('d'))),
             Action::Submit(Operation::DismissNotice { id: 9 })
+        ));
+        Ok(())
+    }
+
+    #[test]
+    fn notice_fallback_searches_multiple_prior_pages() -> Result<()> {
+        let page = |ids: &[i64]| -> Result<NoticePage> {
+            Ok(serde_json::from_value(serde_json::json!({
+                "notices": ids.iter().map(|id| serde_json::json!({
+                    "id": id, "notice": {"identity": format!("n{id}"),
+                    "agent": "a", "work": "work", "result": "done"},
+                    "dismissed": false
+                })).collect::<Vec<_>>(), "next_offset": null
+            }))?)
+        };
+        let mut view = View::new();
+        view.notice_view = true;
+        view.notice_offset = 20;
+        view.notice_previous = vec![0, 10];
+        view.update_notices(page(&[21, 22])?);
+        view.notice_current = 1;
+        view.update_notices(page(&[])?);
+        view.update_notices(page(&[30, 31])?);
+        assert_eq!(view.notice_offset, 0);
+        assert!(!view.notice_loaded);
+        assert!(!matches!(
+            view.key(key(KeyCode::Char('d'))),
+            Action::Submit(_)
+        ));
+        view.update_notices(page(&[22, 23])?);
+        assert_eq!(view.notices[view.notice_current].id, 22);
+        assert!(matches!(
+            view.key(key(KeyCode::Char('d'))),
+            Action::Submit(Operation::DismissNotice { id: 22 })
         ));
         Ok(())
     }

@@ -1147,3 +1147,9 @@ The V2 inspection-state prototype uses a separate terminal review opened with `!
 The review can request only unseen and changed records; filtering happens before cursor paging. A marked item may leave that view, and an emptied later page returns to the first page. The unfiltered view and old request shape remain available. Filtered responses explicitly confirm the filter; clients reject an older service's unconfirmed response.
 
 The terminal validates seen-mark receipts against their current and seen revisions. If a record changes after the displayed snapshot, it reports that the latest version needs inspection; malformed or failed receipts are reported as unconfirmed in history as well as primary views. A delayed mark never promotes an unseen revision.
+
+For SYS-147, when an emptied notice page forces a fallback, search earlier
+visited pages for the selected notice before choosing a replacement. Keep notice
+actions disabled while the fallback page is loading. If the notice is no longer
+found by the first page, retain the existing fallback selection behavior; this
+is not a snapshot across concurrent changes.

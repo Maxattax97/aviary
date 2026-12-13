@@ -2994,3 +2994,13 @@ A deterministic inherited-descriptor test failed before explicit unlock and pass
 ### Seen-mark race feedback (SYS-120, 2026-12-12)
 
 `tests/seen_race_terminal.py` forced a decision update between snapshot and mark and verified the old revision remains changed and the terminal reports it; a mismatched receipt was reported unconfirmed in history. `tests/operator_review_terminal.py`, `tests/seen_history_terminal.py`, the serialized locked Rust suite, `tests/terminal_pty.py` and `tests/skill_smoke.py` passed locally. Other record kinds, remote and representative acceptance remain open.
+
+### Multi-page notice fallback (2026-12-13)
+
+`notice_fallback_searches_multiple_prior_pages` passed: after a selected notice
+moves back two pages, loading prevents dismissal until the selected ID is found.
+The offline locked binary suite passed 136 tests and the locked binary build
+passed. `tests/terminal_pty.py` and `tests/skill_smoke.py` stopped before service
+startup because socket creation returned EPERM. Live refresh, concurrent page
+changes, remote operation and representative acceptance remain unverified;
+T-156 remains OPEN.
