@@ -23,6 +23,7 @@ pub struct KeyBindings {
     inbox_handle: Option<String>,
     inbox_handle_reply: Option<String>,
     inbox_read: Option<String>,
+    inbox_filter: Option<String>,
 }
 
 impl KeyBindings {
@@ -78,7 +79,7 @@ impl KeyBindings {
         Ok(config)
     }
 
-    fn entries(&self) -> [(&'static str, Option<&String>); 16] {
+    fn entries(&self) -> [(&'static str, Option<&String>); 17] {
         [
             ("inbox", self.inbox.as_ref()),
             ("notices", self.notices.as_ref()),
@@ -96,6 +97,7 @@ impl KeyBindings {
             ("inbox_handle", self.inbox_handle.as_ref()),
             ("inbox_handle_reply", self.inbox_handle_reply.as_ref()),
             ("inbox_read", self.inbox_read.as_ref()),
+            ("inbox_filter", self.inbox_filter.as_ref()),
         ]
     }
 
@@ -117,6 +119,7 @@ impl KeyBindings {
             "inbox_handle" => self.inbox_handle.as_deref().unwrap_or("D"),
             "inbox_handle_reply" => self.inbox_handle_reply.as_deref().unwrap_or("A"),
             "inbox_read" => self.inbox_read.as_deref().unwrap_or("R"),
+            "inbox_filter" => self.inbox_filter.as_deref().unwrap_or("U"),
             _ => "?",
         }
     }
@@ -139,7 +142,11 @@ impl KeyBindings {
                 || (action == "dismiss" && (decision_view || inbox_view))
                 || (matches!(
                     action,
-                    "inbox_reply" | "inbox_handle" | "inbox_handle_reply" | "inbox_read"
+                    "inbox_reply"
+                        | "inbox_handle"
+                        | "inbox_handle_reply"
+                        | "inbox_read"
+                        | "inbox_filter"
                 ) && !inbox_view)
             {
                 continue;
@@ -160,6 +167,7 @@ impl KeyBindings {
                 "inbox_handle" => 'D',
                 "inbox_handle_reply" => 'A',
                 "inbox_read" => 'R',
+                "inbox_filter" => 'U',
                 _ => continue,
             };
             if let Some(binding) = binding {

@@ -1368,3 +1368,7 @@ Decisions surfaces an ongoing search or the required replacement review.
 
 A last-page search suppresses identity recovery only for its own queue. Other
 queues continue to protect their selections during independent refreshes.
+
+The optional `inbox_filter` binding replaces the unhandled inbox toggle with a
+unique configured function key; the help screen displays its current binding.
+It applies only in the inbox and leaves the default `U` when unconfigured.

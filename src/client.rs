@@ -10248,7 +10248,7 @@ Projects: managed records with status and priority, possibly linked to decisions
 Shared work: claimable queue items; multiple agents may contribute
 Independent work: reported work outside projects and the shared queue
 {} search retained records
-Inbox: Tab focus; U toggles unhandled; O opens workspace; arrows move; S mark seen; {} read; {} handled; {} handle with reply; {} reply
+Inbox: Tab focus; {} toggles unhandled; O opens workspace; arrows move; S mark seen; {} read; {} handled; {} handle with reply; {} reply
 Notices: Tab focus; arrows move; S mark seen; {} dismiss; {} Reply
 History: {} selected; {} lookup; 1-3 sections; 4 recipients/corrections; 5 timeline; V record; S seen
 Decision history: C corrects the original answer without undoing it
@@ -10257,7 +10257,7 @@ Instruction: Enter sends; Ctrl-N newline; Ctrl-X editor; Ctrl-W transcribe; Shif
 Reply: Enter continues/confirms; Esc cancels
 Custom: Enter submits; Ctrl-X editor; Ctrl-W transcribe; Shift-arrows select; Ctrl-O suspends/resumes
 ? opens help outside text entry
-! inspection states; Ctrl-G opens help anywhere; Ctrl-C quits", view.keybindings.label("linked_reply"), view.keybindings.label("filter"), view.keybindings.label("defer"), view.keybindings.label("resurfacing"), view.keybindings.label("defer"), view.keybindings.label("inbox"), view.keybindings.label("notices"), view.keybindings.label("compose"), view.keybindings.label("overview"), view.keybindings.label("search"), view.keybindings.label("inbox_read"), view.keybindings.label("inbox_handle"), view.keybindings.label("inbox_handle_reply"), view.keybindings.label("inbox_reply"), view.keybindings.label("dismiss"), view.keybindings.label("linked_reply"), view.keybindings.label("history"), view.keybindings.label("lookup"));
+! inspection states; Ctrl-G opens help anywhere; Ctrl-C quits", view.keybindings.label("linked_reply"), view.keybindings.label("filter"), view.keybindings.label("defer"), view.keybindings.label("resurfacing"), view.keybindings.label("defer"), view.keybindings.label("inbox"), view.keybindings.label("notices"), view.keybindings.label("compose"), view.keybindings.label("overview"), view.keybindings.label("search"), view.keybindings.label("inbox_filter"), view.keybindings.label("inbox_read"), view.keybindings.label("inbox_handle"), view.keybindings.label("inbox_handle_reply"), view.keybindings.label("inbox_reply"), view.keybindings.label("dismiss"), view.keybindings.label("linked_reply"), view.keybindings.label("history"), view.keybindings.label("lookup"));
         view.rendered = Some(draw_with_selection(
             screen,
             view.mouse_selection.clone(),
@@ -18042,7 +18042,7 @@ mod tests {
     fn configured_inbox_actions_keep_review_and_reply_semantics() -> Result<()> {
         let mut view = View::new();
         view.keybindings = serde_json::from_value(serde_json::json!({
-            "inbox_reply":"F1", "inbox_handle":"F2", "inbox_handle_reply":"F3", "inbox_read":"F4"
+            "inbox_reply":"F1", "inbox_handle":"F2", "inbox_handle_reply":"F3", "inbox_read":"F4", "inbox_filter":"F5"
         }))?;
         view.inbox_view = true;
         view.update_inbox(serde_json::from_value(serde_json::json!({"messages":[{
@@ -18100,11 +18100,15 @@ mod tests {
         assert!(detail.contains("F2 handled") && detail.contains("F3 handle with reply"));
         assert!(detail.contains("F1 reply"));
         assert!(detail.contains("F4 read"));
+        assert!(matches!(view.key(key(KeyCode::Char('U'))), Action::None));
+        assert!(matches!(view.key(key(KeyCode::F(5))), Action::ReloadInbox));
+        assert!(view.inbox_pending);
         view.help = true;
         display(&mut screen, &mut view)?;
         let help = rendered(&screen);
         assert!(
-            help.contains("F4 read")
+            help.contains("F5 toggles unhandled")
+                && help.contains("F4 read")
                 && help.contains("F2 handled")
                 && help.contains("F3 handle with")
                 && help.contains("F1 reply")
@@ -18112,6 +18116,7 @@ mod tests {
         view.help = false;
         view.inbox_view = false;
         assert!(matches!(view.key(key(KeyCode::F(2))), Action::None));
+        assert!(matches!(view.key(key(KeyCode::F(5))), Action::None));
         assert_eq!(view.keybindings.label("inbox_handle"), "F2");
         Ok(())
     }
