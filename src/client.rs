@@ -15670,6 +15670,184 @@ mod tests {
         ));
     }
 
+    #[tokio::test]
+    async fn queue_recovery_uses_real_bounded_storage_pages() -> Result<()> {
+        let directory = std::env::temp_dir().join(format!(
+            "aviary-selection-page-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .expect("test clock after epoch")
+                .as_nanos()
+        ));
+        std::fs::create_dir(&directory)?;
+        let path = directory.join("state.sqlite");
+        let storage =
+            crate::storage::Storage::open(path.to_str().expect("temporary path is UTF-8")).await?;
+        for number in 0..10 {
+            let operation: Operation = serde_json::from_value(serde_json::json!({
+                "op": "submit", "request": {"identity": format!("page-{number}"),
+                "agent": "agent", "question": format!("Question {number}"),
+                "options": [], "importance": 1, "context": "x".repeat(120_000)}
+            }))?;
+            storage.handle(operation).await?;
+        }
+        let read = |offset| Operation::GroupedDecisionQueue {
+            offset,
+            include_seen: true,
+        };
+        let first: RequestPage = serde_json::from_value(storage.handle(read(0)).await?)?;
+        assert!(first.next_offset.is_some());
+        let target = first.requests.last().expect("nonempty first page").id;
+        let mut view = View::new();
+        view.update_request_page(first);
+        view.current = view.requests.len() - 1;
+        storage
+            .handle(serde_json::from_value(serde_json::json!({
+                "op": "submit", "request": {"identity": "new-priority", "agent": "agent",
+                "question": "Earlier priority", "options": [], "importance": 5,
+                "context": "x".repeat(120_000)}
+            }))?)
+            .await?;
+        let shifted: RequestPage = serde_json::from_value(storage.handle(read(0)).await?)?;
+        assert!(!shifted.requests.iter().any(|item| item.id == target));
+        view.update_request_page(shifted);
+        assert!(!view.request_loaded);
+        for _ in 0..10 {
+            let page: RequestPage =
+                serde_json::from_value(storage.handle(read(view.request_offset)).await?)?;
+            view.update_request_page(page);
+            if view.request_loaded {
+                break;
+            }
+        }
+        assert!(view.request_loaded);
+        assert_eq!(view.current().map(|item| item.id), Some(target));
+        assert!(matches!(view.key(key(KeyCode::Char('p'))), Action::Redraw));
+        let Action::Submit(op @ Operation::SetImportance { id, importance: 4 }) =
+            view.key(key(KeyCode::Char('4')))
+        else {
+            panic!("expected importance action")
+        };
+        assert_eq!(id, target);
+        assert_eq!(storage.handle(op).await?["importance"], 4);
+        for number in 0..10 {
+            storage
+                .handle(serde_json::from_value(serde_json::json!({
+                    "op":"submit_notice", "notice":{"identity":format!("notice-{number}"),
+                    "agent":"agent", "work":format!("Notice {number}"),
+                    "result":"x".repeat(120_000), "priority":1}
+                }))?)
+                .await?;
+        }
+        let notices = |offset| Operation::NoticesPage {
+            include_dismissed: false,
+            offset,
+            include_seen: true,
+            include_order: false,
+        };
+        let first: NoticePage = serde_json::from_value(storage.handle(notices(0)).await?)?;
+        assert!(first.next_offset.is_some());
+        let target_notice = first.notices.last().expect("nonempty notice page").id;
+        view.notice_view = true;
+        view.update_notices(first);
+        view.notice_current = view.notices.len() - 1;
+        storage
+            .handle(serde_json::from_value(serde_json::json!({
+                "op":"submit_notice", "notice":{"identity":"notice-priority", "agent":"agent",
+                "work":"Earlier notice", "result":"x".repeat(120_000), "priority":5}
+            }))?)
+            .await?;
+        let shifted: NoticePage = serde_json::from_value(storage.handle(notices(0)).await?)?;
+        assert!(!shifted.notices.iter().any(|item| item.id == target_notice));
+        view.update_notices(shifted);
+        for _ in 0..10 {
+            let page: NoticePage =
+                serde_json::from_value(storage.handle(notices(view.notice_offset)).await?)?;
+            view.update_notices(page);
+            if view.notice_loaded {
+                break;
+            }
+        }
+        assert_eq!(view.notices[view.notice_current].id, target_notice);
+        let Action::Submit(op @ Operation::DismissNotice { id }) =
+            view.key(key(KeyCode::Char('d')))
+        else {
+            panic!("expected dismissal")
+        };
+        assert_eq!(id, target_notice);
+        assert_eq!(storage.handle(op).await?["dismissed"], true);
+
+        storage
+            .handle(serde_json::from_value(
+                serde_json::json!({"op":"create_channel",
+            "channel":{"name":"team", "members":["operator", "agent"]}}),
+            )?)
+            .await?;
+        for number in 0..10 {
+            storage.handle(serde_json::from_value(serde_json::json!({
+                "op":"send_message", "message":{"identity":format!("message-{number}"),
+                "channel":"team", "sender":"agent", "target":{"kind":"participant", "name":"operator"},
+                "body":format!("Message {number} {}", "x".repeat(120_000))}
+            }))?).await?;
+        }
+        let inbox = |offset| Operation::PendingInboxPage {
+            participant: "operator".into(),
+            offset,
+            include_seen: true,
+        };
+        let decode = |mut value: serde_json::Value| -> Result<InboxPage> {
+            for item in value["messages"].as_array_mut().expect("message array") {
+                let object = item.as_object_mut().expect("message object");
+                let state = object.remove("state").expect("recipient state");
+                object.insert("recipient_state".into(), state);
+            }
+            Ok(serde_json::from_value(value)?)
+        };
+        let first = decode(storage.handle(inbox(0)).await?)?;
+        let second_offset = first.next_offset.expect("inbox has multiple pages");
+        let handled = first.messages[0].id;
+        let second = decode(storage.handle(inbox(second_offset)).await?)?;
+        let target_message = second.messages[0].id;
+        view.notice_view = false;
+        view.inbox_view = true;
+        view.inbox_pending = true;
+        view.inbox_offset = second_offset;
+        view.inbox_previous = vec![0];
+        view.update_inbox(second);
+        storage
+            .handle(Operation::SetMessageState {
+                id: handled,
+                participant: "operator".into(),
+                state: "handled".into(),
+            })
+            .await?;
+        let shifted = decode(storage.handle(inbox(second_offset)).await?)?;
+        assert!(!shifted
+            .messages
+            .iter()
+            .any(|item| item.id == target_message));
+        view.update_inbox(shifted);
+        for _ in 0..10 {
+            let page = decode(storage.handle(inbox(view.inbox_offset)).await?)?;
+            view.update_inbox(page);
+            if view.inbox_loaded {
+                break;
+            }
+        }
+        assert_eq!(view.inbox[view.inbox_current].id, target_message);
+        let Action::Submit(op @ Operation::SetMessageState { id, .. }) =
+            view.key(key(KeyCode::Char('D')))
+        else {
+            panic!("expected handling action")
+        };
+        assert_eq!(id, target_message);
+        assert_eq!(storage.handle(op).await?["state"], "handled");
+        drop(storage);
+        std::fs::remove_dir_all(directory)?;
+        Ok(())
+    }
+
     #[test]
     fn mouse_does_not_retarget_a_queue_during_selection_recovery() {
         for queue in 0..3 {

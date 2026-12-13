@@ -3050,3 +3050,13 @@ also passed after a simulated stale selection change. The 141-test locked offlin
 binary suite and locked binary build passed. This is state-level evidence; live
 mouse, PTY, service and concurrent-change verification remain open because this
 execution denies loopback. T-156 remains OPEN.
+
+### Storage-backed queue page-shift recovery (2026-12-13)
+
+`queue_recovery_uses_real_bounded_storage_pages` passed against a disposable
+SQLite store. It used actual bounded grouped-decision, notice and unhandled
+inbox pages, moved each selected record across a page boundary, and applied the
+resulting priority, dismissal or handling action to its original ID. This
+exercises storage and terminal state directly, not the network, event loop,
+PTY, concurrent mutations or representative operator. Those live checks
+remain open; this does not certify T-099 or T-156.
