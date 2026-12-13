@@ -3441,6 +3441,85 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn concurrent_single_recovery_never_releases_replacement(
+    ) -> std::result::Result<(), Box<dyn std::error::Error>> {
+        let directory = std::env::temp_dir().join(format!(
+            "aviary-single-recovery-race-{}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&directory)?;
+        let path = directory.join("state.sqlite");
+        let database = path.to_str().ok_or("database path is not UTF-8")?;
+        let storage = Storage::open(database).await?;
+        for round in 0..8 {
+            let id = storage
+                .submit_work(serde_json::from_value(
+                    json!({"identity":format!("race-work-{round}"),"body":"work"}),
+                )?)
+                .await?["id"]
+                .as_i64()
+                .ok_or("work id")?;
+            let generation = storage
+                .claim_work(id, "a".into(), format!("race-claim-a-{round}"))
+                .await?["generation"]
+                .as_i64()
+                .ok_or("generation")?;
+            let recovery_id = format!("race-recover-{round}");
+            let (recovery, (release, replacement)) = tokio::join!(
+                storage.recover_claim(id, "a".into(), generation, recovery_id.clone()),
+                async {
+                    let release = storage
+                        .release_work(
+                            id,
+                            "a".into(),
+                            generation,
+                            format!("race-release-{round}"),
+                            false,
+                        )
+                        .await;
+                    let replacement = storage
+                        .claim_work(id, "b".into(), format!("race-claim-b-{round}"))
+                        .await;
+                    (release, replacement)
+                }
+            );
+            assert_ne!(
+                recovery.is_ok(),
+                release.is_ok(),
+                "exactly one action must retire the old claim"
+            );
+            if let Err(error) = release {
+                assert!(matches!(error, AppError::IdentityConflict), "{error}");
+            }
+            let replacement = replacement?;
+            let replacement_generation = replacement["generation"]
+                .as_i64()
+                .ok_or("replacement generation")?;
+            match recovery {
+                Ok(receipt) => assert_eq!(
+                    storage
+                        .recover_claim(id, "a".into(), generation, recovery_id)
+                        .await?,
+                    receipt
+                ),
+                Err(AppError::IdentityConflict) => assert!(matches!(
+                    storage
+                        .recover_claim(id, "a".into(), generation, recovery_id)
+                        .await,
+                    Err(AppError::IdentityConflict)
+                )),
+                Err(error) => return Err(error.into()),
+            }
+            let current = storage.get_work(id).await?;
+            assert_eq!(current["claimant"], "b");
+            assert_eq!(current["generation"], replacement_generation);
+        }
+        storage.pool.close().await;
+        std::fs::remove_dir_all(directory)?;
+        Ok(())
+    }
+
+    #[tokio::test]
     async fn shared_work_actions_retry_after_storage_reopen_in_both_policies(
     ) -> std::result::Result<(), Box<dyn std::error::Error>> {
         async fn reopen_and_retry(

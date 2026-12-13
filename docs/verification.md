@@ -3281,3 +3281,12 @@ an injected receipt-write failure; the expanded focused test passed and
 confirmed rollback and retry. Live protocol, concurrent process, remote,
 OS-crash and representative operator acceptance remain unverified; T-104 and
 T-105 remain OPEN in this loopback-denied session.
+
+### Concurrent single-claim recovery (2026-12-13)
+
+`concurrent_single_recovery_never_releases_replacement` passed eight local
+SQLite trials racing targeted recovery against release followed by replacement.
+Exactly one old-claim action succeeded, and retrying the recovery left the
+replacement intact. These in-process trials do not exhaust interleavings or
+establish live service, cross-process, remote or OS-crash behavior; T-104 and
+T-105 remain OPEN.
