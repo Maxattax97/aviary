@@ -1353,3 +1353,7 @@ replacing an unrelated status message.
 Notice reentry captures a selected ID only from a loaded page. Switching views
 again while its reload is pending retains the original reentry intent; a page
 reset after an acknowledged dismissal does not resurrect the dismissed item.
+
+Returning to Inbox reloads before message actions and retains the selected
+message identity. If its page shifted, the terminal searches for that identity;
+an explicit filter change or acknowledged removal clears pending reentry intent.

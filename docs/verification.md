@@ -3424,3 +3424,10 @@ passed for repeated view switches before a reload and for switching after an
 acknowledged dismissal. The focused in-memory test does not exercise live
 receipts, terminal events or concurrent refreshes; T-101 and T-156 remain OPEN
 in this loopback-denied session.
+
+2026-12-13: Inbox reentry selection recovery was checked with an in-memory
+terminal test covering both inbox filters, repeated view switches, page movement,
+action blocking while loading, and an explicit filter change. The full offline
+binary suite passed (174 tests): `CCACHE_DISABLE=1 cargo test --locked --offline
+--bin aviary -- --test-threads=1`. Live service and PTY acceptance remain open;
+this environment denies loopback socket creation.

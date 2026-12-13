@@ -4125,6 +4125,7 @@ struct View {
     inbox_next: Option<usize>,
     inbox_select_last: Option<bool>,
     inbox_selection_scan: Option<(i64, usize)>,
+    inbox_reenter_id: Option<i64>,
     inbox: Vec<InboxItem>,
     inbox_current: usize,
     inbox_page: usize,
@@ -4814,7 +4815,11 @@ impl View {
         } else {
             self.inbox_view = !self.inbox_view;
         }
-        if self.inbox_selection_scan.is_none() {
+        if self.inbox_view && self.inbox_selection_scan.is_some() {
+            self.status = Some(FINDING_MESSAGE.into());
+            self.status_expires = None;
+        } else if self.inbox_view && self.inbox_loaded {
+            self.inbox_reenter_id = self.inbox.get(self.inbox_current).map(|item| item.id);
             self.inbox_loaded = false;
             self.inbox_page = 0;
         }
@@ -4906,6 +4911,7 @@ impl View {
             inbox_next: None,
             inbox_select_last: None,
             inbox_selection_scan: None,
+            inbox_reenter_id: None,
             inbox: Vec::new(),
             inbox_current: 0,
             inbox_page: 0,
@@ -5244,6 +5250,25 @@ impl View {
         self.notice_page = 0;
     }
     fn update_inbox(&mut self, page: InboxPage) -> bool {
+        if let Some(id) = self.inbox_reenter_id.take() {
+            if let Some(index) = page.messages.iter().position(|item| item.id == id) {
+                self.inbox_current = index;
+                self.inbox = page.messages;
+                self.inbox_next = page.next_offset;
+                self.inbox_loaded = true;
+                self.inbox_select_last = None;
+                return true;
+            }
+            self.inbox_selection_scan = Some((id, 0));
+            self.inbox_offset = 0;
+            self.inbox_previous.clear();
+            self.inbox_next = None;
+            self.inbox_loaded = false;
+            self.inbox_select_last = None;
+            self.status = Some(FINDING_MESSAGE.into());
+            self.status_expires = None;
+            return true;
+        }
         if let Some((id, pages)) = self.inbox_selection_scan {
             if let Some(index) = page.messages.iter().position(|item| item.id == id) {
                 self.inbox_selection_scan = None;
@@ -5318,6 +5343,7 @@ impl View {
     }
     fn reset_inbox_selection_scan(&mut self) {
         self.inbox_selection_scan = None;
+        self.inbox_reenter_id = None;
         self.inbox_offset = 0;
         self.inbox_previous.clear();
         self.inbox_next = None;
@@ -7639,6 +7665,7 @@ impl View {
                     return Action::None;
                 }
                 KeyCode::Char('U') => {
+                    self.inbox_reenter_id = None;
                     self.inbox_pending = !self.inbox_pending;
                     self.inbox_offset = 0;
                     self.inbox_previous.clear();
@@ -17814,6 +17841,50 @@ mod tests {
             Action::ReloadRequests
         ));
         assert!(wrap.wrap_scan.is_none());
+    }
+
+    #[test]
+    fn inbox_reentry_recovers_identity_and_respects_filter_changes() -> Result<()> {
+        let page = |ids: &[i64]| -> Result<InboxPage> {
+            Ok(serde_json::from_value(serde_json::json!({
+                "messages": ids.iter().map(|id| serde_json::json!({
+                    "id": id, "message": {"identity": format!("m{id}"), "channel": "team",
+                    "sender": "a", "target": {"kind": "participant", "name": "operator"},
+                    "body": "hello", "expects_reply": true}
+                })).collect::<Vec<_>>(), "next_offset": null
+            }))?)
+        };
+        for pending in [false, true] {
+            let mut view = View::new();
+            view.inbox_view = true;
+            view.inbox_pending = pending;
+            view.update_inbox(page(&[7, 8])?);
+            view.inbox_current = 1;
+            view.toggle_inbox();
+            view.toggle_inbox();
+            assert_eq!(view.inbox_reenter_id, Some(8));
+            assert!(!view.inbox_loaded);
+            assert!(matches!(view.key(key(KeyCode::Char('D'))), Action::None));
+            view.toggle_inbox();
+            view.toggle_inbox();
+            assert_eq!(view.inbox_reenter_id, Some(8));
+            view.update_inbox(page(&[9])?);
+            assert_eq!(view.inbox_selection_scan, Some((8, 0)));
+            assert!(!view.inbox_loaded);
+            view.update_inbox(page(&[7, 8])?);
+            assert_eq!(view.inbox[view.inbox_current].id, 8);
+            assert!(view.inbox_loaded);
+            view.toggle_inbox();
+            view.toggle_inbox();
+            assert!(matches!(
+                view.key(key(KeyCode::Char('U'))),
+                Action::ReloadInbox
+            ));
+            assert!(view.inbox_reenter_id.is_none());
+            view.update_inbox(page(&[9])?);
+            assert_eq!(view.inbox[view.inbox_current].id, 9);
+        }
+        Ok(())
     }
 
     #[test]
