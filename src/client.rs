@@ -4236,6 +4236,22 @@ impl View {
         }
     }
 
+    fn route_mouse(&mut self, mouse: MouseEvent, width: u16, height: u16) -> Action {
+        let queue_scan = self.selection_scan_active()
+            && self.history.is_none()
+            && self.overview.is_none()
+            && self.group.is_none()
+            && self.search.is_none()
+            && self.composer.is_none()
+            && !self.help;
+        if !queue_scan {
+            if let Some(action) = self.cancel_navigation_scan() {
+                return action;
+            }
+        }
+        self.mouse(mouse, width, height)
+    }
+
     fn mouse_scroll(&mut self, mouse: MouseEvent, width: u16, height: u16) -> Action {
         const SCROLL_STEP: usize = 3;
 
@@ -8987,12 +9003,8 @@ pub async fn terminal(address: &str, stale_after: u64) -> Result<()> {
                     }
                     Event::Mouse(mouse) => {
                         if view.busy { continue; }
-                        if let Some(action) = view.cancel_navigation_scan() {
-                            action
-                        } else {
-                            let (width, height) = terminal::size().unwrap_or((0, 0));
-                            view.mouse(mouse, width, height)
-                        }
+                        let (width, height) = terminal::size().unwrap_or((0, 0));
+                        view.route_mouse(mouse, width, height)
                     }
                     Event::Paste(text) => {
                         if terminal::size().is_ok_and(|(w, h)| w < 40 || h < 12) { continue; }
@@ -17495,6 +17507,64 @@ mod tests {
             assert!(matches!(view.mouse_click(click, 100, 30), Action::None));
             assert!(matches!(view.mouse_scroll(wheel, 100, 30), Action::None));
         }
+    }
+
+    #[test]
+    fn mouse_dispatch_preserves_queue_search_during_view_switches() {
+        let mut view = View::new();
+        view.request_selection_scan = Some((42, 1));
+        let wheel = MouseEvent {
+            kind: MouseEventKind::ScrollDown,
+            column: 3,
+            row: 3,
+            modifiers: KeyModifiers::NONE,
+        };
+        assert!(matches!(view.route_mouse(wheel, 100, 30), Action::None));
+        assert_eq!(view.request_selection_scan, Some((42, 1)));
+        let click_header = |view: &mut View, notice: bool| {
+            let inbox_x = 11 + view.title_width();
+            let column = if notice { inbox_x + 8 } else { inbox_x };
+            let down = MouseEvent {
+                kind: MouseEventKind::Down(MouseButton::Left),
+                column,
+                row: 0,
+                modifiers: KeyModifiers::NONE,
+            };
+            let up = MouseEvent {
+                kind: MouseEventKind::Up(MouseButton::Left),
+                ..down
+            };
+            assert!(matches!(view.route_mouse(down, 100, 30), Action::None));
+            view.route_mouse(up, 100, 30)
+        };
+        assert!(matches!(
+            click_header(&mut view, true),
+            Action::ToggleNotices
+        ));
+        view.toggle_notices();
+        assert_eq!(view.request_selection_scan, Some((42, 1)));
+        view.notice_selection_scan = Some((7, 2));
+        assert!(matches!(
+            click_header(&mut view, false),
+            Action::ToggleInbox
+        ));
+        view.toggle_inbox();
+        assert_eq!(view.notice_selection_scan, Some((7, 2)));
+        view.inbox_selection_scan = Some((9, 3));
+        assert!(matches!(
+            click_header(&mut view, true),
+            Action::ToggleNotices
+        ));
+        view.toggle_notices();
+        assert_eq!(view.inbox_selection_scan, Some((9, 3)));
+        assert_eq!(view.notice_selection_scan, Some((7, 2)));
+        let mut wrap = View::new();
+        wrap.wrap_scan = Some((WrapQueue::Decisions, 0));
+        assert!(matches!(
+            wrap.route_mouse(wheel, 100, 30),
+            Action::ReloadRequests
+        ));
+        assert!(wrap.wrap_scan.is_none());
     }
 
     #[test]

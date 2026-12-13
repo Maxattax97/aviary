@@ -3384,3 +3384,13 @@ index entry. A missing dismissed entry affected full-history reads but not the
 open-only page. All 168 locked offline binary tests passed. Live service,
 concurrent processes, OS-crash and representative acceptance remain unverified;
 T-148 and T-156 remain OPEN.
+
+### Mouse dispatch during queue selection recovery (2026-12-13)
+
+`mouse_dispatch_preserves_queue_search_during_view_switches` passed through the
+same mouse-routing method used by terminal events, including press and release,
+all three queue searches, wheel input and ordinary wrap-search cancellation.
+All 169 locked offline binary tests passed. Earlier direct mouse-helper checks
+did not cover the dispatcher, which previously cancelled the search. Live PTY,
+physical mouse and representative acceptance remain unverified in this
+loopback-denied session; T-156 remains OPEN.

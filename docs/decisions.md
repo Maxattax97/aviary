@@ -1329,3 +1329,8 @@ inventing its position. Open-only reads require the open-notice index; reads
 including dismissed notices require the full index. New swaps fail while an open
 entry is missing, while an identical retry of a previously committed swap still
 returns its original receipt. This detects but does not repair missing order data.
+
+The terminal mouse dispatcher now lets active decision, inbox and notice
+selection searches reach the queue's mouse guards. Wheel input cannot retarget a
+search, and a header click can switch views without cancelling the target.
+Other navigation searches retain their existing mouse-cancellation behavior.
