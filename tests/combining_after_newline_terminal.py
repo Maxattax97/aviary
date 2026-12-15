@@ -10,7 +10,7 @@ from support import BINARY, Service
 
 def main():
     with Service() as service, tempfile.TemporaryDirectory(prefix="aviary-combining-") as directory:
-        service.call({"op": "create_channel", "channel": {"name": "all", "members": ["operator", "agent"]}})
+        service.join_all("agent")
         socket = str(Path(directory) / "tmux.sock")
 
         def tmux(*args, check=True):

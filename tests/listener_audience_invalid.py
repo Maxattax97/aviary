@@ -12,7 +12,7 @@ from zeromq_interop import Dealer, ZMQ_LINGER, ZMQ_RCVTIMEO
 
 def main():
     with Service() as service:
-        service.call({"op": "create_channel", "channel": {"name": "all", "members": ["operator", "agent-a"]}})
+        service.join_all("agent-a")
         with socket.socket() as sock:
             sock.bind(("127.0.0.1", 0))
             address = f"127.0.0.1:{sock.getsockname()[1]}"

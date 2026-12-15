@@ -9,7 +9,7 @@ def paste(text):
 
 def main():
     with Service() as service:
-        service.call({"op": "create_channel", "channel": {"name": "all", "members": ["operator", "a"]}})
+        service.join_all("a")
         decision = service.call({"op": "submit", "request": {"identity": "paste-decision", "agent": "a", "question": "Paste answer?", "options": []}})["id"]
         with Terminal(service) as terminal:
             terminal.expect("Paste answer?")

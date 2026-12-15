@@ -7,7 +7,7 @@ from terminal_reconnect import restart, stop
 def main():
     with Service() as service:
         members = ["operator"] + [f"agent-{i:03}" for i in range(105)]
-        service.call({"op": "create_channel", "channel": {"name": "all", "members": members}})
+        service.join_all(*(member for member in members if member != "operator"))
         def send(identity, target):
             return service.call({"op": "send_message", "message": {"identity": identity, "channel": "all", "sender": "operator", "target": target, "body": "receipt fixture"}})
         group_response = send("receipts-group", {"kind": "group"})

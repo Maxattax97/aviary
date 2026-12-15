@@ -63,6 +63,11 @@ enum Command {
     },
     /// Send a JSON operation, or read it from standard input with -.
     Call { address: String, operation: String },
+    /// Enroll a participant in the default all group.
+    JoinAll {
+        address: String,
+        participant: String,
+    },
     /// Retain a message locally before attempting delivery.
     OutboxStage {
         path: std::path::PathBuf,
@@ -169,6 +174,16 @@ impl Command {
             }
             Self::OutboxSend { path } => {
                 println!("{}", outbox::send(path).await?);
+                Ok(())
+            }
+            Self::JoinAll {
+                address,
+                participant,
+            } => {
+                println!(
+                    "{}",
+                    network::call(&address, &Operation::JoinAll { participant }).await?
+                );
                 Ok(())
             }
             Self::Wait {

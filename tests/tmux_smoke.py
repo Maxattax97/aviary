@@ -325,12 +325,7 @@ def main() -> None:
                 "long recommended answer",
             )
             wait_for_screen("No decisions")
-            service.call(
-                {
-                    "op": "create_channel",
-                    "channel": {"name": "all", "members": ["operator", "agent"]},
-                }
-            )
+            service.join_all("agent")
             tmux("resize-window", "-t", "aviary:", "-x", "40", "-y", "12")
             tmux("send-keys", "-t", "aviary:", "?")
             wait_for_screen("Keyboard help")

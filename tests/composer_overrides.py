@@ -5,7 +5,7 @@ from support import Service, Terminal
 
 def main():
     with Service() as service:
-        service.call({"op": "create_channel", "channel": {"name": "all", "members": ["operator", "a"]}})
+        service.join_all("a")
         service.call({"op": "create_channel", "channel": {"name": "team", "members": ["operator", "b"]}})
         with Terminal(service) as terminal:
             terminal.expect("No decisions")

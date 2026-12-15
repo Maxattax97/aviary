@@ -9,7 +9,7 @@ from terminal_reconnect import restart, stop
 
 def main():
     with Service() as service:
-        service.call({"op": "create_channel", "channel": {"name": "all", "members": ["operator", "a", "b"]}})
+        service.join_all("a", "b")
         def decision(identity):
             return service.call({"op": "submit", "request": {"identity": identity, "agent": "a", "question": identity, "options": ["yes"]}})["id"]
         pending, superseded, answered = (decision(name) for name in ("follow-source", "supersede-source", "correction-source"))

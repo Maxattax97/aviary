@@ -15,7 +15,7 @@ def open_history(terminal, message):
 
 def main():
     with Service() as service:
-        service.call({"op": "create_channel", "channel": {"name": "all", "members": ["operator", "reader", "handler", "quiet"]}})
+        service.join_all("reader", "handler", "quiet")
         message = service.call({"op": "send_message", "message": {"identity": "receipt-ui", "channel": "all", "sender": "operator", "target": {"kind": "group"}, "body": "Group update"}})["id"]
         service.call({"op": "set_message_state", "id": message, "participant": "reader", "state": "read"})
         service.call({"op": "set_message_state", "id": message, "participant": "handler", "state": "handled"})

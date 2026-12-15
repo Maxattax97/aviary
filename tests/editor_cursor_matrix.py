@@ -10,7 +10,7 @@ from support import BINARY, Service
 
 def main():
     with Service() as service:
-        service.call({"op": "create_channel", "channel": {"name": "all", "members": ["operator", "worker"]}})
+        service.join_all("worker")
         decision = service.call({"op": "submit", "request": {"identity": "cursor-matrix-decision",
             "agent": "worker", "question": "Cursor matrix decision", "options": []}})["id"]
         request = service.call({"op": "send_message", "message": {"identity": "cursor-matrix-request",

@@ -163,7 +163,7 @@ def exercise_instructions(service: Service) -> None:
         assert service.call({"op": "inbox", "participant": "a"})["messages"] == []
         terminal.send("\r")
         terminal.expect("Rejected:")
-        service.call({"op": "create_channel", "channel": {"name": "all", "members": ["operator", "a", "b"]}})
+        service.join_all("a", "b")
         terminal.send("\r")
         terminal.expect("Instruction sent")
         terminal.send("m")

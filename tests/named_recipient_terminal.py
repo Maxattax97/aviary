@@ -8,6 +8,7 @@ from support import BINARY, Service, Terminal
 
 def main():
     with Service() as service:
+        service.join_all("a", "b")
         setup = {"op": "create_channel", "channel": {"name": "all", "members": ["operator", "a", "b"]}}
         created = service.call(setup)
         assert service.call(setup) == created

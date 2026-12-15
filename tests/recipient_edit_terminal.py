@@ -10,7 +10,7 @@ from support import BINARY, Service, Terminal
 
 def main():
     with Service() as service:
-        service.call({"op": "create_channel", "channel": {"name": "all", "members": ["operator", "worker", "other"]}})
+        service.join_all("worker", "other")
         with Terminal(service) as terminal:
             terminal.expect("No decisions")
             terminal.send("m")

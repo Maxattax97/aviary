@@ -10,7 +10,7 @@ from zeromq_interop import Dealer
 
 def main():
     with Service() as service:
-        service.call({"op": "create_channel", "channel": {"name": "all", "members": ["operator", "agent"]}})
+        service.join_all("agent")
         def decision(identity):
             return service.call({"op": "submit", "request": {"identity": identity, "agent": "agent", "question": identity, "options": []}})["id"]
         pending = decision("supersede-pending")
@@ -68,7 +68,7 @@ def main():
         assert service.call(operation) == accepted
         assert service.call({"op": "decision_status", "id": pending, "include_supersession": True})["superseded_message_id"] == accepted["id"]
     with Service() as service:
-        service.call({"op": "create_channel", "channel": {"name": "all", "members": ["operator", "agent"]}})
+        service.join_all("agent")
         target = service.call({"op": "submit", "request": {"identity": "ui-supersede", "agent": "agent", "question": "Resolve by message?", "options": []}})["id"]
         with Terminal(service) as terminal:
             terminal.expect("Resolve by message?")

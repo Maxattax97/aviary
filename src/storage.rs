@@ -553,6 +553,7 @@ impl Storage {
                 .execute(&mut *tx)
                 .await?;
         }
+        Self::add_all_member(&mut tx, "operator").await?;
         tx.commit().await?;
         Ok(())
     }
@@ -893,6 +894,7 @@ impl Storage {
                 participant,
             } => self.acknowledge_correction(identity, id, participant).await,
             Operation::CreateChannel { channel } => self.create_channel(channel).await,
+            Operation::JoinAll { participant } => self.join_all(participant).await,
             Operation::SendMessage { message, .. } => self.send_message(message).await,
             Operation::SubmitWork { work } => self.submit_work(work).await,
             Operation::ReportSharedWork {
@@ -1844,6 +1846,41 @@ impl Storage {
             .await?;
         tx.commit().await?;
         Ok(v)
+    }
+
+    // Callers hold a write transaction so startup, enrollment, and message
+    // acceptance observe an ordered sequence of membership changes.
+    async fn add_all_member(
+        tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+        participant: &str,
+    ) -> Result<()> {
+        let existing: Option<String> =
+            sqlx::query_scalar("SELECT members FROM channels WHERE name='all'")
+                .fetch_optional(&mut **tx)
+                .await?;
+        let mut members: Vec<String> = match existing {
+            Some(json) => serde_json::from_str(&json)?,
+            None => Vec::new(),
+        };
+        if !members.iter().any(|member| member == participant) {
+            members.push(participant.to_owned());
+            members.sort();
+            sqlx::query("INSERT INTO channels(name, members) VALUES ('all', ?) ON CONFLICT(name) DO UPDATE SET members=excluded.members")
+                .bind(serde_json::to_string(&members)?)
+                .execute(&mut **tx)
+                .await?;
+        }
+        Ok(())
+    }
+
+    async fn join_all(&self, participant: String) -> Result<Value> {
+        if participant.is_empty() {
+            return Err(AppError::InvalidRequest);
+        }
+        let mut tx = self.pool.begin_with("BEGIN IMMEDIATE").await?;
+        Self::add_all_member(&mut tx, &participant).await?;
+        tx.commit().await?;
+        Ok(json!({"channel":"all","participant":participant}))
     }
 
     async fn create_channel(&self, mut channel: Channel) -> Result<Value> {
@@ -5260,6 +5297,15 @@ mod tests {
         assert_eq!(version, 27);
         assert_eq!(keys, 1);
         assert_eq!(positions, 1);
+        let (a, b) = tokio::join!(first.join_all("a".into()), second.join_all("b".into()));
+        a?;
+        b?;
+        first
+            .create_channel(Channel {
+                name: "all".into(),
+                members: vec!["operator".into(), "a".into(), "b".into()],
+            })
+            .await?;
         first.pool.close().await;
         second.pool.close().await;
         std::fs::remove_dir_all(directory)?;
@@ -5341,10 +5387,10 @@ mod tests {
         let database = path.to_str().ok_or("database path is not UTF-8")?;
         let storage = Storage::open(database).await?;
         storage
-        .handle(serde_json::from_value(
-            json!({"op":"create_channel","channel":{"name":"all","members":["operator","agent"]}}),
-        )?)
-        .await?;
+            .handle(serde_json::from_value(
+                json!({"op":"join_all","participant":"agent"}),
+            )?)
+            .await?;
         let decision = storage.handle(serde_json::from_value(json!({"op":"submit","request":{"identity":"hist-d","agent":"agent","question":"Question","options":[]}}))?).await?["id"].as_i64().ok_or("decision id")?;
         let notice = storage.handle(serde_json::from_value(json!({"op":"submit_notice","notice":{"identity":"hist-n","agent":"agent","work":"Work","result":"Done"}}))?).await?["id"].as_i64().ok_or("notice id")?;
         let mut links = Vec::new();

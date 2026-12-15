@@ -77,8 +77,11 @@ def remove_post_v24_schema(db: Any) -> None:
 class Service:
     """Run an isolated local service and clean it up even when a check fails."""
 
+    def __init__(self, binary: Path = BINARY) -> None:
+        self.binary = binary
+
     def __enter__(self) -> Service:
-        if not BINARY.is_file():
+        if not self.binary.is_file():
             raise RuntimeError("Build Aviary first: cargo build --locked")
         self.directory = tempfile.TemporaryDirectory(prefix="aviary-smoke-")
         with socket.socket() as sock:
@@ -87,7 +90,7 @@ class Service:
         self.address = f"127.0.0.1:{port}"
         self.process = subprocess.Popen(
             [
-                str(BINARY),
+                str(self.binary),
                 "serve",
                 str(Path(self.directory.name) / "state.sqlite"),
                 self.address,
@@ -137,6 +140,14 @@ class Service:
         if result.returncode:
             raise RuntimeError(f"Aviary call failed: {result.stderr.strip()}")
         return json.loads(result.stdout)
+
+    def join_all(self, *participants: str) -> None:
+        for participant in participants:
+            result = subprocess.run(
+                [str(BINARY), "join-all", self.address, participant],
+                text=True, capture_output=True, timeout=15, check=True,
+            )
+            assert json.loads(result.stdout) == {"channel": "all", "participant": participant}
 
     def wait_for(
         self, predicate: Callable[[], bool], description: str, timeout: float = 8

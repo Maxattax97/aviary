@@ -12,7 +12,7 @@ from zeromq_interop import Dealer, ZMQ_LINGER, ZMQ_RCVTIMEO
 
 def main():
     with Service() as service:
-        service.call({"op": "create_channel", "channel": {"name": "all", "members": ["operator", "agent-a"]}})
+        service.join_all("agent-a")
         service.call({"op": "submit", "request": {"identity": "linked-legacy",
                       "agent": "agent-a", "question": "Proceed?", "options": ["yes"]}})
         with socket.socket() as sock:

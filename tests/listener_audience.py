@@ -13,7 +13,7 @@ def subscribe(address, name, correlation):
 
 def main():
     with Service() as service:
-        service.call({"op": "create_channel", "channel": {"name": "all", "members": ["operator", "a", "b"]}})
+        service.join_all("a", "b")
         listeners = [subscribe(service.address, name, str(n)) for n, name in enumerate(("a", "a", "outsider"))]
         try:
             group = {"op": "send_message", "observe_listener": True, "message": {"identity": "audience-group", "channel": "all", "sender": "operator", "target": {"kind": "group"}, "body": "Group"}}

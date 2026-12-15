@@ -11,7 +11,7 @@ from support import BINARY, Service
 def main():
     recipient = "".join(character * 114 for character in "ABCDEFG")
     with Service() as service, tempfile.TemporaryDirectory(prefix="aviary-long-recipient-") as directory:
-        service.call({"op": "create_channel", "channel": {"name": "all", "members": ["operator", recipient, "other"]}})
+        service.join_all(recipient, "other")
         socket = str(Path(directory) / "tmux.sock")
 
         def tmux(*args, check=True):

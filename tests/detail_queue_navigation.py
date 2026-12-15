@@ -11,7 +11,7 @@ def main():
         def submit_large(operation):
             result = subprocess.run([str(BINARY), "call", service.address, "-"], input=json.dumps(operation), text=True, capture_output=True, timeout=15, check=True)
             return json.loads(result.stdout)
-        service.call({"op": "create_channel", "channel": {"name": "all", "members": ["operator", "agent"]}})
+        service.join_all("agent")
         decisions, notices, messages = [], [], []
         for i in range(3):
             decisions.append(submit_large({"op": "submit", "request": {"identity": f"detail-nav-d{i}", "agent": "agent", "question": f"Decision {i}", "context": "x" * 400_000, "options": []}})["id"])

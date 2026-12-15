@@ -41,7 +41,7 @@ def main():
         restart(service)
         assert service.call(dict(action, include_transitions=True))["items"] == timeline["items"]
     with Service() as service:
-        service.call({"op": "create_channel", "channel": {"name": "all", "members": ["operator", "a"]}})
+        service.join_all("a")
         decision = service.call({"op": "submit", "request": {"identity": "event-supersede", "agent": "a", "question": "Replace?", "options": []}})["id"]
         message = service.call({"op": "supersede_decision", "identity": "event-replacement", "decision_id": decision, "recipient": "a", "body": "New request"})["id"]
         events = service.call({"op": "activity_timeline_page", "kind": "decision", "id": decision, "include_transitions": True})["items"]

@@ -3250,8 +3250,9 @@ fn shared_work_claim_recovery_and_group_coexistence() -> TestResult<()> {
         )?["generation"],
         old_claim["generation"].as_i64().unwrap() + 1
     );
-    let channel = json!({"op":"create_channel","channel":{"name":"all","members":["operator","agent-a","agent-b"]}});
-    call(&address, channel)?;
+    for participant in ["agent-a", "agent-b"] {
+        call(&address, json!({"op":"join_all","participant":participant}))?;
+    }
     let message = json!({"op":"send_message","message":{"identity":"old-group","channel":"all","sender":"operator","target":{"kind":"group"},"body":"Broadcast remains distinct"}});
     let message_id = call(&address, message.clone())?["id"].clone();
     assert_eq!(call(&address, message)?["id"], message_id);

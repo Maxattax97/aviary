@@ -83,7 +83,10 @@ def main():
                 assert db.execute("PRAGMA user_version").fetchone()[0] > 1
                 for table in tables:
                     selected = ", ".join('"' + column + '"' for column in columns[table])
-                    assert sorted(db.execute(f'SELECT {selected} FROM "{table}"').fetchall(), key=repr) == before[table], table
+                    expected = before[table]
+                    if table == "channels":
+                        expected = sorted(expected + [("all", '["operator"]')], key=repr)
+                    assert sorted(db.execute(f'SELECT {selected} FROM "{table}"').fetchall(), key=repr) == expected, table
         finally:
             stop(current)
     print("Real schema-1 decision, channel, message, reply, notice and retry identities survived upgrade")

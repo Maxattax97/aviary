@@ -6,7 +6,7 @@ from terminal_reconnect import restart, stop
 
 def main():
     with Service() as service:
-        service.call({"op": "create_channel", "channel": {"name": "all", "members": ["operator", "agent"]}})
+        service.join_all("agent")
         for i in range(25):
             service.call({"op": "send_message", "message": {"identity": f"search-refresh-{i}", "channel": "all", "sender": "agent", "target": {"kind": "participant", "name": "operator"}, "body": f"needle-{i:02}"}})
         with Terminal(service) as terminal:

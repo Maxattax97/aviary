@@ -83,7 +83,7 @@ The original `tests/tmux_smoke.py` expected `Inbox:` after one `j` at 40×12, bu
 
 ## Planned default instruction verification (T-045)
 
-Not run: with an explicitly provisioned `all` channel containing `operator` and at least one agent label, open the composer, enter only instruction text and confirm; verify the exact message appears in each other member’s inbox with a generated nonempty identity. Send a second new instruction and verify a different identity. Exercise an unknown send outcome, retry the unchanged draft, and verify one accepted message with the same identity and contents; reject a conflicting reuse. Exercise an absent `all` channel and a channel without an eligible recipient or operator membership: show an unconfirmed/error outcome and retain the draft rather than claim delivery. Verify no message is accepted before confirmation. Existing manual-composer evidence below does not establish T-045. Provisioning, collision strategy, and recovery after closing the interface require implementation decisions and explicit tests.
+Enroll at least one agent in the reserved `all` group. Open the composer, enter only instruction text, and verify nothing arrives before confirmation. Send two instructions and check the exact text and distinct generated identities. Retry an unchanged draft after a lost acknowledgment and verify one accepted message. Confirm that conflicting reuse fails and an operator-only group rejects a send while retaining the open draft. T-093 covers startup, enrollment and preservation of legacy receipts.
 
 ## Planned on-demand help and automatic startup (T-046, T-047)
 
@@ -3495,3 +3495,24 @@ The source feedback test checks local staging, blank-note rejection for
 unhelpful feedback, receipt matching, and replay after database reopen. An
 older retry returns its original receipt and preserves the newer feedback.
 The network send path was outside this check.
+
+
+### Reserved `all` local verification (T-093, 2026-12-14)
+
+`tests/default_group.py` passed with an isolated loopback service and the
+pre-change binary reporting revision `2ef0be7`. It started a fresh database
+and upgraded two databases written by that binary, one without `all` and one
+with legacy members but no `operator`. It checked startup routing, group
+rejection with no recipients, repeated and concurrent CLI enrollment, offline
+delivery, restart, exclusion of unrelated labels, and stable recipient rows
+and identical send receipts after a join or upgrade. It also checked that
+ordinary channels retained their membership and rejected conflicting setup.
+
+`cargo test --locked -- --test-threads=1` passed, including concurrent
+migration and joins through separate connections to the same database.
+`tests/startup_smoke.py`, `tests/default_instruction_terminal.py`,
+`tests/named_recipient_terminal.py`, and `tests/skill_smoke.py` passed.
+`tests/terminal_pty.py` passed on rerun after an initial intermittent
+decision navigation failure in the large queue check. The pre-change PTY
+suite also passed. These runs used isolated stores. Remote and representative
+operator acceptance remain open.

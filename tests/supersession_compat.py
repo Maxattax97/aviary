@@ -33,7 +33,7 @@ def main(old: str, new: str):
             return json.loads(result.stdout)
         process, address, db = start(new, "new")
         try:
-            call(new, address, {"op": "create_channel", "channel": {"name": "all", "members": ["operator", "agent"]}})
+            call(new, address, {"op": "join_all", "participant": "agent"})
             decision = call(new, address, {"op": "submit", "request": {"identity": "compat-decision", "agent": "agent", "question": "Question", "options": []}})["id"]
             call(new, address, {"op": "supersede_decision", "identity": "compat-supersede", "decision_id": decision, "recipient": "agent", "body": "Proceed"})
             legacy = subprocess.run([old, "wait", address, str(decision)], text=True, capture_output=True, timeout=10)

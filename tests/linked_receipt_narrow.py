@@ -5,7 +5,7 @@ from support import Service, Terminal
 
 def main():
     with Service() as service:
-        service.call({"op": "create_channel", "channel": {"name": "all", "members": ["operator", "a"]}})
+        service.join_all("a")
         service.call({"op": "submit", "request": {"identity": "narrow-linked", "agent": "a", "question": "Review", "options": []}})
         with Terminal(service, columns=40, rows=12) as terminal:
             terminal.expect("Review")

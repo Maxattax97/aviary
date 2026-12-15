@@ -10,9 +10,7 @@ def inbox(service, participant):
 
 def valid_channel():
     with Service() as service:
-        service.call({"op": "create_channel", "channel": {
-            "name": "all", "members": ["operator", "a", "b"]
-        }})
+        service.join_all("a", "b")
         with Terminal(service) as terminal:
             terminal.expect("No decisions")
             for text in ("First default instruction", "Second default instruction"):
@@ -45,10 +43,8 @@ def valid_channel():
         assert inbox(service, "a") == a and inbox(service, "b") == b
 
 
-def unsuitable_channel(members):
+def empty_group():
     with Service() as service:
-        if members is not None:
-            service.call({"op": "create_channel", "channel": {"name": "all", "members": members}})
         with Terminal(service) as terminal:
             terminal.expect("No decisions")
             terminal.send("m")
@@ -68,8 +64,7 @@ def unsuitable_channel(members):
 
 def main():
     valid_channel()
-    for members in (None, ["operator"], ["a"]):
-        unsuitable_channel(members)
+    empty_group()
     print("Default identities, confirmation, retry, conflicts and unsuitable channels passed")
 
 

@@ -76,7 +76,7 @@ def run_examples(directory: str, skill: str) -> None:
         assert len(notice) == 1 and isinstance(notice[0]["id"], int)
 
         setup = run_example(2, "unused")
-        assert setup[0]["channel"]["members"] == ["agent-a", "agent-b", "operator"]
+        assert setup == [{"channel": "all", "participant": "agent-a"}]
         assert run_example(2, "unused") == setup
 
         message = run_example(3, "skill-message")

@@ -20,7 +20,7 @@ def main() -> None:
     overrides = bool(os.environ.get("AVIARY_TEST_OVERRIDES"))
     directed = overrides or bool(os.environ.get("AVIARY_TEST_DIRECT"))
     with Service() as service:
-        service.call({"op": "create_channel", "channel": {"name": "all", "members": ["operator", "worker"]}})
+        service.join_all("worker")
         if overrides:
             service.call({"op": "create_channel", "channel": {"name": "team", "members": ["operator", "worker"]}})
         with socket.socket() as port:

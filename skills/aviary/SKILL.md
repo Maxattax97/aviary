@@ -156,13 +156,21 @@ clarification is in flight. A reply does not change or retract that decision.
 
 ## Send and retrieve a message
 
-The operator's default composer uses the `all` channel for group fan-out. On a new deployment, explicitly provision it with `operator` and the intended participant labels, for example:
+The operator's default composer sends group messages to `all`. Aviary creates
+this reserved group at startup with `operator` and retains its existing
+members. At agent startup, enroll your own configured label before reading or
+waiting on its inbox:
 
 ```sh
-aviary call "$AVIARY_ADDR" '{"op":"create_channel","channel":{"name":"all","members":["operator","agent-a","agent-b"]}}'
+aviary join-all "$AVIARY_ADDR" "$AVIARY_AGENT"
 ```
 
-Use the actual deployment labels. Channel membership is immutable: repeating the same membership is safe, but a different membership under `all` fails and does not replace it. Aviary does not automatically create the channel or enroll participants. Group messages address all other members at acceptance; shared work is a separate queue. Labels route messages and do not authenticate participants.
+Use the same label for enrollment and inbox operations. Repeat the command
+after an uncertain outcome. A successful enrollment survives restarts and
+disconnects. Subsequent group messages go to the other enrolled labels at
+acceptance, including agents that are offline. Earlier messages keep their
+original recipients. Ordinary channels use immutable membership. Shared work
+has its own queue. Labels route messages and do not authenticate participants.
 
 The message acknowledgment includes the accepted `audience_size` and `listener_presence: "unknown"` on current services. Opt-in message, linked-message, delegation, and handling-with-reply operations can request transient `listener_observation` and a count of distinct observed recipient labels; handling without a reply has no observed reply audience. `wait-inbox --announce-presence` advertises a participant-labeled subscription. The audience size is the committed recipient snapshot. An observation is unauthenticated connection evidence, not proof of delivery or reading, and unknown does not mean absent. Older services may omit the optional fields.
 

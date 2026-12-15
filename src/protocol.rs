@@ -399,6 +399,9 @@ pub enum Operation {
     CreateChannel {
         channel: Channel,
     },
+    JoinAll {
+        participant: String,
+    },
     SendMessage {
         message: Message,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]

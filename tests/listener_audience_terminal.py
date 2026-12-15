@@ -6,7 +6,7 @@ from zeromq_interop import Dealer
 
 def main():
     with Service() as service:
-        service.call({"op": "create_channel", "channel": {"name": "all", "members": ["operator", "a", "b"]}})
+        service.join_all("a", "b")
         service.call({"op": "submit", "request": {"identity": "listener-ui-decision", "agent": "a", "question": "Proceed?", "options": []}})
         service.call({"op": "send_message", "message": {"identity": "listener-ui-request", "channel": "all", "sender": "a", "target": {"kind": "participant", "name": "operator"}, "body": "Reply needed", "expects_reply": True}})
         handle_id = service.call({"op": "send_message", "message": {"identity": "listener-ui-handle", "channel": "all", "sender": "a", "target": {"kind": "participant", "name": "operator"}, "body": "Handle needed"}})["id"]

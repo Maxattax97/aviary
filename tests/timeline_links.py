@@ -6,7 +6,7 @@ from terminal_reconnect import stop, restart
 
 def main():
     with Service() as service:
-        service.call({"op": "create_channel", "channel": {"name": "all", "members": ["operator", "a"]}})
+        service.join_all("a")
         decision = service.call({"op": "submit", "request": {"identity": "timeline-link-d", "agent": "a", "question": "Review", "options": []}})["id"]
         notice = service.call({"op": "submit_notice", "notice": {"identity": "timeline-link-n", "agent": "a", "work": "Build", "result": "Done"}})["id"]
         decision_message = service.call({"op": "send_followup", "identity": "timeline-link-dm", "kind": "decision", "source_id": decision, "recipient": "a", "body": "Decision reply"})["id"]

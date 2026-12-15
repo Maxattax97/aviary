@@ -5,7 +5,7 @@ from support import Service, Terminal
 
 def main():
     with Service() as service:
-        service.call({"op": "create_channel", "channel": {"name": "all", "members": ["operator", "a"]}})
+        service.join_all("a")
         request_id = service.call({"op": "submit", "request": {"identity": "navigation-decision", "agent": "a", "question": "Navigate decision", "options": []}})["id"]
         with Terminal(service) as terminal:
             terminal.expect("Navigate decision")

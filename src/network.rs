@@ -428,6 +428,7 @@ pub async fn serve(database_path: &str, address: &str, ready: bool) -> Result<()
                 | Operation::SubmitCorrection { .. }
                 | Operation::AcknowledgeCorrection { .. }
                 | Operation::CreateChannel { .. }
+                | Operation::JoinAll { .. }
                 | Operation::SendMessage { .. }
                 | Operation::SendFollowup { .. }
                 | Operation::RequestClarification { .. }

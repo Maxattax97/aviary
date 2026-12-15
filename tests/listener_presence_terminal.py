@@ -7,7 +7,7 @@ from support import BINARY, Service, Terminal
 
 def main():
     with Service() as service:
-        service.call({"op": "create_channel", "channel": {"name": "all", "members": ["operator", "a", "b"]}})
+        service.join_all("a", "b")
         waiter = subprocess.Popen([str(BINARY), "wait-inbox", service.address, "a", "--announce-presence"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
         try:
             service.wait_for(lambda: service.call({"op": "listener_presence", "participant": "a"})["presence"] == "observed", "listener connected")

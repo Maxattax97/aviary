@@ -10,7 +10,7 @@ from terminal_reconnect import restart, stop
 
 def main():
     with Service() as service:
-        service.call({"op":"create_channel", "channel":{"name":"all", "members":["operator", "agent"]}})
+        service.join_all("agent")
         decision = service.call({"op":"submit", "request":{"identity":"clarify-root", "agent":"agent", "question":"Which release?", "context":"Original context", "options":["Proceed"]}})["id"]
         with Terminal(service) as terminal:
             terminal.expect("Which release?")
