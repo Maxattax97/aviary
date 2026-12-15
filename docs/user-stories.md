@@ -28,7 +28,7 @@ The human must not have to monitor an orchestrator agent's scrolling output or i
 - **US-006 [V1]** As an operator, I want to defer a decision to the bottom of its priority group and notify its requester, so the agent can move on while the decision stays pending.
 - **US-072 [V1]** As an agent, I want to list the operator decision queue, including through bounded pages, so that I can understand the work awaiting attention.
 - **US-073 [V1]** As an agent, I want decisions to start oldest-first within each priority and be able to swap two at the same priority, so decisions usually reach waiting agents in order while allowing deliberate adjustments.
-- **US-062 [V1]** As an operator, I want an overview of pending decisions, messages and completions and a pending decision count in other working views, so I can spot new decisions without leaving my work.
+- **US-062 [V1]** As an operator, I want an overview of pending decisions and a pending decision count in other working views, so I can spot new decisions without leaving my work.
 - **US-063 [V1]** As a human operator, I want to find communications by recognizable text, agent or work context so that I can return to an item without knowing its numeric ID.
 - **US-097 [V1]** As a human operator, I want the received timestamp and elapsed age in decision and notice details, and a decision-age cue in the list for items that have been waiting, so I can judge whether work is stale at a glance. I want the displayed age to stay current while the view is open. Show receipt time in a human-readable ISO 8601-style form with a space, using local time when available or UTC otherwise; show elapsed durations in human units such as 14m 10s. When the list cue becomes prominent is a design choice.
 - **US-113 [V1]** As a human operator, I want to see each agent's last reported status and when it was reported, so I can check progress without asking an orchestrator agent. I want to match agents to their state and report age at a glance.
@@ -66,6 +66,8 @@ See the [notice retirement disposition](requirements.md#notice-retirement-dispos
 
 - **US-020 [V1]** As an agent, I want to communicate with a particular agent or logical group of agents so that messages reach their intended audience without unnecessarily involving others.
 - **US-022 [V1]** As an agent, I want to request a response, wait for the correlated answer or retrieve it later, so I can resume after an interruption or restart.
+- **US-130 [V1]** As an operator, I want Decisions and project status to be my daily review surfaces, with past messages accessible through search and history, so I can keep up with work without checking an operator Inbox.
+
 - **US-129 [V1]** As an operator working in Decisions, I want a dedicated Projects pane that makes stale projects visible during my normal review, so I can catch up on progress, find completed results, and act on linked decisions without monitoring a Notices queue.
 
 - **US-024 [V1]** As an operator, I want to find what finished, its final result and any supplied artifact links in the corresponding work record, including after it leaves active work.
@@ -87,7 +89,7 @@ See the [notice retirement disposition](requirements.md#notice-retirement-dispos
 
 - **US-028 [V1]** As a human operator, I want to navigate the queue using only my keyboard so that decision-making is fast.
 - **US-029 [V1]** As a human operator, I want consistent keyboard shortcuts for selection, confirmation, deferral, and navigation so that repeated actions become effortless.
-- **US-030 [V1]** As an operator, I want decisions, inbox messages and project updates to surface promptly as they arrive, so I can act without refreshing. Use event-driven updates. I want failed reads to recover without losing my place or draft.
+- **US-030 [V1]** As an operator, I want decisions and project updates to surface promptly as they arrive, so I can act without refreshing. Use event-driven updates. I want failed reads to recover without losing my place or draft.
 - **US-031 [V1]** As a human operator, I want the interface to work inside an ordinary terminal or tmux pane so that I can integrate it with my existing workflow.
 - **US-058 [V1]** As a human operator, I want keyboard shortcuts available on demand, with at most concise contextual hints in the normal interface, so that I can discover controls without a permanent wall of keybindings crowding my work.
 - **US-060 [V1]** As a human operator, I want Aviary to use color throughout its interface from a standardized color system that respects my terminal's scheme, so that the interface guides my attention and fits my environment instead of imposing its own palette.
@@ -98,11 +100,11 @@ See the [notice retirement disposition](requirements.md#notice-retirement-dispos
 - **US-068 [V1]** As a human operator, I want my selection, reading position and unsent drafts preserved when navigating or temporarily losing connection so that I can resume my work without reconstructing it.
 - **US-069 [V1]** As a human operator, I want consequential actions to make their target and effect clear before confirmation so that I can avoid acting on the wrong item.
 - **US-077 [V1]** As an operator, I want vertically arranged lists and readable details that preserve paragraphs and lists, show clearly organized properties and render text without unintended styling, so I can scan and understand requests.
-- **US-078 [V1]** As a human operator, I want to navigate the inbox and long content continuously while the interface loads data in the background so that pagination is not an extra navigation task.
+- **US-078 [V1]** As a human operator, I want to navigate retained records and long content continuously while the interface loads data in the background so that pagination is not an extra navigation task.
 - **US-079 [V1]** As a human operator, I want a brief, understandable success notification that disappears on its own so that confirmation does not clutter the interface; errors and uncertain outcomes must remain understandable and actionable.
 - **US-082 [V1]** As a human operator, I want predictable block-cursor editing, familiar beginning/end keys, readable multiline composition, and to discard a composed message without a confirmation prompt, so that editing messages and answers feels natural in a terminal. Cleaner paste handling is a low-priority improvement because paste works today, though awkwardly.
 - **US-092 [V1]** As a human operator, I want the mouse wheel to scroll the focused scrollable area in Aviary's terminal interface, so that I can move through lists and long content while keeping keyboard navigation available.
-- **US-099 [V1]** As a human operator, I want to switch directly between Decisions and Inbox, move focus into Projects, and start composing without losing my place, so I do not have to return through the decision queue. Active text entry should keep its focus and draft.
+- **US-099 [V1]** As a human operator, I want to move focus into Projects from Decisions and start composing without losing my place. Active text entry should keep its focus and draft.
 - **US-032 [V2]** As an operator, I want configurable keybindings and filters, including a way to review lower-priority work when urgent items are cleared, so I can work through the queue efficiently.
 - **US-033 [V2]** As an operator reviewing the overview, I want to open a detailed request and return to the same place in the overview, so I can investigate an item without losing context.
 - **US-071 [V3]** As a human operator, I want to use my preferred editor for substantial text so that composing long instructions is not constrained by a small input field.

@@ -14,7 +14,7 @@ Agents on separate machines connect to the explicitly selected network interface
 
 ## Queue and interface workflow (updated 2026-11-12)
 
-The operator browses a vertical list of decisions or messages and reads the selected item's vertically arranged details in visually distinct areas. Focus distinguishes list navigation from answer selection; the interface retrieves additional data in the background and shows loading or failure without implying that a partial view is complete. Short success notifications disappear, while rejections and uncertain outcomes remain actionable. The composer shows the `all` destination and sends on an explicit action without a separate review screen. Existing keyboard and color choices are subject to usability review.
+The operator browses a vertical list of decisions and reads the selected item's vertically arranged details in visually distinct areas. Focus distinguishes list navigation from answer selection; the interface retrieves additional data in the background and shows loading or failure without implying that a partial view is complete. Short success notifications disappear, while rejections and uncertain outcomes remain actionable. The composer shows the `all` destination and sends on an explicit action without a separate review screen. Existing keyboard and color choices are subject to usability review.
 
 When the operator focuses a text editor, the terminal shows one block cursor at the insertion point without an extra caret. Moving and editing text retain the existing focus and cursor-restoration behavior, including across supported wrapped lines.
 
@@ -56,3 +56,10 @@ The operator can reply from a decision or a work report to its author, with the
 source retained in history. If the send outcome is uncertain, the same
 submission identity recovers it. Previously accepted notices remain available
 through retained history and search. Routine reporting uses the work views.
+
+The operator starts from Decisions and the Projects pane. Agents report status
+on work records and submit a linked decision when the operator needs to act.
+The operator can find an earlier addressed message through search and history
+and reply from the retained exchange when applicable. The operator can still
+compose outgoing instructions. Agents continue to use their message inboxes
+and resume deliveries through the documented interfaces.

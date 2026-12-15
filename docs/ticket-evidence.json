@@ -1,5 +1,5 @@
 {
-  "denominator_change": "The prior baseline had 112 countable tickets. The 11 P-17 workflow tickets bring the total to 123. V1-32 remains excluded pending baseline approval. Notices retirement removes four queue-only tickets and adds four project workflow tickets; the denominator is unchanged.",
+  "denominator_change": "The prior baseline had 112 countable tickets. The 11 P-17 workflow tickets bring the total to 123. V1-32 remains excluded pending baseline approval. Notices retirement removes four queue-only tickets and adds four project workflow tickets; the denominator is unchanged. Operator Inbox retirement adds P-18.5, bringing the countable backlog to 124.",
   "snapshot_date": "2026-12-12",
   "tickets": [
     {
@@ -682,22 +682,22 @@
     {
       "backlog_state": "[Proposed operator session](operator-validation.md) prepared; representative operator, agreed thresholds and actual results remain required.",
       "backlog_trace": "Validation plan and US-001\u2013006, US-013, US-023",
-      "blocker": "Representative operator validation remains open and includes the revised project workflow.",
+      "blocker": "Updated operator acceptance is open; earlier results document the prior workflow.",
       "criteria": [],
       "criteria_reviewed": false,
       "id": "V1-23",
       "release": "V1",
-      "scope_sha256": "c3bb9c0af5e177213b90186d815d1c194bda2fc81eb29848fd32a07066e005ad"
+      "scope_sha256": "351e056542ce9275bc033e1f7fb0c4ba9558334e95db5ff50d4619235ac08e86"
     },
     {
       "backlog_state": "Locally implemented with one-snapshot counts for pending decisions, retained operator messages and open notices; paginated inbox, live updates, database failure and restart exercised. Unread semantics and broader operator validation remain open.",
       "backlog_trace": "SYS-050 / T-050",
-      "blocker": "Revised workflow acceptance remains open; retained evidence describes the earlier scope.",
+      "blocker": "Updated operator acceptance is open; earlier results document the prior workflow.",
       "criteria": [],
       "criteria_reviewed": false,
       "id": "V1-24",
       "release": "V1",
-      "scope_sha256": "14f03967b5159f3f44572f2bf98d09030195ac12c6d39d6e6813f30096670fba"
+      "scope_sha256": "87499c5d94ceb493d8f0885d861d6173d32f487dd5ca1a9bd0b4fadab290338c"
     },
     {
       "backlog_state": "Locally implemented and exercised for retained decisions, messages and notices: text, agent, context and activity search, cross-kind cursor paging, selected-result history, no-match and retry. Broader operator, large-store and remote validation remain open.",
@@ -5302,6 +5302,27 @@
       "id": "P-18.4",
       "release": "V1",
       "scope_sha256": "da0e640dbae14f083fc55356f4b77c325a5c873997e3955799af1c33b0bf2ca7"
+    },
+    {
+      "backlog_state": "OPEN",
+      "backlog_trace": "Retire the operator Inbox / SYS-160 / T-169",
+      "blocker": "Implementation and acceptance pending",
+      "criteria": [
+        {
+          "description": "Retire the operator Inbox while preserving retained message access, replies and agent delivery",
+          "evidence": [],
+          "requirements": [
+            "SYS-160"
+          ],
+          "tests": [
+            "T-169"
+          ]
+        }
+      ],
+      "criteria_reviewed": false,
+      "id": "P-18.5",
+      "release": "V1",
+      "scope_sha256": "f72e5e2f0254d51cd5b9068665f5d065b8132fd277f2a641155f045840ffa1dc"
     }
   ]
 }

@@ -1398,3 +1398,11 @@ workflow. Retain linked follow-up through replies to work reports.
 The [requirements disposition](requirements.md#notice-retirement-disposition)
 records superseded obligations. The [delivery tickets](tickets.md#project-status-and-notices-retirement)
 sequence the cutover after the replacement reporting and decision workflows.
+
+## Approved operator Inbox retirement (2026-12-15)
+
+Retire the operator Inbox page and its navigation and counts. Decisions and
+Projects carry action requests and status. Search and history provide
+on-demand access to retained messages, including correlated replies where
+applicable. Preserve backend message delivery and agent inbox workflows.
+See [SYS-160](requirements.md#operator-inbox-retirement-disposition).

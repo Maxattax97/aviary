@@ -3554,3 +3554,15 @@ On 2026-12-15, the backlog inventory and evidence-register checks passed,
 including all six report tests. A structural check matched the changed ticket
 prerequisites to the acyclic dependency graph and traced the project requirements
 to their stories and planned tests.
+
+## Planned operator Inbox retirement verification
+
+- **T-169 (SYS-160, P-18.5)** Upgrade a store with operator-addressed messages,
+  correlated requests and pending agent messages. Open each supported operator
+  client and check navigation, help, attention indicators and overview for
+  removal of the Inbox. Exercise status and a linked action request from
+  Decisions. Search retained messages by sender or work context, inspect the
+  source and chronology, and send a correlated reply that survives restart.
+  Confirm ordinary operator composition still works. Exercise agent inbox
+  listing, resume after disconnect and restart, and named request/reply.
+  Check explicit communication failures remain visible. Acceptance is pending.

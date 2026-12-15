@@ -223,3 +223,13 @@ triage. The terminal, reference clients and portable skill use work reports for
 informational updates and linked decisions for action requests. Communication
 failures retain their explicit reporting path. See [SYS-145 and
 SYS-156–159](requirements.md#project-reporting-and-notice-retirement).
+
+### Operator Inbox retirement
+
+Remove the dedicated Inbox from supported operator client navigation and
+attention summaries. Keep message records, recipient state, request/reply
+correlation, routing, inbox reads and replay available through agent interfaces.
+The operator searches retained messages and inspects or replies from history,
+with existing sender and work context. Project status and linked decisions
+carry new work updates and operator action requests. Preserve the independent
+communication-failure surface.

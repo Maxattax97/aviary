@@ -167,6 +167,7 @@
 | SYS-157 | US-086, US-129 | V1 | T-166 | P-18.2 | Planned |
 | SYS-158 | US-024, US-129 | V1 | T-167 | P-18.4 | Planned |
 | SYS-159 | US-107, US-129 | V1 | T-168 | P-18.3 | Planned |
+| SYS-160 | US-130 | V1 | T-169 | P-18.5 | Planned |
 
 ## Stories to requirements
 
@@ -277,6 +278,7 @@ Every active story traces to at least one requirement. Requirements inherited fr
 | US-127 | V1 | SYS-153 |
 | US-128 | V1 | SYS-155 |
 | US-129 | V1 | SYS-145, SYS-156, SYS-157, SYS-158, SYS-159 |
+| US-130 | V1 | SYS-160 |
 
 ## Historical integration evidence
 
