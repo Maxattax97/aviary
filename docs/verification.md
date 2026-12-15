@@ -3516,3 +3516,11 @@ migration and joins through separate connections to the same database.
 decision navigation failure in the large queue check. The pre-change PTY
 suite also passed. These runs used isolated stores. Remote and representative
 operator acceptance remain open.
+
+The separate `tests/project_v1_upgrade.py` check passed with a binary built
+from schema 1 revision `4c5aa35b`. It verified the additional `all` row,
+retention of the original data, and stable reply identifiers with the current
+additive audience fields. The tmux smoke test stopped at the same decision
+confirmation assertion on both the predecessor and current builds, before
+its group messaging step. The isolated composer and portable skill checks
+above cover that workflow for T-093.

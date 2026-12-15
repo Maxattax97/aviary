@@ -74,7 +74,9 @@ def main():
         try:
             assert call(BINARY, decision) == decision_result
             assert call(BINARY, message)["id"] == message_result["id"]
-            assert call(BINARY, reply) == reply_result
+            upgraded_reply = call(BINARY, reply)
+            assert {key: upgraded_reply[key] for key in reply_result} == reply_result
+            assert upgraded_reply["audience_size"] == 1
             assert call(BINARY, notice) == notice_result
             assert call(BINARY, {"op": "get", "id": decision_result["id"]})["answer"]["value"] == "Yes"
             assert call(BINARY, {"op": "decision_events", "agent": "alpha"})["events"][0]["request_id"] == pending
