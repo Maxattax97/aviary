@@ -11,7 +11,7 @@ Aviary separates three kinds of work:
 
 - **Decisions** are actionable questions for the operator. Submit one only when human judgment or authorization is needed. The operator's answer is explicit; a recommendation is not an answer.
 - **Messages** are targeted communications between participants or groups. They appear in the recipient's inbox, not the decision queue.
-- **Notices** report completed work, status, or progress for the operator to read. They appear in the operator's completion notices, not as a request for a decision. An optional integer `priority` from 0 to 5 is displayed; omit it when unspecified.
+- **Notices** report completed work, status, or progress for the operator to read. They appear in the operator's completion notices, not as a request for a decision. Always include an explicit integer `priority` from 0 to 5 in new notices. Use 2 for an ordinary update.
 - A decision may include a nonempty `action_detail` string with the exact command or dialog the operator needs to inspect. Aviary records the answer; the caller remains responsible for any action.
 - For unresolved shared work, `report_shared_work` can record an explicit owner list, `in_progress` or `blocked` state, meaningful update, and optional linked decision. Use a fresh stable identity for each report and retry an uncertain result with the same content. `shared_work_reports_page` lists latest reports; unreported fields are unknown.
 - Work outside a project or shared queue may be reported with `report_independent_work`: provide a stable `work_key`, description, meaningful update and a fresh report identity. Owners, `in_progress`/`blocked`/`completed` status and linked decision are optional. `independent_work_page` returns latest non-completed reports; absent owners or status are unknown.
@@ -81,7 +81,8 @@ Operators can inspect `unanswered_messages_page` for direct messages awaiting
 a response. Absence of a response is not evidence of delivery failure. When a
 sender has a concrete known rejection, it can use `report_delivery_rejection`
 to report the sender, recipient, original submission identity, work context
-and observed reason as an operator notice. Use a fresh report identity and
+and observed reason as an operator notice. This specialized operation has no
+priority field. Use a fresh report identity and
 retry an uncertain report unchanged. Do not label a timeout or
 lost acknowledgment as a confirmed rejection: retain and retry the original
 identity. A notice is a participant's report, not independent proof. A report
@@ -97,10 +98,22 @@ For a continuing two-agent direct exchange, use `send_peer_followup` with a fres
 
 ## Submit a notice
 
-Set `AVIARY_KEY` to a fresh identity for this notice. `work` names the task; `result` states the outcome or status.
+Set `AVIARY_KEY` to a fresh identity for this notice. `work` names the task. `result` states the outcome or status. Include an
+explicit integer `priority` for every new notice, including notices staged
+in the outbox. Choose the value by the impact of missing the update:
+
+- **0–1** for a quiet FYI or minor progress.
+- **2** for ordinary completion or status. Use this when no stronger signal applies.
+- **3** for an important milestone, setback, or handoff.
+- **4–5** for serious impact or a critical blocker the operator should see promptly.
+
+Notice `priority` orders notices. Decision `importance` orders decisions
+that require an operator choice. A managed project's `priority` can supply
+the importance of associated decisions and does not set notice priority.
+Keep the same priority and content when retrying an uncertain submission.
 
 ```sh
-notice=$(python3 -c 'import json,os; print(json.dumps({"op":"submit_notice","notice":{"identity":os.environ["AVIARY_KEY"],"agent":os.environ["AVIARY_AGENT"],"work":"Nightly build","result":"Passed; no action needed"}}))')
+notice=$(python3 -c 'import json,os; print(json.dumps({"op":"submit_notice","notice":{"identity":os.environ["AVIARY_KEY"],"agent":os.environ["AVIARY_AGENT"],"work":"Nightly build","result":"Passed; no action needed","priority":2}}))')
 aviary call "$AVIARY_ADDR" "$notice"
 ```
 
@@ -185,7 +198,7 @@ aviary call "$AVIARY_ADDR" "$inbox"
 
 Use `inbox_page` and `notices_page` with `offset`, following `next_offset` until null. Submit completed work with `submit_notice`; use `decision_queue` to read pending decisions. For larger operations, pass JSON on stdin with `aviary call ADDRESS - < operation.json`.
 
-Notice queues sort priorities 5 through 0 before unspecified priority. To reorder two open notices within the same priority, read `notices_page` with `include_order:true`, then call `swap_notices` with their IDs, observed `order_version` values as `first_version` and `second_version`, and a fresh identity. Retry an uncertain swap with the same identity and fields; refresh after a stale rejection. Pages are separate snapshots. See `aviary skill --reference` for operation shapes.
+Notice queues sort priorities 5 through 0 before notices without a recorded priority. To reorder two open notices within the same priority, read `notices_page` with `include_order:true`, then call `swap_notices` with their IDs, observed `order_version` values as `first_version` and `second_version`, and a fresh identity. Retry an uncertain swap with the same identity and fields; refresh after a stale rejection. Pages are separate snapshots. See `aviary skill --reference` for operation shapes.
 
 ## Recover after an agent restart
 

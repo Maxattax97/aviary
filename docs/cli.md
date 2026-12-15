@@ -184,7 +184,7 @@ The table lists the JSON object supplied to `call` and the success result. Strin
 | Reply | `{"op":"reply_message","reply":{"identity":"unique-reply","request_id":ID,"sender":"b","body":"done"}}` | `{"id":REPLY_ID,"request_id":ID}`. Only the addressed label may supply one reply to a direct request. |
 | Get reply | `{"op":"get_message_response","id":ID}` | `{"id":ID,"response":null}` while waiting, or `{"id":ID,"response":{"id":REPLY_ID,"message":MESSAGE}}`. |
 | Report a delivery rejection | `{"op":"report_delivery_rejection","report":{"identity":"report-id","sender":"a","recipient":"b","submission_identity":"failed-send-id","context":"work-43","reason":"Service rejected missing channel"}}` | Records a participant-reported rejection as an ordinary operator notice, with the origin and quoted fields retained. All fields are nonblank; identities and participant labels are at most 256 bytes, context and reason at most 4096 bytes. The report identity must differ from the attempted submission identity. Retry an uncertain report with the exact same fields and identity; dismissing the notice does not retry or resolve the original communication. Use only for an observed rejection, not a timeout or lost acknowledgment, which has an unknown outcome. Reports are unauthenticated participant claims, not independently verified facts. The service must be reachable to accept the report. Upgrade the service before use. |
-| Submit notice | `{"op":"submit_notice","notice":{"identity":"unique-notice","agent":"a","work":"build","result":"passed","activity":"task","priority":3}}` | `{"id":ID}`. `identity`, `agent`, `work`, and `result` are nonempty; `activity` and integer `priority` 0–5 are optional. A missing priority is unspecified. |
+| Submit notice | `{"op":"submit_notice","notice":{"identity":"unique-notice","agent":"a","work":"build","result":"passed","activity":"task","priority":3}}` | `{"id":ID}`. `identity`, `agent`, `work`, and `result` are nonempty; `activity` is optional. For new agent notices, always supply integer `priority` 0–5. Use 2 for ordinary updates and choose higher values for greater impact. The service accepts omitted priority for compatibility and displays it as unspecified. |
 | Read notice order | `{"op":"notices_page","offset":0,"include_order":true}` | Returns notice pages with `order_version` for each item. Open notices sort by priority 5 through 0, then unspecified; ties start in submission order. Follow `next_offset`; pages are independent snapshots and concurrent changes can shift them. Omit `include_order` for the earlier response shape. |
 | Swap notices | `{"op":"swap_notices","first":1,"first_version":0,"second":2,"second_version":0,"identity":"unique-swap"}` | Swap two open notices of equal priority, including two unspecified notices, using versions read from `notices_page`. A stale version, dismissed target, or priority boundary is rejected; refresh before preparing a new action. Retry an uncertain result with the identical identity and fields. Upgrade the service before using these operations. |
 | Report shared work | `{"op":"report_shared_work","identity":"unique-report","id":1,"owners":["a"],"status":"blocked","update":"Waiting for input","decision_id":2}` | Records an explicit meaningful update for an unresolved shared-work item; status is `in_progress` or `blocked`. `decision_id` is optional. Matching retries return the original report and time; changed reuse conflicts. |
@@ -252,12 +252,13 @@ reply = {"identity": key + "-reply", "request_id": message_id, "sender": "b", "b
 reply_id = call({"op": "reply_message", "reply": reply})["id"]
 assert call({"op": "reply_message", "reply": reply})["id"] == reply_id
 assert call({"op": "get_message_response", "id": message_id})["response"]["message"]["body"] == "Checked"
-call({"op": "submit_notice", "notice": {"identity": key + "-notice", "agent": "b", "work": "Check", "result": "Done", "activity": activity}})
+call({"op": "submit_notice", "notice": {"identity": key + "-notice", "agent": "b", "work": "Check", "result": "Done", "activity": activity, "priority": 2}})
 history = call({"op": "history", "kind": "decision", "id": decision_id})
 assert history["activity"] == activity
 assert history["messages"][0]["id"] == message_id
 assert history["messages"][1]["id"] == reply_id
 assert history["outcomes"][0]["notice"]["result"] == "Done"
+assert history["outcomes"][0]["notice"]["priority"] == 2
 print(json.dumps({"decision_id": decision_id, "answer": answer, "message_id": message_id, "reply_id": reply_id}))
 ```
 

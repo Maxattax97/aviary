@@ -74,6 +74,9 @@ def run_examples(directory: str, skill: str) -> None:
 
         notice = run_example(1, "skill-notice")
         assert len(notice) == 1 and isinstance(notice[0]["id"], int)
+        [stored_notice] = service.call({"op": "notices_page", "offset": 0})["notices"]
+        assert stored_notice["id"] == notice[0]["id"]
+        assert stored_notice["notice"]["priority"] == 2
 
         setup = run_example(2, "unused")
         assert setup == [{"channel": "all", "participant": "agent-a"}]

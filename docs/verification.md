@@ -3524,3 +3524,16 @@ additive audience fields. The tmux smoke test stopped at the same decision
 confirmation assertion on both the predecessor and current builds, before
 its group messaging step. The isolated composer and portable skill checks
 above cover that workflow for T-093.
+
+### Explicit agent notice priority guidance (2026-12-15)
+
+The bundled skill and CLI reference examples now submit ordinary notices
+with `priority: 2` and their executable checks confirm the stored value.
+`cargo build --locked`, `tests/skill_smoke.py`, and
+`tests/cli_reference.py` passed. The existing
+`notice_priorities_survive_retry_restart_and_independent_dismissal` Rust
+test and `tests/notice_priority_terminal.py` also passed, including omitted
+priority and the terminal's unspecified display. The guidance applies to
+new agent-authored `submit_notice` payloads. The protocol still accepts
+omission, including retained legacy payloads, and the specialized delivery
+rejection operation retains its service-generated notice behavior.
