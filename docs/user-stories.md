@@ -120,7 +120,7 @@ The human must not have to monitor an orchestrator agent's scrolling output or i
 - **US-059 [V1]** As an operator, I want Aviary to start the local service when needed and keep it running independently of the TUI, so closing the interface leaves agents connected and I can use it without supervising a daemon.
 - **US-066 [V1]** As a human operator, I want to distinguish pending, accepted, rejected and unconfirmed actions so that I know when to continue or investigate before retrying.
 - **US-081 [V1]** As an agent, I want queue changes and deferral notifications delivered asynchronously with a durable retrieval path, so that I can react promptly and recover events missed while disconnected.
-- **US-091 [V1]** As an operator setting up Aviary, I want `all` provisioned and participating agents enrolled through the documented setup, so default messaging works across harnesses.
+- **US-091 [V1]** As an operator, I want the default `all` group available when Aviary starts and agents enrolled through their normal startup workflow, so I can address participating agents without managing the group by hand.
 - **US-095 [V1]** As an operator using a system-wide Aviary installation, I want the local service to find its database and logs in a predictable per-user location regardless of where I launch it, so I can return to the same work and find diagnostics from any directory.
 
 - **US-123 [V1]** As an operator, I want client and server builds to report useful version identities, so I can tell which code is running. I want normal builds to show the source revision of each running binary so I can diagnose a mismatch.

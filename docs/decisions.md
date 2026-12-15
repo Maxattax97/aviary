@@ -501,7 +501,7 @@ The new stories and candidate requirements in [user stories](user-stories.md) an
 
 These proposals are tracked by P-09 in [tickets](tickets.md), with T-083–T-093 in [verification](verification.md). Acceptance remains open pending product review and, for Firstmate-owned behavior, evidence in that repository.
 
-For P-09.6, retain explicit provisioning of `all` using `create_channel` with `operator` and the intended participant labels. Repeating identical membership is idempotent; a conflicting membership is rejected without modification. The portable skill includes a setup example. Group delivery is fan-out to other members, while shared work is separate. This resolves the local engineering choice without automatic enrollment or migration; representative operator review remains open.
+Historical P-09.6 choice (superseded for `all` by the startup decision below): retain explicit provisioning of `all` using `create_channel` with `operator` and the intended participant labels. Repeating identical membership is idempotent; a conflicting membership is rejected without modification. The portable skill includes a setup example. Group delivery is fan-out to other members, while shared work is separate. This resolves the local engineering choice without automatic enrollment or migration; representative operator review remains open.
 
 The earlier automatic-enrollment proposal conflicts with immutable membership; the P-09.6 choice above records the selected behavior for US-091/SYS-084. Paste quality is explicitly low priority because it works today; improve it only after core editing and interaction issues are addressed. For command-request interactions, the recorded candidate alternatives are a decision option confirming “I ran it,” a dismissal option that notifies the requester, or Aviary executing the command on acceptance; no alternative is selected.
 
@@ -1376,3 +1376,11 @@ It applies only in the inbox and leaves the default `U` when unconfigured.
 The optional `workspace` function-key binding replaces `O` in the primary
 decision and inbox queues. It leaves workspace navigation in history and
 other subviews unchanged and retains existing connection and selection guards.
+
+## Reserved `all` at service startup (2026-12-14)
+
+Revise US-091 / SYS-084 / P-09.6 / T-093. Startup reconciles the existing channel row inside the serialized SQLite startup transaction. A missing row is initialized with `operator`. Keep legacy members and add `operator` if absent. No schema change is needed. Prior membership is evidence of enrollment. Labels from requests, unrelated channels, discovery or listener observations do not convey enrollment intent. Existing agents outside `all` use the same enrollment step as new agents.
+
+The portable startup workflow calls `join_all` with the agent's participant label before reading or waiting on the inbox. Acknowledgment follows commit. Repeating the call after interruption or restart is safe. Membership survives disconnect and restart, with no automatic expiry. Labels remain unauthenticated. Ordinary `create_channel` rules remain intact. For reserved `all`, the old call succeeds only if it matches the current set. It cannot add or remove anyone.
+
+Enrollment and message acceptance serialize as SQLite writes. Each accepted message keeps its original recipient rows and identity. Identical message retries report the original audience size. New group messages exclude their sender. Group sends with no eligible recipient fail as before. Shared work retains its separate lifecycle.
