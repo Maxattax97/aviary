@@ -34,7 +34,7 @@ def main() -> None:
             isinstance(output[field], int)
             for field in ("decision_id", "message_id", "reply_id")
         )
-    print("CLI reference workflow: decision, message, reply, notice and history passed")
+    print("CLI reference workflow: decision, message, reply, project result and history passed")
 
 
 if __name__ == "__main__":

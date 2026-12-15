@@ -66,13 +66,19 @@ def main() -> None:
         ("reviewer", "Review changes", "Review completed; two suggestions recorded."),
         ("planner", "Prepare milestone", "Milestone outline is ready."),
     ]):
-        call({"op": "submit_notice", "notice": {"identity": f"{prefix}-notice-{index}",
-              "agent": agent, "work": work, "result": result, "activity": prefix}})
+        project = {"id": f"{prefix}-project-{index}", "description": work,
+                   "status": "in_progress", "priority": 3 - index}
+        call({"op": "create_project", **project})
+        call({"op": "report_project_work", "identity": f"{prefix}-result-{index}",
+              "project_id": project["id"], "owners": [agent], "author": agent,
+              "update": result, "result": result})
+        if index == 0:
+            call({"op": "update_project", **dict(project, status="completed")})
 
-    print(f"Added 5 decisions, 5 operator messages, and 3 notices to {args.address}.")
+    print(f"Added 5 decisions, 5 retained messages, and 3 projects to {args.address}.")
     print(f"Sample activity: {prefix}; sample channel: {channel}")
     print("Open the terminal with: ./target/debug/aviary tui " + args.address)
-    print("Use h/l to browse decisions, i for messages, n for notices, and ? for help.")
+    print("Use h/l to browse decisions, P for Projects, / for retained messages, and ? for help.")
     print("These sample records persist in the service database; no agents are actually waiting.")
 
 

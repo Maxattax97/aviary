@@ -54,6 +54,7 @@ async fn submit_checked(address: &str, operation: &Operation) -> Result<serde_js
     let valid = match operation {
         Operation::SendMessage { .. } => crate::protocol::valid_message_ack(&response),
         Operation::SendFollowup { .. }
+        | Operation::ReplyProjectReport { .. }
         | Operation::SupersedeDecision { .. }
         | Operation::RequestClarification { .. } => crate::protocol::valid_message_ack(&response),
         Operation::SubmitCorrection { decision_id, .. } => {
@@ -496,12 +497,7 @@ async fn fetch_notices(address: &str, offset: usize) -> Result<NoticePage> {
     let page: NoticePage = serde_json::from_value(
         network::call_with_timeout(
             address,
-            &Operation::NoticesPage {
-                include_dismissed: false,
-                offset,
-                include_seen: true,
-                include_order: false,
-            },
+            &Operation::DeliveryFailuresPage { offset },
             READ_TIMEOUT_MS,
         )
         .await?,
@@ -1127,8 +1123,6 @@ struct SearchPage {
 #[derive(serde::Deserialize)]
 struct OverviewCounts {
     decisions: u64,
-    messages: u64,
-    notices: u64,
 }
 
 #[derive(serde::Deserialize)]
@@ -1142,6 +1136,21 @@ struct ProjectRecord {
     latest_update: Option<String>,
     reported_at: Option<i64>,
     pending_decision: Option<i64>,
+    final_result: Option<String>,
+    result_author: Option<String>,
+    report_author: Option<String>,
+    latest_report_id: Option<i64>,
+    final_report_id: Option<i64>,
+}
+
+impl ProjectRecord {
+    fn reply_source(&self, result: bool) -> Option<(i64, &str)> {
+        if result {
+            Some((self.final_report_id?, self.result_author.as_deref()?))
+        } else {
+            Some((self.latest_report_id?, self.report_author.as_deref()?))
+        }
+    }
 }
 
 #[derive(serde::Deserialize)]
@@ -1299,7 +1308,18 @@ fn project_detail_lines(project: &ProjectRecord, width: usize) -> Vec<String> {
     let decision = project
         .pending_decision
         .map_or_else(|| "none".to_owned(), |id| format!("#{id}"));
-    let detail = format!("Project: {}\n{}\nOwners: {owners}\nLatest update: {update}\nReported: {time}\nPending decision: {decision}\nAssociated decisions: {}", safe(&project.id), safe(&project.description), project.decision_count);
+    let mut detail = format!("Project: {}\n{}\nOwners: {owners}\nLatest update: {update}\nPending decision: {decision}\nReported: {time}\nAssociated decisions: {}", safe(&project.id), safe(&project.description), project.decision_count);
+    if project.status == "completed" || project.final_result.is_some() {
+        let result = project
+            .final_result
+            .as_deref()
+            .map_or_else(|| "unreported".into(), safe_multiline);
+        let author = project
+            .result_author
+            .as_deref()
+            .map_or_else(|| "unknown".into(), safe);
+        detail = format!("Final result: {result}\nReported by: {author}\n{detail}");
+    }
     detail
         .lines()
         .flat_map(|line| {
@@ -1374,16 +1394,20 @@ struct ActiveProjectsPage {
 }
 
 async fn fetch_active_projects(address: &str) -> Result<Vec<ProjectRecord>> {
+    fetch_projects(address, false).await
+}
+
+async fn fetch_projects(address: &str, completed: bool) -> Result<Vec<ProjectRecord>> {
     let mut projects = Vec::new();
     let mut offset = 0;
     for _ in 0..1000 {
+        let operation = if completed {
+            Operation::CompletedProjectsPage { offset }
+        } else {
+            Operation::ActiveProjectsPage { offset }
+        };
         let page: ActiveProjectsPage = serde_json::from_value(
-            network::call_with_timeout(
-                address,
-                &Operation::ActiveProjectsPage { offset },
-                READ_TIMEOUT_MS,
-            )
-            .await?,
+            network::call_with_timeout(address, &operation, READ_TIMEOUT_MS).await?,
         )?;
         projects.extend(page.projects);
         match page.next_offset {
@@ -1400,6 +1424,179 @@ async fn fetch_active_projects(address: &str) -> Result<Vec<ProjectRecord>> {
         }
     }
     Err(crate::error::AppError::InvalidFrame)
+}
+
+#[derive(Default)]
+struct ProjectsPane {
+    area: Cell<Option<Rect>>,
+    records: Vec<ProjectRecord>,
+    selected_id: Option<String>,
+    focused: bool,
+    completed: bool,
+    dirty: bool,
+    loading: bool,
+    error: Option<String>,
+    filter_edit: bool,
+    filter: String,
+    detail_scroll: usize,
+}
+
+impl ProjectsPane {
+    fn visible(&self) -> Vec<&ProjectRecord> {
+        let query = self.filter.to_lowercase();
+        self.records
+            .iter()
+            .filter(|project| {
+                project.id.to_lowercase().contains(&query)
+                    || project.description.to_lowercase().contains(&query)
+            })
+            .collect()
+    }
+
+    fn selected<'a>(&self, visible: &[&'a ProjectRecord]) -> Option<(usize, &'a ProjectRecord)> {
+        let index = visible
+            .iter()
+            .position(|project| Some(project.id.as_str()) == self.selected_id.as_deref())
+            .unwrap_or(0);
+        visible.get(index).map(|project| (index, *project))
+    }
+
+    fn move_selection(&mut self, forward: bool, stale_only: Option<u64>) {
+        let visible = self.visible();
+        let Some((index, _)) = self.selected(&visible) else {
+            return;
+        };
+        let next = if let Some(threshold) = stale_only {
+            let now = current_unix_time();
+            visible
+                .iter()
+                .cycle()
+                .skip(index + 1)
+                .take(visible.len())
+                .find(|project| {
+                    work_freshness(project.reported_at, now, threshold) == WorkFreshness::Stale
+                })
+                .copied()
+        } else {
+            visible
+                .get(wrapped_selection(index, visible.len(), forward))
+                .copied()
+        };
+        if let Some(project) = next {
+            self.selected_id = Some(project.id.clone());
+            self.detail_scroll = 0;
+        }
+    }
+
+    fn render(
+        &self,
+        frame: &mut ratatui::Frame<'_>,
+        area: Rect,
+        stale_after: u64,
+        disconnected: bool,
+    ) {
+        let now = current_unix_time();
+        let freshness =
+            |project: &ProjectRecord| work_freshness(project.reported_at, now, stale_after);
+        let stale = self
+            .records
+            .iter()
+            .filter(|project| freshness(project) == WorkFreshness::Stale)
+            .count();
+        let name = if self.completed {
+            "Completed projects".into()
+        } else if disconnected || self.error.is_some() || self.loading && self.records.is_empty() {
+            "Projects".into()
+        } else {
+            format!("Projects · {stale} stale")
+        };
+        let title = if self.focused {
+            format!("[{name}]")
+        } else {
+            format!("{name} · P focus")
+        };
+        let label = if disconnected {
+            Some("Unavailable: disconnected")
+        } else if self.error.is_some() {
+            Some("Unavailable · P then R retries")
+        } else if self.loading && self.records.is_empty() {
+            Some("Loading projects…")
+        } else {
+            None
+        };
+        let visible = self.visible();
+        let selected = self.selected(&visible);
+        let mut lines = Vec::new();
+        if let Some(label) = label {
+            lines.push(Line::from(label));
+        } else if let Some((index, project)) = selected {
+            let width = usize::from(area.width.saturating_sub(2));
+            let fresh_label = |project: &ProjectRecord| match freshness(project) {
+                WorkFreshness::Fresh => "fresh",
+                WorkFreshness::Stale => "stale",
+                WorkFreshness::Unknown => "unreported",
+            };
+            let row = |project: &ProjectRecord, selected| {
+                project_row(
+                    project,
+                    selected,
+                    if self.completed {
+                        "result"
+                    } else {
+                        fresh_label(project)
+                    },
+                    width,
+                )
+            };
+            if self.focused {
+                lines.push(Line::from(row(project, true)));
+                lines.push(Line::from(if self.filter_edit {
+                    format!("Find project: {}", safe(&self.filter))
+                } else {
+                    "↑↓ select · s stale · c completed · / find".into()
+                }));
+                let detail_capacity = usize::from(area.height.saturating_sub(5));
+                let detail = project_detail_lines(project, width);
+                let start = self
+                    .detail_scroll
+                    .min(detail.len().saturating_sub(detail_capacity));
+                lines.extend(
+                    detail
+                        .into_iter()
+                        .skip(start)
+                        .take(detail_capacity)
+                        .map(Line::from),
+                );
+                let actions = if project.reply_source(self.completed).is_some() {
+                    "PgUp/Dn · Enter decision · r reply · P back"
+                } else {
+                    "PgUp/Dn · Enter decision · P back"
+                };
+                lines.push(Line::from(actions));
+            } else if area.width < 70 {
+                lines.push(Line::from(row(project, true)));
+            } else {
+                for (position, project) in visible
+                    .iter()
+                    .enumerate()
+                    .skip(index.saturating_sub(1))
+                    .take(3)
+                {
+                    lines.push(Line::from(row(project, position == index)));
+                }
+            }
+        } else if self.filter_edit {
+            lines.push(Line::from(format!("Find project: {}", safe(&self.filter))));
+        } else if self.focused {
+            lines.push(Line::from("No matching projects · / find · c switch"));
+        } else {
+            lines.push(Line::from("No active projects"));
+        }
+        frame.render_widget(
+            Paragraph::new(lines).block(Block::default().borders(Borders::ALL).title(title)),
+            area,
+        );
+    }
 }
 
 #[derive(serde::Deserialize)]
@@ -1606,11 +1803,17 @@ fn display_shared_work<B: Backend>(
                     .shared
                     .as_ref()
                     .is_some_and(|page| page.next_offset.is_some());
-            let title = match (overview.independent_mode, more) {
-                (true, true) => "In-flight independent work · more pages",
-                (true, false) => "In-flight independent work",
-                (false, true) => "In-flight shared work · more pages",
-                (false, false) => "In-flight shared work",
+            let title = match (
+                overview.completed_work_mode,
+                overview.independent_mode,
+                more,
+            ) {
+                (true, true, _) => "Completed independent work",
+                (true, false, _) => "Completed shared work",
+                (false, true, true) => "In-flight independent work · more pages",
+                (false, true, false) => "In-flight independent work",
+                (false, false, true) => "In-flight shared work · more pages",
+                (false, false, false) => "In-flight shared work",
             };
             frame.render_widget(Paragraph::new(title), header);
             let message = if view.connection_unavailable {
@@ -1685,7 +1888,9 @@ fn display_shared_work<B: Backend>(
                 }
             }
             frame.render_widget(
-                Paragraph::new("j/k select · PgUp/Dn detail\nH decision · n/b pages · i/s/q back"),
+                Paragraph::new(
+                    "j/k select · PgUp/Dn detail\nH decision · n/b pages · c completed · q",
+                ),
                 footer,
             );
         },
@@ -1811,6 +2016,7 @@ struct OverviewView {
     agent_selection_scan: Option<AgentSelectionScan>,
     agents: Option<AgentStatusPage>,
     shared_mode: bool,
+    completed_work_mode: bool,
     waiting_mode: bool,
     sources_mode: bool,
     approval_mode: bool,
@@ -2235,6 +2441,7 @@ impl OverviewView {
             return Action::Redraw;
         }
         self.shared_mode = true;
+        self.completed_work_mode = false;
         self.waiting_mode = false;
         self.shared_epoch = self.shared_epoch.wrapping_add(1);
         self.independent_mode = independent;
@@ -2639,11 +2846,16 @@ fn decode_work_page(
     Ok(page)
 }
 
+struct WorkReportView {
+    offset: usize,
+    independent: bool,
+    completed: bool,
+}
+
 async fn fetch_overview(
     address: &str,
     agent_offset: usize,
-    shared_offset: usize,
-    independent: bool,
+    work: WorkReportView,
     waiting_offset: Option<usize>,
     sources_mode: bool,
     approval_offset: Option<usize>,
@@ -2651,7 +2863,17 @@ async fn fetch_overview(
     let agent_operation = Operation::AgentStatusPage {
         offset: agent_offset,
     };
-    let shared_operation = if independent {
+    let WorkReportView {
+        offset: shared_offset,
+        independent,
+        completed,
+    } = work;
+    let shared_operation = if completed {
+        Operation::CompletedWorkPage {
+            independent,
+            offset: shared_offset,
+        }
+    } else if independent {
         Operation::IndependentWorkPage {
             offset: shared_offset,
         }
@@ -3154,6 +3376,25 @@ impl HistoryView {
             correction_error: None,
         }
     }
+    fn reply_target(&self) -> Option<String> {
+        if self.kind != HistoryKind::Message || self.loading || self.error.is_some() {
+            return None;
+        }
+        let root = self
+            .items
+            .iter()
+            .find(|item| item.get("id").and_then(serde_json::Value::as_i64) == Some(self.id))?;
+        let payload = root.get("message")?;
+        let message: Message = serde_json::from_value(payload.clone()).ok()?;
+        if message.expects_reply
+            && matches!(message.target, Target::Participant {ref name} if name == "operator")
+        {
+            Some(message.sender)
+        } else {
+            None
+        }
+    }
+
     fn reload(&mut self) {
         self.offset = 0;
         self.items.clear();
@@ -3476,6 +3717,7 @@ struct Composer {
     reply_to: Option<i64>,
     handle_reply: bool,
     followup: Option<(HistoryKind, i64)>,
+    project_reply: Option<i64>,
     supersede: bool,
     clarification: bool,
     correction: Option<CorrectionTarget>,
@@ -3595,6 +3837,15 @@ impl Composer {
         composer.fields[2] = agent;
         Ok(composer)
     }
+    fn project_reply(id: i64, author: &str) -> io::Result<Self> {
+        let mut composer = Self::with_identity("tui-project-reply-")?;
+        composer.project_reply = Some(id);
+        composer.fields[2] = author.to_owned();
+        Ok(composer)
+    }
+    fn has_followup(&self) -> bool {
+        self.followup.is_some() || self.project_reply.is_some()
+    }
     fn correction(target: CorrectionTarget) -> io::Result<Self> {
         let mut composer = Self::with_identity("tui-correction-")?;
         composer.correction = Some(target);
@@ -3684,11 +3935,20 @@ impl Composer {
         })
     }
     fn followup_operation(&self) -> Option<Operation> {
-        let (kind, source_id) = self.followup?;
         let [identity, _, recipient, body] = &self.fields;
         if identity.is_empty() || recipient.is_empty() || body.trim().is_empty() {
             return None;
         }
+        if let Some(report_id) = self.project_reply {
+            return Some(Operation::ReplyProjectReport {
+                identity: identity.clone(),
+                report_id,
+                recipient: recipient.clone(),
+                body: body.clone(),
+                observe_listener: true,
+            });
+        }
+        let (kind, source_id) = self.followup?;
         if self.clarification {
             if kind != HistoryKind::Decision {
                 return None;
@@ -4107,6 +4367,7 @@ struct View {
     search: Option<SearchView>,
     group: Option<GroupView>,
     overview: Option<OverviewView>,
+    projects_pane: ProjectsPane,
     notices: Vec<NoticeItem>,
     notice_view: bool,
     notice_loaded: bool,
@@ -4159,7 +4420,11 @@ impl View {
     fn open_history(&mut self, kind: HistoryKind, id: i64) {
         self.history_lookup = None;
         let mut history = HistoryView::new(kind, id);
-        if self.search.is_some() || self.group.is_some() || self.overview.is_some() {
+        if kind == HistoryKind::Message
+            || self.search.is_some()
+            || self.group.is_some()
+            || self.overview.is_some()
+        {
             history.section = match kind {
                 HistoryKind::Decision => 0,
                 HistoryKind::Message => 1,
@@ -4255,6 +4520,22 @@ impl View {
     }
 
     fn mouse_scroll(&mut self, mouse: MouseEvent, width: u16, height: u16) -> Action {
+        if self.overview.is_none()
+            && self.history.is_none()
+            && self.composer.is_none()
+            && self.search.is_none()
+            && self.group.is_none()
+            && !self.help
+            && self
+                .projects_pane
+                .area
+                .get()
+                .is_some_and(|area| area.contains(Position::new(mouse.column, mouse.row)))
+        {
+            let forward = mouse.kind == MouseEventKind::ScrollDown;
+            self.projects_pane.move_selection(forward, None);
+            return Action::Redraw;
+        }
         const SCROLL_STEP: usize = 3;
 
         let down = match mouse.kind {
@@ -4667,29 +4948,17 @@ impl View {
         }
         let x = mouse.column;
         let y = mouse.row;
-        // The first row is the heading. These labels are also the mouse
-        // navigation targets, including their compact forms on narrow panes.
         if y == 0 {
-            if width < 60 {
-                let inbox_x = 8u16.saturating_add(self.title_width());
-                let notice_x = inbox_x.saturating_add(4);
-                if x >= notice_x && x < notice_x.saturating_add(2) {
-                    return Action::ToggleNotices;
-                }
-                if x >= inbox_x && x < inbox_x.saturating_add(3) {
-                    return Action::ToggleInbox;
-                }
-            } else {
-                let inbox_x = 11u16.saturating_add(self.title_width());
-                let notice_x = inbox_x.saturating_add(8);
-                if x >= notice_x && x < notice_x.saturating_add(10) {
-                    return Action::ToggleNotices;
-                }
-                if x >= inbox_x && x < inbox_x.saturating_add(8) {
-                    return Action::ToggleInbox;
-                }
-            }
             return Action::None;
+        }
+        if self
+            .projects_pane
+            .area
+            .get()
+            .is_some_and(|area| area.contains(Position::new(x, y)))
+        {
+            self.projects_pane.focused = true;
+            return Action::Redraw;
         }
         if self.selection_scan_active() {
             return Action::None;
@@ -4750,19 +5019,6 @@ impl View {
             self.list_focus = false;
         }
         Action::Redraw
-    }
-
-    fn title_width(&self) -> u16 {
-        let title = if self.inbox_view {
-            "Operator inbox"
-        } else if self.notice_view {
-            "Completion notices"
-        } else if self.resurfacing {
-            "Resurfacing"
-        } else {
-            "Decisions"
-        };
-        title.len() as u16
     }
 
     fn selection_scan_active(&self) -> bool {
@@ -4908,6 +5164,10 @@ impl View {
             search: None,
             group: None,
             overview: None,
+            projects_pane: ProjectsPane {
+                dirty: true,
+                ..ProjectsPane::default()
+            },
             notices: Vec::new(),
             notice_view: false,
             notice_loaded: false,
@@ -5049,6 +5309,12 @@ impl View {
                     self.current = index;
                 }
                 self.update(page.requests);
+                if let Some(index) = self.requests.iter().position(|item| item.id == id) {
+                    if index != self.current {
+                        self.current = index;
+                        self.reset_selection();
+                    }
+                }
                 self.request_next = page.next_offset;
                 self.request_loaded = true;
                 self.request_select_last = None;
@@ -5692,6 +5958,125 @@ impl View {
         }
         Action::None
     }
+    fn project_pane_key(&mut self, key: KeyEvent) -> Option<Action> {
+        let pane = &mut self.projects_pane;
+        if pane.filter_edit {
+            match key.code {
+                KeyCode::Esc | KeyCode::Enter => pane.filter_edit = false,
+                KeyCode::Backspace => {
+                    pane.filter.pop();
+                }
+                KeyCode::Char(c)
+                    if !key
+                        .modifiers
+                        .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) =>
+                {
+                    pane.filter.push(c);
+                }
+                _ => return Some(Action::None),
+            }
+            pane.detail_scroll = 0;
+            return Some(Action::Redraw);
+        }
+        if key.code == KeyCode::Char('P') {
+            pane.focused = !pane.focused;
+            if !pane.focused && pane.completed {
+                pane.completed = false;
+                pane.records.clear();
+                pane.dirty = true;
+                pane.filter.clear();
+            }
+            return Some(Action::Redraw);
+        }
+        if !pane.focused {
+            return None;
+        }
+        let mut action = Action::Redraw;
+        match key.code {
+            KeyCode::Esc => {
+                return self.project_pane_key(KeyEvent::new(KeyCode::Char('P'), KeyModifiers::NONE))
+            }
+            KeyCode::Char('q' | '?') => return None,
+            KeyCode::Up | KeyCode::Char('k') => pane.move_selection(false, None),
+            KeyCode::Down | KeyCode::Char('j') => pane.move_selection(true, None),
+            KeyCode::Char('s') if !pane.completed => {
+                pane.move_selection(true, Some(self.stale_after))
+            }
+            KeyCode::Char('c') => {
+                pane.completed = !pane.completed;
+                pane.records.clear();
+                pane.selected_id = None;
+                pane.filter.clear();
+                pane.detail_scroll = 0;
+                pane.dirty = true;
+            }
+            KeyCode::Char('/') => pane.filter_edit = true,
+            KeyCode::PageDown => pane.detail_scroll = pane.detail_scroll.saturating_add(1),
+            KeyCode::PageUp => pane.detail_scroll = pane.detail_scroll.saturating_sub(1),
+            KeyCode::Char('R') if pane.error.is_some() => pane.dirty = true,
+            KeyCode::Char('r')
+                if !self.connection_unavailable
+                    && pane.error.is_none()
+                    && self.suspended_instruction.is_none() =>
+            {
+                let visible = pane.visible();
+                let Some((id, author)) = pane
+                    .selected(&visible)
+                    .and_then(|(_, project)| project.reply_source(pane.completed))
+                else {
+                    return Some(Action::None);
+                };
+                match Composer::project_reply(id, author) {
+                    Ok(composer) => {
+                        self.composer = Some(composer);
+                        self.status = None;
+                    }
+                    Err(error) => {
+                        self.status = Some(format!("Cannot create reply identity: {error}"))
+                    }
+                }
+            }
+            KeyCode::Enter | KeyCode::Char('H')
+                if !self.connection_unavailable && pane.error.is_none() =>
+            {
+                let visible = pane.visible();
+                let Some(id) = pane
+                    .selected(&visible)
+                    .and_then(|(_, project)| project.pending_decision)
+                else {
+                    return Some(Action::None);
+                };
+                if key.code == KeyCode::Char('H') || self.suspended_answer.is_some() {
+                    return Some(Action::OpenHistory(HistoryKind::Decision, id));
+                }
+                pane.focused = false;
+                if pane.completed {
+                    pane.completed = false;
+                    pane.records.clear();
+                    pane.filter.clear();
+                    pane.dirty = true;
+                }
+                if let Some(index) = self
+                    .requests
+                    .iter()
+                    .position(|item| item.id == id)
+                    .filter(|_| !self.resurfacing)
+                {
+                    self.current = index;
+                    self.reset_selection();
+                } else {
+                    self.resurfacing = false;
+                    self.request_filter = None;
+                    self.reset_request_page();
+                    self.request_selection_scan = Some((id, 0));
+                    action = Action::ReloadRequests;
+                }
+            }
+            _ => return Some(Action::None),
+        }
+        Some(action)
+    }
+
     fn key(&mut self, key: KeyEvent) -> Action {
         if key.kind != KeyEventKind::Press {
             return Action::None;
@@ -6008,7 +6393,7 @@ impl View {
                     KeyCode::Char('t')
                         if key.modifiers.contains(KeyModifiers::CONTROL)
                             && !composer.shared_work
-                            && composer.followup.is_none()
+                            && !composer.has_followup()
                             && composer.correction.is_none()
                             && composer.source_feedback.is_none()
                             && composer.error.is_none() =>
@@ -6021,7 +6406,7 @@ impl View {
                     KeyCode::Char('y') | KeyCode::Char('b')
                         if key.modifiers.contains(KeyModifiers::CONTROL)
                             && !composer.shared_work
-                            && composer.followup.is_none()
+                            && !composer.has_followup()
                             && composer.correction.is_none()
                             && composer.source_feedback.is_none()
                             && composer.error.is_none() =>
@@ -6035,7 +6420,7 @@ impl View {
                     KeyCode::Char('p')
                         if key.modifiers.contains(KeyModifiers::CONTROL)
                             && !composer.shared_work
-                            && composer.followup.is_none()
+                            && !composer.has_followup()
                             && composer.correction.is_none()
                             && composer.source_feedback.is_none() =>
                     {
@@ -6060,7 +6445,7 @@ impl View {
                             if let Some(operation) = composer.correction_operation() {
                                 return Action::SendCorrection(operation);
                             }
-                        } else if composer.followup.is_some() {
+                        } else if composer.has_followup() {
                             if let Some(operation) = composer.followup_operation() {
                                 return Action::SendFollowup(operation);
                             }
@@ -6192,6 +6577,21 @@ impl View {
         }
         if let Some(history) = &mut self.history {
             match key.code {
+                KeyCode::Char('r')
+                    if self.suspended_instruction.is_none() && !self.connection_unavailable =>
+                {
+                    if let Some(sender) = history.reply_target() {
+                        let mut composer = Composer {
+                            reply_to: Some(history.id),
+                            ..Composer::default()
+                        };
+                        composer.fields[2] = sender;
+                        self.composer = Some(composer);
+                        self.status = None;
+                        return Action::Redraw;
+                    }
+                    return Action::None;
+                }
                 KeyCode::Char('O')
                     if matches!(history.kind, HistoryKind::Message | HistoryKind::Decision)
                         && !self.connection_unavailable
@@ -6731,6 +7131,13 @@ impl View {
                 KeyCode::Char('i') => {
                     overview.build_mode = false;
                     overview.open_work_kind(true)
+                }
+                KeyCode::Char('c') if overview.shared_mode => {
+                    overview.completed_work_mode = !overview.completed_work_mode;
+                    overview.shared_previous.clear();
+                    overview.shared_error = None;
+                    overview.load_work_page(0, false);
+                    Action::LoadOverview
                 }
                 KeyCode::Char('w') | KeyCode::Char('z') => {
                     let sources_mode = key.code == KeyCode::Char('z');
@@ -7523,6 +7930,11 @@ impl View {
                 return Action::ReloadRequests;
             }
         }
+        if navigation && !self.inbox_view && !self.notice_view {
+            if let Some(action) = self.project_pane_key(key) {
+                return action;
+            }
+        }
         if key.code == KeyCode::Char('v')
             && !self.editing
             && !self.priority_edit
@@ -7649,8 +8061,8 @@ impl View {
         }
         if !self.editing && !self.priority_edit && self.detail_page.is_none() {
             match key.code {
-                KeyCode::Char('i') => return Action::ToggleInbox,
-                KeyCode::Char('n') => return Action::ToggleNotices,
+                KeyCode::Char('i') if self.inbox_view => return Action::ToggleInbox,
+                KeyCode::Char('E') => return Action::ToggleNotices,
                 KeyCode::Char('m') => {
                     if let Some(draft) = self.suspended_instruction.take() {
                         self.composer = Some(draft);
@@ -7863,7 +8275,7 @@ impl View {
                     self.status = Some("Seen state unavailable; refresh before marking".into());
                     return Action::Redraw;
                 }
-                KeyCode::Char('n') | KeyCode::Char('q') | KeyCode::Esc => {
+                KeyCode::Char('E') | KeyCode::Char('q') | KeyCode::Esc => {
                     return Action::ToggleNotices
                 }
                 KeyCode::Char('h') | KeyCode::Left if self.notice_loaded => {
@@ -8584,6 +8996,7 @@ pub async fn terminal(address: &str, stale_after: u64) -> Result<()> {
     > = None;
     let mut search_task: Option<tokio::task::JoinHandle<Result<SearchPage>>> = None;
     let mut overview_task: Option<tokio::task::JoinHandle<(u64, OverviewFetch)>> = None;
+    let mut projects_task = None::<tokio::task::JoinHandle<(bool, Result<Vec<ProjectRecord>>)>>;
     let mut group_task: Option<tokio::task::JoinHandle<_>> = None;
     let mut seen_task: Option<tokio::task::JoinHandle<Result<serde_json::Value>>> = None;
     let mut workspace_task: Option<tokio::task::JoinHandle<Result<()>>> = None;
@@ -8666,11 +9079,39 @@ pub async fn terminal(address: &str, stale_after: u64) -> Result<()> {
                     display(&mut screen, &mut view)?;
                 }
             }
+            _ = std::future::ready(()), if view.projects_pane.dirty && !view.connection_unavailable && projects_task.is_none() => {
+                let pane = &mut view.projects_pane;
+                pane.dirty = false;
+                pane.loading = true;
+                let address = address.to_owned();
+                let completed = pane.completed;
+                projects_task = Some(tokio::spawn(async move { (completed, fetch_projects(&address, completed).await) }));
+            }
+            result = async { match projects_task.as_mut() { Some(task) => task.await, None => std::future::pending().await } }, if projects_task.is_some() => {
+                projects_task = None;
+                let (completed, result) = result.map_err(|error| crate::error::AppError::Task(error.to_string()))?;
+                let pane = &mut view.projects_pane;
+                pane.loading = false;
+                if pane.completed == completed && !pane.dirty {
+                    match result {
+                        Ok(records) => {
+                            if pane.selected_id.is_none() {
+                                pane.selected_id = records.first().map(|project| project.id.clone());
+                            }
+                            pane.records = records;
+                            pane.error = None;
+                        }
+                        Err(error) => pane.error = Some(error.to_string()),
+                    }
+                }
+                display(&mut screen, &mut view)?;
+            }
             changed = changes.changed() => {
                 if changed.is_err() { return Err(crate::error::AppError::Task("change subscription closed".into())); }
                 let state = *changes.borrow_and_update();
                 let was_unavailable = view.connection_unavailable;
                 view.connection_unavailable = !state.connected;
+                view.projects_pane.dirty = true;
                 if view.cancel_wrap_scan(if state.connected {
                         "Last-page search stopped; queue may have changed"
                     } else {
@@ -8749,13 +9190,16 @@ pub async fn terminal(address: &str, stale_after: u64) -> Result<()> {
                     overview.loading = true;
                     let address = address.to_owned();
                     let offset = overview.agent_offset;
-                    let shared_offset = overview.shared_offset;
-                    let independent = overview.independent_mode;
+                    let work = WorkReportView {
+                        offset: overview.shared_offset,
+                        independent: overview.independent_mode,
+                        completed: overview.completed_work_mode,
+                    };
                     let epoch = overview.shared_epoch;
                     let waiting_offset = overview.waiting_mode.then_some(overview.waiting_offset);
                     let sources_mode = overview.sources_mode;
                     let approval_offset = overview.approval_mode.then_some(overview.approval_offset);
-                    overview_task = Some(tokio::spawn(async move { (epoch, fetch_overview(&address, offset, shared_offset, independent, waiting_offset, sources_mode, approval_offset).await) }));
+                    overview_task = Some(tokio::spawn(async move { (epoch, fetch_overview(&address, offset, work, waiting_offset, sources_mode, approval_offset).await) }));
                     display(&mut screen, &mut view)?;
                 }
             }
@@ -9070,7 +9514,7 @@ pub async fn terminal(address: &str, stale_after: u64) -> Result<()> {
                 } else if is_instruction {
                     match result {
                         Ok(response) => {
-                            let label = if view.composer.as_ref().is_some_and(|composer| composer.handle_reply) { "Handling reply" } else if view.composer.as_ref().is_some_and(|composer| composer.source_feedback.is_some()) { "Source feedback" } else if view.composer.as_ref().is_some_and(|composer| composer.correction.is_some()) { "Correction" } else if view.composer.as_ref().is_some_and(|composer| composer.reply_to.is_some()) { "Reply" } else if view.composer.as_ref().is_some_and(|composer| composer.shared_work) { "Shared work" } else if view.composer.as_ref().is_some_and(|composer| composer.supersede) { "Superseding message" } else if view.composer.as_ref().is_some_and(|composer| composer.clarification) { "Clarification request" } else if view.composer.as_ref().is_some_and(|composer| composer.followup.is_some()) { "Follow-up" } else { "Instruction" };
+                            let label = if view.composer.as_ref().is_some_and(|composer| composer.handle_reply) { "Handling reply" } else if view.composer.as_ref().is_some_and(|composer| composer.source_feedback.is_some()) { "Source feedback" } else if view.composer.as_ref().is_some_and(|composer| composer.correction.is_some()) { "Correction" } else if view.composer.as_ref().is_some_and(|composer| composer.reply_to.is_some()) { "Reply" } else if view.composer.as_ref().is_some_and(|composer| composer.shared_work) { "Shared work" } else if view.composer.as_ref().is_some_and(|composer| composer.supersede) { "Superseding message" } else if view.composer.as_ref().is_some_and(|composer| composer.clarification) { "Clarification request" } else if view.composer.as_ref().is_some_and(|composer| composer.has_followup()) { "Follow-up" } else { "Instruction" };
                             let feedback = if matches!(label, "Instruction" | "Reply" | "Follow-up" | "Superseding message" | "Clarification request") {
                                 let audience = response.get("audience_size").and_then(serde_json::Value::as_u64).map_or_else(|| "unknown".to_owned(), |n| n.to_string());
                                 let named = label != "Instruction" || view.composer.as_ref().is_some_and(|composer| composer.fields.get(2).is_some_and(|recipient| !recipient.is_empty()));
@@ -9091,7 +9535,7 @@ pub async fn terminal(address: &str, stale_after: u64) -> Result<()> {
                         Err(error) => { if let Some(composer) = &mut view.composer {
                             composer.error = Some(match error {
                                 crate::error::AppError::Remote(message) if matches!(message.as_str(), "invalid request" | "identity conflict" | "request not found" | "request already answered" | "invalid option") => {
-                                    if composer.reply_to.is_none() && !composer.shared_work && composer.correction.is_none() && composer.source_feedback.is_none() && composer.followup.is_none() && message == "invalid request" {
+                                    if composer.reply_to.is_none() && !composer.shared_work && composer.correction.is_none() && composer.source_feedback.is_none() && !composer.has_followup() && message == "invalid request" {
                                         format!("Rejected: {message}. Ensure the selected channel includes operator and the selected recipient(s).")
                                     } else { format!("Rejected: {message}") }
                                 },
@@ -9714,6 +10158,17 @@ fn history_record_text(item: &serde_json::Value, kind: HistoryKind, fallback_id:
         );
     }
     if kind == HistoryKind::Message {
+        if let Some(source) = item.get("source").filter(|source| {
+            source.get("kind").and_then(serde_json::Value::as_str) == Some("project_report")
+        }) {
+            line(
+                "Project report",
+                source
+                    .get("id")
+                    .and_then(serde_json::Value::as_i64)
+                    .map(|id| format!("#{id}")),
+            );
+        }
         line(
             "Reply to message",
             item.get("reply_to")
@@ -10240,7 +10695,7 @@ G inspect grouped requesters; each answer targets only the displayed request
 {} defer; U retry unconfirmed deferral; p importance; c context; o answer detail
 {} resurfacing; a acknowledge due item; A retry unconfirmed acknowledgment
 Tab focus; {} defers to queue bottom
-{} inbox; {} notices; {} instruction; w shared work
+P Projects; E delivery failures; {} instruction; w shared work
 Instruction: Ctrl-T recipient; Ctrl-D group; Ctrl-Y identity; Ctrl-B channel; Ctrl-P routing; Ctrl-R recipient
 {} overview; p projects; s shared work; i independent work; w awaiting responses; z sources; a agent status
 P standing approvals: inspect and revoke explicitly
@@ -10248,8 +10703,8 @@ Projects: managed records with status and priority, possibly linked to decisions
 Shared work: claimable queue items; multiple agents may contribute
 Independent work: reported work outside projects and the shared queue
 {} search retained records
-Inbox: Tab focus; {} toggles unhandled; {} opens workspace; arrows move; S mark seen; {} read; {} handled; {} handle with reply; {} reply
-Notices: Tab focus; arrows move; S mark seen; {} dismiss; {} Reply
+Projects: P focus; s next stale; c completed; / find; r reply; Enter linked decision
+Retained messages: search or lookup, then r to answer an addressed request
 History: {} selected; {} lookup; 1-3 sections; 4 recipients/corrections; 5 timeline; V record; S seen
 Decision history: C corrects the original answer without undoing it
 ↑↓ scroll; PgUp/PgDn; R retries failed reads; q returns
@@ -10257,7 +10712,7 @@ Instruction: Enter sends; Ctrl-N newline; Ctrl-X editor; Ctrl-W transcribe; Shif
 Reply: Enter continues/confirms; Esc cancels
 Custom: Enter submits; Ctrl-X editor; Ctrl-W transcribe; Shift-arrows select; Ctrl-O suspends/resumes
 ? opens help outside text entry
-! inspection states; Ctrl-G opens help anywhere; Ctrl-C quits", view.keybindings.label("linked_reply"), view.keybindings.label("workspace"), view.keybindings.label("filter"), view.keybindings.label("defer"), view.keybindings.label("resurfacing"), view.keybindings.label("defer"), view.keybindings.label("inbox"), view.keybindings.label("notices"), view.keybindings.label("compose"), view.keybindings.label("overview"), view.keybindings.label("search"), view.keybindings.label("inbox_filter"), view.keybindings.label("workspace"), view.keybindings.label("inbox_read"), view.keybindings.label("inbox_handle"), view.keybindings.label("inbox_handle_reply"), view.keybindings.label("inbox_reply"), view.keybindings.label("dismiss"), view.keybindings.label("linked_reply"), view.keybindings.label("history"), view.keybindings.label("lookup"));
+! inspection states; Ctrl-G opens help anywhere; Ctrl-C quits", view.keybindings.label("linked_reply"), view.keybindings.label("workspace"), view.keybindings.label("filter"), view.keybindings.label("defer"), view.keybindings.label("resurfacing"), view.keybindings.label("defer"), view.keybindings.label("compose"), view.keybindings.label("overview"), view.keybindings.label("search"), view.keybindings.label("history"), view.keybindings.label("lookup"));
         view.rendered = Some(draw_with_selection(
             screen,
             view.mouse_selection.clone(),
@@ -10475,6 +10930,12 @@ Custom: Enter submits; Ctrl-X editor; Ctrl-W transcribe; Shift-arrows select; Ct
                         "Destination: shared work queue all · service policy".to_owned(),
                         "Claim policy is set by the service".to_owned(),
                     )
+                } else if let Some(id) = composer.project_reply {
+                    (
+                        "Reply to project report",
+                        named_destination_line(&composer.fields[2], width),
+                        format!("Linked to project report #{id}"),
+                    )
                 } else if let Some((kind, id)) = composer.followup {
                     (
                         if composer.supersede {
@@ -10523,7 +10984,7 @@ Custom: Enter submits; Ctrl-X editor; Ctrl-W transcribe; Shift-arrows select; Ct
                     "Enter sends; Ctrl-N newline; Ctrl-X editor; ←/→ moves; Esc discards."
                 }
             );
-            if composer.followup.is_none()
+            if !composer.has_followup()
                 && composer.correction.is_none()
                 && composer.source_feedback.is_none()
                 && !composer.shared_work
@@ -10861,7 +11322,11 @@ Custom: Enter submits; Ctrl-X editor; Ctrl-W transcribe; Shift-arrows select; Ct
                 } else if history.kind == HistoryKind::Decision {
                     "↑↓ scroll · 1-4 sections · 5 timeline · V record · C · O workspace · q".into()
                 } else if history.kind == HistoryKind::Message {
-                    "↑↓ scroll · 1-4 sections · 5 timeline · V record · O workspace · q".into()
+                    if history.reply_target().is_some() {
+                        "r Reply · ↑↓ scroll · 1-4 sections · 5 timeline · q".into()
+                    } else {
+                        "↑↓ scroll · 1-4 sections · 5 timeline · V record · O workspace · q".into()
+                    }
                 } else {
                     "↑↓ scroll · 1-3 sections · 5 timeline · V record · q".into()
                 };
@@ -11332,8 +11797,7 @@ Custom: Enter submits; Ctrl-X editor; Ctrl-W transcribe; Shift-arrows select; Ct
             println!("Unavailable: {}\r\nR retries.", safe(error));
         } else if let Some(counts) = &overview.counts {
             println!("Pending decisions: {}", counts.decisions);
-            println!("Retained operator messages: {}", counts.messages);
-            println!("Open completion notices: {}", counts.notices);
+
             println!("\r\nMessages include previously read items.");
         } else {
             println!("Loading current counts...");
@@ -11537,10 +12001,7 @@ Custom: Enter submits; Ctrl-X editor; Ctrl-W transcribe; Shift-arrows select; Ct
             println!("{}\r", safe(status));
         }
         if !view.notice_loaded {
-            println!(
-                "Loading completion notices. {} or q returns.",
-                view.keybindings.label("notices")
-            );
+            println!("Loading delivery failures. E or q returns.");
         } else if let Some(notice) = view.notices.get(view.notice_current) {
             let pages = notice_pages(notice);
             let page = view.notice_page.min(pages.len().saturating_sub(1));
@@ -11555,34 +12016,11 @@ Custom: Enter submits; Ctrl-X editor; Ctrl-W transcribe; Shift-arrows select; Ct
                     .saturating_add(view.notices.len())
                     .to_string()
             };
-            println!("Completion notice {}/{} | notice {} | page {}/{}\r\n\r\n{}\r\n\r\nj/k pages; {} dismiss; ? help; q returns.", position, total, notice.id, page + 1, pages.len(), pages.get(page).map(String::as_str).unwrap_or(""), view.keybindings.label("dismiss"));
+            println!("Delivery failure {}/{} | report {} | page {}/{}\r\n\r\n{}\r\n\r\nj/k pages; {} dismiss; ? help; q returns.", position, total, notice.id, page + 1, pages.len(), pages.get(page).map(String::as_str).unwrap_or(""), view.keybindings.label("dismiss"));
         } else {
-            println!("No open completion notices. ? help; q returns.");
+            println!("No reported delivery failures. ? help; q returns.");
         }
         return render(screen, view, &output);
-    }
-    let notice_count = if !view.notice_loaded {
-        "loading".into()
-    } else if view.notice_next.is_some() {
-        format!("{}+", view.notices.len())
-    } else {
-        view.notices.len().to_string()
-    };
-    let width = terminal::size().map(|(cols, _)| cols).unwrap_or(80);
-    if width > 0 && width < 60 {
-        println!(
-            "Open completion notices: {} ({})\r",
-            notice_count,
-            view.keybindings.label("notices")
-        );
-    } else {
-        println!(
-            "Open completion notices: {} ({} to view); {} inbox; {} compose\r",
-            notice_count,
-            view.keybindings.label("notices"),
-            view.keybindings.label("inbox"),
-            view.keybindings.label("compose")
-        );
     }
     if let Some(status) = &view.status {
         println!("{}\r", safe(status));
@@ -11593,10 +12031,7 @@ Custom: Enter submits; Ctrl-X editor; Ctrl-W transcribe; Shift-arrows select; Ct
         );
     }
     if !view.request_loaded {
-        println!(
-            "Loading requests. {} inbox; ? help; q quits.\r",
-            view.keybindings.label("inbox")
-        );
+        println!("Loading requests. P projects; ? help; q quits.\r");
         return render(screen, view, &output);
     }
     if let Some(pending) = view.current() {
@@ -11693,10 +12128,7 @@ Custom: Enter submits; Ctrl-X editor; Ctrl-W transcribe; Shift-arrows select; Ct
             );
         }
     } else {
-        println!(
-            "No pending requests. {} inbox; ? help; q quits.",
-            view.keybindings.label("inbox")
-        );
+        println!("No pending requests. P projects; ? help; q quits.");
     }
     render(screen, view, &output)
 }
@@ -11758,6 +12190,7 @@ fn display_queue_at<B: Backend>(
     now: Option<i64>,
 ) -> Result<()> {
     let size = screen.size()?;
+    view.projects_pane.area.set(None);
     let preview_width =
         queue_detail_content_area(Rect::new(0, 0, size.width, size.height), 2).width;
     let resurfacing_policy = match (view.connection_unavailable, view.resurfacing_policy) {
@@ -11871,12 +12304,12 @@ fn display_queue_at<B: Backend>(
                 ));
                 text
             })
-            .unwrap_or_else(|| "No open completion notices".into());
+            .unwrap_or_else(|| "No reported delivery failures".into());
         (
-            "Completion notices",
-            "Notices",
-            item.map(|i| format!("Notice #{}", i.id))
-                .unwrap_or_else(|| "Notice".into()),
+            "Delivery failures",
+            "Reports",
+            item.map(|i| format!("Failure report #{}", i.id))
+                .unwrap_or_else(|| "Failure report".into()),
             rows,
             view.notice_current,
             view.notice_next.is_some(),
@@ -12170,14 +12603,6 @@ fn display_queue_at<B: Backend>(
                     Constraint::Length(footer_height),
                 ])
                 .split(area);
-            let notices = if !view.notice_loaded {
-                "loading".to_string()
-            } else if view.notice_next.is_some() {
-                format!("{}+", view.notices.len())
-            } else {
-                view.notices.len().to_string()
-            };
-            let arrival = "";
             let filter = if !view.inbox_view && !view.notice_view && !view.resurfacing {
                 view.request_filter
                     .map(|value| format!(" ≤{value}"))
@@ -12185,27 +12610,62 @@ fn display_queue_at<B: Backend>(
             } else {
                 String::new()
             };
-            let heading = if area.width < 60 {
-                format!("Aviary {title}{filter} I:i N:{notices}{arrival}")
+            let heading = if !view.inbox_view && !view.notice_view {
+                format!("Aviary {title}{filter} | P Projects | ? help")
             } else {
-                format!("Aviary  {title}{filter} | inbox | notices {notices}{arrival} | ? help")
+                format!("Aviary {title}{filter} | ? help")
             };
             frame.render_widget(
                 Paragraph::new(heading)
                     .style(Style::default().fg(accent).add_modifier(Modifier::BOLD)),
                 sections[0],
             );
+            let mut decision_area = sections[1];
+            if !view.inbox_view
+                && !view.notice_view
+                && !view.editing
+                && (view.projects_pane.focused
+                    || !view.projects_pane.records.is_empty()
+                    || view.projects_pane.error.is_some())
+            {
+                let project_height = if view.projects_pane.focused {
+                    decision_area
+                        .height
+                        .saturating_sub(if area.width >= 70 { 3 } else { 1 })
+                        .min(12)
+                } else if area.width >= 70 {
+                    5
+                } else {
+                    3
+                };
+                if project_height >= 3 && decision_area.height > project_height {
+                    let project_area = Rect::new(
+                        decision_area.x,
+                        decision_area.bottom() - project_height,
+                        decision_area.width,
+                        project_height,
+                    );
+                    decision_area.height -= project_height;
+                    view.projects_pane.area.set(Some(project_area));
+                    view.projects_pane.render(
+                        frame,
+                        project_area,
+                        view.stale_after,
+                        view.connection_unavailable,
+                    );
+                }
+            }
             let horizontal = area.width >= 70;
             let panes = if horizontal {
                 Layout::default()
                     .direction(Direction::Horizontal)
                     .constraints([Constraint::Percentage(35), Constraint::Percentage(65)])
-                    .split(sections[1])
+                    .split(decision_area)
             } else {
                 Layout::default()
                     .direction(Direction::Vertical)
                     .constraints([Constraint::Length(4), Constraint::Min(3)])
-                    .split(sections[1])
+                    .split(decision_area)
             };
             let focus_style = Style::default().fg(accent).add_modifier(Modifier::BOLD);
             let list_title = if view.selection_review_required() {
@@ -13362,7 +13822,7 @@ mod tests {
         )?;
         let target_source = original.sources[0].source.clone();
         assert_eq!(target_source, "agent-100");
-        storage.handle(serde_json::from_value(serde_json::json!({"op":"submit_notice","notice":{"identity":"source-move","agent":target_source,"work":"work","result":"done"}}))?).await?;
+        storage.seed_legacy_notice(serde_json::json!({"identity":"source-move","agent":target_source,"work":"work","result":"done"})).await?;
         let shifted: SourcePage = serde_json::from_value(
             storage
                 .handle(Operation::SourceAttentionPage { offset: 100 })
@@ -15482,7 +15942,7 @@ mod tests {
             "Pending decision: #7",
             "H decision",
             "n/b pages",
-            "s/q back",
+            "c completed",
         ] {
             assert!(output.contains(expected), "missing {expected:?}: {output}");
         }
@@ -15856,47 +16316,31 @@ mod tests {
     }
 
     #[test]
-    fn primary_shortcuts_work_across_views_without_stealing_drafts() {
-        for (inbox, notice) in [(false, false), (true, false), (false, true)] {
-            let mut view = View::new();
-            view.inbox_view = inbox;
-            view.notice_view = notice;
-            assert!(matches!(
-                view.key(key(KeyCode::Char('i'))),
-                Action::ToggleInbox
-            ));
-            assert!(matches!(
-                view.key(key(KeyCode::Char('n'))),
-                Action::ToggleNotices
-            ));
-            assert!(matches!(view.key(key(KeyCode::Char('m'))), Action::Redraw));
-            assert!(view.composer.is_some());
-            for character in ['i', 'n', 'm'] {
-                assert!(matches!(
-                    view.key(key(KeyCode::Char(character))),
-                    Action::Redraw
-                ));
-            }
-            assert_eq!(
-                view.composer
-                    .as_ref()
-                    .map(|composer| composer.fields[3].as_str()),
-                Some("inm")
-            );
-            assert_eq!((view.inbox_view, view.notice_view), (inbox, notice));
-        }
+    fn primary_shortcuts_keep_retired_queues_closed_and_preserve_drafts() {
         let mut view = View::new();
-        view.requests.push(request(None, 0));
-        view.request_loaded = true;
-        view.editing = true;
-        for character in ['i', 'n', 'm'] {
+        assert!(matches!(view.key(key(KeyCode::Char('i'))), Action::None));
+        assert!(matches!(view.key(key(KeyCode::Char('n'))), Action::None));
+        assert!(matches!(
+            view.key(key(KeyCode::Char('E'))),
+            Action::ToggleNotices
+        ));
+        assert!(matches!(view.key(key(KeyCode::Char('P'))), Action::Redraw));
+        assert!(view.projects_pane.focused);
+        view.key(key(KeyCode::Char('P')));
+        view.key(key(KeyCode::Char('m')));
+        for character in ['i', 'n', 'P', 'E'] {
             assert!(matches!(
                 view.key(key(KeyCode::Char(character))),
                 Action::Redraw
             ));
         }
-        assert_eq!(view.custom, "inm");
-        assert!(!view.inbox_view && !view.notice_view && view.composer.is_none());
+        assert_eq!(
+            view.composer
+                .as_ref()
+                .map(|composer| composer.fields[3].as_str()),
+            Some("inPE")
+        );
+        assert!(!view.inbox_view && !view.notice_view && !view.projects_pane.focused);
     }
 
     #[test]
@@ -17749,11 +18193,9 @@ mod tests {
         assert_eq!(storage.handle(op).await?["importance"], 4);
         for number in 0..10 {
             storage
-                .handle(serde_json::from_value(serde_json::json!({
-                    "op":"submit_notice", "notice":{"identity":format!("notice-{number}"),
+                .seed_legacy_notice(serde_json::json!({"identity":format!("notice-{number}"),
                     "agent":"agent", "work":format!("Notice {number}"),
-                    "result":"x".repeat(120_000), "priority":1}
-                }))?)
+                    "result":"x".repeat(120_000), "priority":1}))
                 .await?;
         }
         let notices = |offset| Operation::NoticesPage {
@@ -17769,10 +18211,10 @@ mod tests {
         view.update_notices(first);
         view.notice_current = view.notices.len() - 1;
         storage
-            .handle(serde_json::from_value(serde_json::json!({
-                "op":"submit_notice", "notice":{"identity":"notice-priority", "agent":"agent",
-                "work":"Earlier notice", "result":"x".repeat(120_000), "priority":5}
-            }))?)
+            .seed_legacy_notice(
+                serde_json::json!({"identity":"notice-priority", "agent":"agent",
+                "work":"Earlier notice", "result":"x".repeat(120_000), "priority":5}),
+            )
             .await?;
         let shifted: NoticePage = serde_json::from_value(storage.handle(notices(0)).await?)?;
         assert!(!shifted.notices.iter().any(|item| item.id == target_notice));
@@ -17950,7 +18392,7 @@ mod tests {
         assert!(matches!(view.route_mouse(wheel, 100, 30), Action::None));
         assert_eq!(view.request_selection_scan, Some((42, 1)));
         let click_header = |view: &mut View, notice: bool| {
-            let inbox_x = 11 + view.title_width();
+            let inbox_x = 20;
             let column = if notice { inbox_x + 8 } else { inbox_x };
             let down = MouseEvent {
                 kind: MouseEventKind::Down(MouseButton::Left),
@@ -17965,24 +18407,15 @@ mod tests {
             assert!(matches!(view.route_mouse(down, 100, 30), Action::None));
             view.route_mouse(up, 100, 30)
         };
-        assert!(matches!(
-            click_header(&mut view, true),
-            Action::ToggleNotices
-        ));
+        assert!(matches!(click_header(&mut view, true), Action::None));
         view.toggle_notices();
         assert_eq!(view.request_selection_scan, Some((42, 1)));
         view.notice_selection_scan = Some((7, 2));
-        assert!(matches!(
-            click_header(&mut view, false),
-            Action::ToggleInbox
-        ));
+        assert!(matches!(click_header(&mut view, false), Action::None));
         view.toggle_inbox();
         assert_eq!(view.notice_selection_scan, Some((7, 2)));
         view.inbox_selection_scan = Some((9, 3));
-        assert!(matches!(
-            click_header(&mut view, true),
-            Action::ToggleNotices
-        ));
+        assert!(matches!(click_header(&mut view, true), Action::None));
         view.toggle_notices();
         assert_eq!(view.inbox_selection_scan, Some((9, 3)));
         assert_eq!(view.notice_selection_scan, Some((7, 2)));
@@ -18144,13 +18577,8 @@ mod tests {
         view.help = true;
         display(&mut screen, &mut view)?;
         let help = rendered(&screen);
-        assert!(
-            help.contains("F5 toggles unhandled")
-                && help.contains("F4 read")
-                && help.contains("F2 handled")
-                && help.contains("F3 handle with")
-                && help.contains("F1 reply")
-        );
+        assert!(help.contains("Retained messages"));
+        assert!(!help.contains("F5 toggles unhandled"));
         view.help = false;
         view.inbox_view = false;
         assert!(matches!(view.key(key(KeyCode::F(2))), Action::None));

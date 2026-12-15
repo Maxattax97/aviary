@@ -4,7 +4,7 @@
 
 # Aviary
 
-Aviary is a communication service and terminal attention interface for a human operator and agents working across processes or trusted machines. Agents explicitly submit decisions when they need operator action; ordinary messages stay in addressed inboxes and completion notices appear separately. Agents can request decisions, exchange targeted messages, report completed work, and recover accepted communications after a service restart. The service runs independently of the terminal interface and does not manage agent execution.
+Aviary is a communication service and terminal attention interface for a human operator and agents working across processes or trusted machines. Agents explicitly submit decisions when they need operator action; agents retain addressed inboxes and operators review project status alongside Decisions. Agents can request decisions, exchange targeted messages, report completed work, and recover accepted communications after a service restart. The service runs independently of the terminal interface and does not manage agent execution.
 
 **Status:** Aviary is an evolving prototype, not a V1 release. The core workflows below work locally; two-machine, OS-crash, supported-platform and representative-operator acceptance are still open. The protocol and CLI are provisional. See [verification](docs/verification.md) for actual evidence and [tickets](docs/tickets.md) for remaining work.
 
@@ -32,7 +32,7 @@ python3 scripts/seed_demo.py
 ./target/debug/aviary tui
 ```
 
-The script adds five decisions, five operator messages and three completion notices to the service at `127.0.0.1:7432`. Pass a different `host:port` to seed another service. The sample records persist in that service's database, and no agents are actually waiting for replies. Each run adds a fresh set; use a disposable database if you do not want sample records in your regular one.
+The script adds five decisions, five retained messages and three sample projects to the service at `127.0.0.1:7432`. Pass a different `host:port` to seed another service. The sample records persist in that service's database, and no agents are actually waiting for replies. Each run adds a fresh set; use a disposable database if you do not want sample records in your regular one.
 
 The service defaults to the per-user database and `127.0.0.1:7432`. To choose both the database and listener:
 
@@ -67,36 +67,35 @@ In history, `5` opens a related-activity timeline. New decisions, messages, noti
 | Key | Action |
 | --- | --- |
 | Tab | Switch focus between the item list and details |
-| `h` / `l`, left / right | Navigate requests, messages or notices |
-| `j` / `k`, up / down | Move through the focused list, select an answer, or scroll message and notice details |
+| `h` / `l`, left / right | Navigate decisions or delivery failure reports |
+| `j` / `k`, up / down | Move through the focused list, select an answer, or scroll report details |
 | Page Up / Page Down | Scroll the focused details |
 | `1`–`9`, Enter | Select one of the first nine choices; confirm the selection |
 | `c` / `o` | Open request context / selected answer detail |
-| `H` / `g` | Open history for the current request or inbox message / look up history by kind and ID |
-| `V` / `S` | In history, inspect the root record snapshot / mark that revision seen; `S` also marks the selected inbox, notice or group member |
+| `H` / `g` | Open history for the current request / look up history by kind and ID |
+| `V` / `S` | In history, inspect the root record snapshot / mark that revision seen; `S` also marks the selected group member |
 | `G` | Inspect the original requesters and answer states in the selected decision group |
 | `/` | Search retained records; Enter opens the selected result |
 | `v` | Show the operator overview; press `p` for projects, `a` for agent statuses, or `b` for client and service build identities |
 | `r` | Open or leave the resurfacing view from Decisions; `a` acknowledges a due item and `A` retries an unconfirmed acknowledgment |
 | `d`, `p` then `0`–`5` | Defer to the bottom of this priority; override importance |
 | `F` then `0`–`5` or `a` | Show decisions at or below that effective importance, or show all; Esc cancels |
-| `f` | Compose a follow-up to the originating agent from a decision or notice |
-| `n`, `i`, `m`, `w` | Switch to notices or inbox, compose an instruction, or compose shared work; `n` and `i` also return from their respective views |
+| `f` | Compose a follow-up to the originating agent from a decision |
+| `P`, `E`, `m`, `w` | Focus Projects, view reported delivery failures, compose an instruction, or compose shared work |
 | `q`, Escape | Return from a view or quit; Escape cancels editing |
 
 The focused region is labeled and the selected item is marked with `>`. The list and details appear side by side in wider terminals and stack in narrower panes. The interface asks for at least 40 × 12; other size and terminal support remains under verification. Details scroll by visible lines, and the selected answer follows navigation. On resize, the interface maps the first visible text position into the newly wrapped details; a wider pane can show earlier text, and grapheme clusters are kept together, but terminal-specific widths need broader verification. Importance defaults to 0; higher values appear first and ties begin in submission order. Deferring keeps the decision pending, moves it to the bottom of its priority, and records a notice retrievable by the requesting agent. An agent can swap two decisions at equal importance using the documented queue operation. The list abbreviates long questions; `c` pages through the full question and context, and `o` pages through the selected answer and recommendation reason. Optional exact action details are displayed with control characters escaped; Aviary never executes them. Other terminal control characters are rendered as spaces.
 
 The filter uses the effective priority after project inheritance and overrides. For a duplicate group it selects an eligible original request; the group counts still include all members. It changes only the view. Upgrade the service before using the filter: an older service cannot serve the filtered read.
 
-The decision queue groups requests only when their decision content matches exactly, including supplied context and activity. It shows the number pending and total originals, and `G` opens a paged list of requesters and their answer states; Enter opens the selected original's history. The displayed decision ID is the individual target: confirming an answer affects that request only, and other requesters remain pending. The highest-priority pending member determines a group's queue position. Decision counts report original pending requests, so they can exceed the number of displayed groups. Upgrade the service before using a terminal with grouped decisions; the individual CLI queue remains available.
+The decision queue groups requests only when their decision content matches exactly, including supplied context, activity and project association. It shows the number pending and total originals, and `G` opens a paged list of requesters and their answer states; Enter opens the selected original's history. The displayed decision ID is the individual target: confirming an answer affects that request only, and other requesters remain pending. The highest-priority pending member determines a group's queue position. Decision counts report original pending requests, so they can exceed the number of displayed groups. Upgrade the service before using a terminal with grouped decisions; the individual CLI queue remains available.
 
 Decision-list seen cues are `U` for unseen, `S` for seen, `C` for changed and `?` for unavailable; `?` help also lists these meanings. Seen records that an operator opened or explicitly marked a particular version, not that it was understood or acted upon.
 
-Click the list or detail pane to focus it, click a list row to select it, or click the inbox and notices labels to navigate. Mouse clicks do not submit actions.
+Click the list or detail pane to focus it, click a list row to select it, or click the Projects pane to focus it. Mouse clicks do not submit actions.
 
 Decisions and notices show their service receipt time and an advancing age. Records created before receipt-time recording, future timestamps, and unavailable clocks display an unknown age; age does not alter queue ordering.
 
-Open notices appear by priority, from 5 through 0, followed by unspecified priority. Agents can inspect ordering revisions and swap two open notices within the same priority; see the CLI reference for the retry and stale-update contract.
 
 Resurfacing is disabled until configured with the [CLI policy operations](docs/cli.md). The `r` view groups exact matches and shows the policy, due and pending counts, and the oldest due original. It uses the same answer controls as the decision queue. Acknowledging with `a` schedules the displayed original's next interval without answering it or changing the ordinary queue order; other due originals remain visible. If its outcome is unconfirmed, `A` retries the same action while the terminal remains open. Unknown and future timestamps are counted in the view rather than treated as old. The view refreshes when the service reports the next time boundary and after change hints or reconnect; clock adjustments may affect timing.
 
@@ -108,7 +107,7 @@ From a decision or completion notice, `f` composes a follow-up to its originatin
 
 From a pending decision, `X` composes a linked message that explicitly supersedes it; the composer states that Enter sends the message and resolves the decision. The message and distinct supersession outcome commit together. A normal `f` follow-up leaves the decision pending. Upgrade service and clients together: schema 24 prevents older services from opening the upgraded database, and older wait or get calls receive an explicit error for superseded decisions.
 
-## Messages and notices
+## Messaging and project status
 
 Create a channel with its participant labels, then send a direct message:
 
@@ -120,13 +119,22 @@ Create a channel with its participant labels, then send a direct message:
 
 Ordinary channel membership is immutable. The service creates reserved group `all` with `operator` at startup and retains any existing members. Agents run `aviary join-all ADDRESS PARTICIPANT` before reading or waiting on their inbox. Repeating enrollment is safe and keeps the label enrolled across disconnects and restarts. Replace legacy `create_channel` setup scripts for `all` with enrollment for each intended label. A group target, `{"kind":"group"}`, addresses every member except the sender; recipient membership is captured at acceptance. Inbox reads are non-destructive. For large inboxes use `{"op":"inbox_page","participant":"agent-b","offset":0}` and follow `next_offset` until it is null. For history, call `history_page` with the root `kind` (`decision`, `message` or `notice`), `id`, `section` (`decisions`, `messages`, or `outcomes`) and an initial `offset` of 0; follow `next_offset` separately for each section. A direct message can set `"expects_reply":true`; its recipient uses `reply_message`, and the requester can retrieve the response with `get_message_response` or `aviary wait-message ADDRESS ID`.
 
-Press `i` in the terminal to open the non-destructive `operator` inbox. Use `h`/`l` to move between messages and `j`/`k` to scroll their details, including sender, work context, message and activity; `i` or `q` returns. For a direct message requesting a response, press `r`, enter a deployment-unique reply identity and text, then review and confirm. Both fields support grapheme-aware cursor movement and selection; Ctrl-N inserts a newline in reply text. After a failed or uncertain send, retry the unchanged draft with the same identity; the draft lasts only while the interface remains open. A request may already have been answered even if the reply control is shown. Press `U` to toggle a server-filtered view of messages without a recorded handled state; read messages remain in that view. Each page is a separate snapshot, so concurrent changes can shift results. Press `R` to record the operator recipient as read or `D` to record it as handled. The selected message shows the recorded state, or unknown when unavailable; no state recorded does not mean it was not read. These explicit states only move forward; retrying is safe and does not change other recipients. They are separate from the `S` seen marker and do not send a reply. Press `A` to review and atomically mark the selected message handled with a linked reply to its sender; retain the identity and unchanged text for an uncertain retry. For a supported tmux origin reference in the message context, `O` in the inbox, Awaiting responses view, or message-rooted history can switch to that existing pane; see the CLI reference for the format and same-session checks. The inbox has no unread marker and loads one response page at a time; moving across a page boundary may briefly show a loading state. The list indicates when more records are available without claiming a total.
+Use `/` to search retained messages and legacy notices, or `g` to look up a
+record by kind and ID. Open a retained direct message that requests a response
+from the operator and press `r` to compose a correlated reply. Review the
+destination and keep the reply identity and text when retrying an uncertain
+send. Agent inbox reads, wait, and replay continue to work through the CLI.
 
 Press `m` to compose an instruction to group channel `all`, or `w` to compose a shared-work item. The destination is shown before sending; press Enter to send. After acceptance the terminal reports the audience size. It can also report participant-labeled listener connections observed among the retained audience; otherwise presence is unknown. This is transient, unauthenticated connection evidence, not a read receipt. The recipient editor supports cursor movement and Shift-selection; Escape cancels its changes. Left and right arrows move by Unicode grapheme, and Backspace/Delete remove a whole grapheme. Shift with the arrows or Home/End selects text; typing, pasting, Backspace, or Delete replaces or removes the selection. Home/Ctrl-A and End/Ctrl-E move to the start or end of the current line. Ctrl-N inserts a newline, displayed as `↵` in the compact draft preview. Bracketed paste is inserted as text, including newlines, without sending; Enter sends explicitly. This depends on the terminal sending bracketed paste sequences. Enroll at least one agent before sending to the default group. Group delivery addresses the other members at acceptance and does not establish that any agent is monitoring its inbox. If the send is rejected or unconfirmed, the open draft is locked with its exact content and identity for an explicit Enter retry; Esc asks before discarding it. Ctrl-O suspends the draft while navigating, and `m` on the decision screen resumes it. It does not survive terminal exit. Direct and group messages remain available through the CLI. Shared work is a separate durable queue; the service policy selects single or multiple claimants for new items. Agents use the CLI operations in [the reference](docs/cli.md) to discover, claim, release, recover, and resolve items.
 
-For each new `submit_notice`, agents supply an identity, agent, work, result, and explicit integer priority from 0 to 5. Use 2 for ordinary updates and choose by impact. The service still accepts legacy submissions without a priority and displays them as unspecified. The interface shows open notices and retains dismissed ones. It loads one notice response page at a time; a `+` after the count means additional notices exist, and h/l loads adjacent pages.
 
-In the terminal, `v` shows a snapshot of pending decisions, retained operator messages and open completion notices. Retained messages include previously read items; they are not an unread count. In that overview, `s` opens unresolved shared work and `i` opens independently reported work, with explicit reports and freshness; missing fields are unknown, and `n`/`b` traverse bounded pages. `p` opens projects and `a` opens agent reports. In a work or project view, `H` opens the selected item's linked pending decision in history; `q` returns to the overview. The overview refreshes on change hints and displays unavailable while disconnected. `/` searches retained decisions, messages and notices using a literal substring (ASCII case-insensitive), including their text, originating agent and work context. Enter opens the selected result; `n`/`p` change result pages, `e` edits the query, and Esc closes search. Search results and history pages are separate snapshots. `H` opens history for the current decision or inbox message. `g` looks up a decision, message or notice by ID, including completed records. Both the search query and numeric ID fields support cursor movement and Shift-selection. In message history, `4` shows the accepted audience and recorded read, handled or unacknowledged state; `R` refreshes and `[`/`]` change recipient pages. Unacknowledged means no state was recorded. In history, `1`/`2`/`3` select decisions, messages or outcomes; arrow keys and Page Up/Down scroll through records, `R` retries a read, and `q` returns. Records are displayed together as JSON and grouped by section, not a global timeline. Additional bounded pages load when scrolling past a boundary; each is a separate snapshot, so concurrent changes can shift offsets.
+The Projects pane in Decisions shows priority, status, freshness and a stale
+count. Press `P` to focus it, `s` to jump to the next stale project, and
+Enter to select a linked pending decision. Press `c` to see completed projects,
+`/` inside the pane to find a project by ID or description, and `r` to reply
+to an authored update or result. Page Up/Down scrolls the project details.
+From the overview, open shared or independent work and press `c` for completed
+items. Reported delivery failures remain available via `E`.
 
 Run `aviary watch ADDRESS` to stream agent-facing connection and change hints; reconcile against the durable queue or inbox on connection and after a hint. Hints can coalesce and the local revision is not a durable cursor.
 

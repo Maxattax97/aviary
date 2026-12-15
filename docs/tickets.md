@@ -205,7 +205,7 @@ Independent V1 follow-up tickets. The [verification plan](verification.md#planne
 
 | ID | Priority | Depends on | Release | Work | Acceptance | Status |
 |---|---|---|---|---|---|---|
-| P-17.1 | P1 | P-13.3 | V1 | Dedicated Projects pane in Decisions with stale projects discoverable across pages | SYS-145 / T-154 | OPEN |
+| P-17.1 | P1 | P-13.3 | V1 | Dedicated Projects pane in Decisions with stale projects discoverable across pages | SYS-145 / T-154 | Projects pane exercised locally with a stale project beyond page one and narrow terminal navigation. Broader operator acceptance OPEN. |
 | P-17.2 | P2 | P-13.1 | V1 | Readable agent status | SYS-146 / T-155 | OPEN |
 | P-17.3 | P2 | V1-13 | V1 | Automatic terminal refresh and recovery | SYS-147 / T-156 | OPEN |
 | P-17.4 | P2 | P-13.2 | V1 | Explain overview work categories | SYS-148 / T-157 | OPEN |
@@ -227,8 +227,8 @@ V1-11, P-14.4, P-16.4 and L-20.3 are retired. Earlier evidence remains in
 
 | Ticket | Priority | Depends on | Release | Work and acceptance | Requirements and tests | State |
 |---|---|---|---|---|---|---|
-| P-18.1 | P1 | P-08, P-13.2 | V1 | Retain final work results and make completed projects findable from Decisions | SYS-156 / T-165 | OPEN |
-| P-18.2 | P1 | P-17.1, P-17.5 | V1 | Open linked project action requests from Decisions and preserve independent resolution | SYS-157 / T-166 | OPEN |
-| P-18.3 | P1 | P-11.3, P-18.1 | V1 | Send a linked reply to the author of a work report | SYS-159 / T-168 | OPEN |
-| P-18.4 | P1 | P-18.1, P-18.2, P-18.3, V1-24, V1-25, P-17.9 | V1 | Cut over clients and guidance to work reports and retire the Notices queue with legacy history and retry recovery | SYS-158 / T-167 | OPEN |
-| P-18.5 | P1 | P-18.2, V1-24, V1-25, P-17.10 | V1 | Retire the operator Inbox and keep retained message lookup, correlated replies and agent inbox delivery | SYS-160 / T-169 | OPEN |
+| P-18.1 | P1 | P-08, P-13.2 | V1 | Retain final work results and make completed projects findable from Decisions | SYS-156 / T-165 | Completed project, shared and independent results exercised locally. Broader acceptance OPEN. |
+| P-18.2 | P1 | P-17.1, P-17.5 | V1 | Open linked project action requests from Decisions and preserve independent resolution | SYS-157 / T-166 | Atomic association, identical retry and project-to-decision navigation exercised locally. Broader acceptance OPEN. |
+| P-18.3 | P1 | P-11.3, P-18.1 | V1 | Send a linked reply to the author of a work report | SYS-159 / T-168 | Authored project result reply and retained link exercised locally through restart. Broader acceptance OPEN. |
+| P-18.4 | P1 | P-18.1, P-18.2, P-18.3, V1-24, V1-25, P-17.9 | V1 | Cut over clients and guidance to work reports and retire the Notices queue with legacy history and retry recovery | SYS-158 / T-167 | Legacy receipt recovery, retirement error, history and separate delivery failure view exercised locally. Broader acceptance OPEN. |
+| P-18.5 | P1 | P-18.2, V1-24, V1-25, P-17.10 | V1 | Retire the operator Inbox and keep retained message lookup, correlated replies and agent inbox delivery | SYS-160 / T-169 | Operator queue cutover, retained message reply and agent delivery exercised locally. Broader acceptance OPEN. |

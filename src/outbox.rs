@@ -83,6 +83,15 @@ fn validate(entry: &Entry) -> Result<()> {
             }
         }
         Operation::Submit { request } => request.validate()?,
+        Operation::SubmitProjectDecision {
+            project_id,
+            request,
+        } => {
+            request.validate()?;
+            if !valid_text(project_id, 128) {
+                return Err(AppError::InvalidRequest);
+            }
+        }
         Operation::DelegateWork { delegation, .. } => delegation.validate()?,
         Operation::RespondDelegation { response, .. } => response.validate()?,
         Operation::ReportDeliveryRejection { report } => report.validate()?,
@@ -146,11 +155,17 @@ fn validate(entry: &Entry) -> Result<()> {
             project_id,
             owners,
             update,
+            author,
+            result,
         } => {
             if !valid_text(identity, 256)
                 || !valid_text(project_id, 128)
                 || !valid_owners(owners)
                 || !valid_text(update, 4096)
+                || author.as_ref().is_some_and(|value| !valid_text(value, 256))
+                || result
+                    .as_ref()
+                    .is_some_and(|value| !valid_text(value, 4096))
             {
                 return Err(AppError::InvalidRequest);
             }
@@ -270,6 +285,21 @@ fn validate(entry: &Entry) -> Result<()> {
             if identity.trim().is_empty()
                 || *kind == HistoryKind::Message
                 || *source_id <= 0
+                || recipient.trim().is_empty()
+                || body.trim().is_empty()
+            {
+                return Err(AppError::InvalidRequest);
+            }
+        }
+        Operation::ReplyProjectReport {
+            identity,
+            report_id,
+            recipient,
+            body,
+            ..
+        } => {
+            if identity.trim().is_empty()
+                || *report_id <= 0
                 || recipient.trim().is_empty()
                 || body.trim().is_empty()
             {
@@ -458,8 +488,18 @@ pub async fn send(path: PathBuf) -> Result<Value> {
             project_id,
             owners,
             update,
+            author,
+            result,
             ..
-        } => valid_report(json!({"project_id":project_id,"owners":owners,"update":update})),
+        } => {
+            valid_report(json!({"project_id":project_id,"owners":owners,"update":update}))
+                && author.as_ref().is_none_or(|value| {
+                    receipt.get("author").and_then(Value::as_str) == Some(value)
+                })
+                && result.as_ref().is_none_or(|value| {
+                    receipt.get("result").and_then(Value::as_str) == Some(value)
+                })
+        }
         Operation::ReportSharedWork {
             id,
             owners,
@@ -484,6 +524,7 @@ pub async fn send(path: PathBuf) -> Result<Value> {
         Operation::SendMessage { .. }
         | Operation::DelegateWork { .. }
         | Operation::SendFollowup { .. }
+        | Operation::ReplyProjectReport { .. }
         | Operation::SupersedeDecision { .. }
         | Operation::RequestClarification { .. } => crate::protocol::valid_message_ack(&receipt),
         Operation::SendPeerFollowup { parent_id, .. } => {
@@ -532,6 +573,7 @@ pub async fn send(path: PathBuf) -> Result<Value> {
                 && receipt.get("request_id").and_then(Value::as_i64) == Some(reply.request_id)
         }
         Operation::Submit { .. }
+        | Operation::SubmitProjectDecision { .. }
         | Operation::SubmitNotice { .. }
         | Operation::SubmitWork { .. }
         | Operation::ReportDeliveryRejection { .. } => receipt

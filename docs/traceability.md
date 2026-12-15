@@ -152,7 +152,7 @@
 | SYS-143 | US-124 | V1 | T-152 | P-16.8 | Source investigation and conservative fallback documented against bc4e396; criterion audit and acceptance open |
 | SYS-144 | US-125, US-082 | V1 | T-153 | P-16.9 | Composer and custom-answer cursor exercised locally; remaining editors and acceptance open |
 
-| SYS-145 | US-118, US-129 | V1 | T-154 | P-17.1 | Planned |
+| SYS-145 | US-118, US-129 | V1 | T-154 | P-17.1 | Projects pane exercised locally with a stale project beyond page one and narrow terminal navigation. Broader operator acceptance OPEN. |
 | SYS-146 | US-113 | V1 | T-155 | P-17.2 | Planned |
 | SYS-147 | US-030 | V1 | T-156 | P-17.3 | Planned |
 | SYS-148 | US-118 | V1 | T-157 | P-17.4 | Planned |
@@ -163,11 +163,11 @@
 | SYS-153 | US-127 | V1 | T-162 | P-17.9 | Planned |
 | SYS-154 | US-038 | V1 | T-163 | P-17.10 | Planned |
 | SYS-155 | US-128 | V1 | T-164 | P-17.11 | Planned |
-| SYS-156 | US-024, US-129 | V1 | T-165 | P-18.1 | Planned |
-| SYS-157 | US-086, US-129 | V1 | T-166 | P-18.2 | Planned |
-| SYS-158 | US-024, US-129 | V1 | T-167 | P-18.4 | Planned |
-| SYS-159 | US-107, US-129 | V1 | T-168 | P-18.3 | Planned |
-| SYS-160 | US-130 | V1 | T-169 | P-18.5 | Planned |
+| SYS-156 | US-024, US-129 | V1 | T-165 | P-18.1 | Completed project, shared and independent results exercised locally. Broader acceptance OPEN. |
+| SYS-157 | US-086, US-129 | V1 | T-166 | P-18.2 | Atomic association, identical retry and project-to-decision navigation exercised locally. Broader acceptance OPEN. |
+| SYS-158 | US-024, US-129 | V1 | T-167 | P-18.4 | Legacy receipt recovery, retirement error, history and separate delivery failure view exercised locally. Broader acceptance OPEN. |
+| SYS-159 | US-107, US-129 | V1 | T-168 | P-18.3 | Authored project result reply and retained link exercised locally through restart. Broader acceptance OPEN. |
+| SYS-160 | US-130 | V1 | T-169 | P-18.5 | Operator queue cutover, retained message reply and agent delivery exercised locally. Broader acceptance OPEN. |
 
 ## Stories to requirements
 

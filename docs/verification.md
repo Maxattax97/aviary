@@ -3566,3 +3566,32 @@ to their stories and planned tests.
   Confirm ordinary operator composition still works. Exercise agent inbox
   listing, resume after disconnect and restart, and named request/reply.
   Check explicit communication failures remain visible. Acceptance is pending.
+
+### Local project reporting and operator cutover checks
+
+`tests/projects_decisions.py` passed against the local service and a narrow
+PTY. It finds a stale project beyond the first service page, opens its linked
+decision, filters completed projects by description, keeps a final result
+after a later update and restart, and follows replies to that result. It also
+reads completed shared and standalone outcomes. `tests/project_work.py` and
+`tests/project_freshness.py` passed the existing status, restart and freshness
+workflows.
+
+`tests/operator_queue_cutover.py` passed a predecessor notice fixture upgrade,
+identical receipt recovery, first-time notice rejection, retained search and
+history, and a correlated reply through retained message history. Agent inbox
+delivery survived restart. `tests/communication_terminal.py` and
+`xvfb-run -a python3 tests/communication_visibility.py` passed separation of
+delivery failures and unanswered requests. The portable skill, CLI reference,
+and updated terminal smoke passed. The removed Inbox and Notices page cases
+from the terminal smoke are superseded by the retained-history and cutover
+checks. Standalone scripts that exercise the removed pages or submit fresh
+legacy notices were outside this check.
+
+These tests cover local workflows. Representative operator acceptance and
+broader platform and remote checks remain open.
+
+`cargo test --locked` passed 180 unit tests and 45 service integration tests.
+The integration suite now seeds legacy notices directly before exercising
+their retained reads and retries through the service. Strict Clippy still
+reports repository lints, including indexing and type-complexity diagnostics.

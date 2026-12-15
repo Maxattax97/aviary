@@ -53,7 +53,7 @@ def main():
         assert service.call({"op":"get", "id":retained})["answer"] is None
         assert service.call({"op":"standing_approvals_page"})["approvals"] == []
         with sqlite3.connect(Path(service.directory.name) / "state.sqlite") as database:
-            assert database.execute("PRAGMA user_version").fetchone()[0] == 27
+            assert database.execute("PRAGMA user_version").fetchone()[0] == 28
     print("Exact-scope approvals, revocation, safe retries, competing grants and schema upgrade passed")
 
 

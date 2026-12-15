@@ -36,6 +36,35 @@ fn start_server(database_path: &str, address: &str) -> TestResult<Server> {
     Err("server failed to start".into())
 }
 
+// Production accepts only retries now. Insert a record as an older service
+// would have stored it, then test the current service through its normal API.
+fn seed_legacy_notice(database: &str, fields: Value) -> TestResult<i64> {
+    use sqlx::{Connection, SqliteConnection};
+    #[derive(serde::Serialize, serde::Deserialize)]
+    struct LegacyNotice {
+        identity: String,
+        agent: String,
+        work: String,
+        result: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        priority: Option<u8>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        activity: Option<String>,
+    }
+    let notice: LegacyNotice = serde_json::from_value(fields)?;
+    let payload = serde_json::to_string(&notice)?;
+    tokio::runtime::Builder::new_current_thread().enable_all().build()?.block_on(async {
+        let mut db = SqliteConnection::connect(database).await?;
+        let mut tx = db.begin().await?;
+        let id = sqlx::query("INSERT INTO completion_notices(identity,payload,received_at) VALUES (?,?,unixepoch())")
+            .bind(&notice.identity).bind(&payload).execute(&mut *tx).await?.last_insert_rowid();
+        sqlx::query("INSERT INTO submission_keys(identity,kind,payload,record_id) VALUES (?,'notice',?,?)")
+            .bind(&notice.identity).bind(&payload).bind(id).execute(&mut *tx).await?;
+        tx.commit().await?;
+        Ok(id)
+    })
+}
+
 fn call(address: &str, request: Value) -> TestResult<Value> {
     call_version(address, request, 1)
 }
@@ -221,20 +250,15 @@ fn notice_priorities_survive_retry_restart_and_independent_dismissal() -> TestRe
     let path = directory.join("test.sqlite");
     let database = path.to_str().ok_or("database path is not UTF-8")?;
     let server = start_server(database, &address)?;
+    call(&address, json!({"op":"service_info"}))?;
     let low =
         json!({"identity":"notice-low","agent":"a","work":"low","result":"done","priority":0});
     let high =
         json!({"identity":"notice-high","agent":"a","work":"high","result":"done","priority":5});
     let missing = json!({"identity":"notice-missing","agent":"a","work":"missing","result":"done"});
-    let low_id = call(&address, json!({"op":"submit_notice","notice":low}))?["id"]
-        .as_i64()
-        .ok_or("missing id")?;
-    let high_id = call(&address, json!({"op":"submit_notice","notice":high}))?["id"]
-        .as_i64()
-        .ok_or("missing id")?;
-    let missing_id = call(&address, json!({"op":"submit_notice","notice":missing}))?["id"]
-        .as_i64()
-        .ok_or("missing id")?;
+    let low_id = seed_legacy_notice(database, low.clone())?;
+    let high_id = seed_legacy_notice(database, high.clone())?;
+    let missing_id = seed_legacy_notice(database, missing.clone())?;
     assert!(call(&address, json!({"op":"submit_notice","notice":{"identity":"bad","agent":"a","work":"bad","result":"done","priority":6}}))?.get("error").is_some());
     drop(server);
     let server = start_server(database, &address)?;
@@ -341,7 +365,10 @@ fn dismissing_notice_does_not_answer_or_execute_decision() -> TestResult<()> {
         json!({"op":"create_channel","channel":{"name":"team","members":["a","operator"]}}),
     )?;
     let message = call(&address, json!({"op":"send_message","message":{"identity":"separate-message","channel":"team","sender":"a","target":{"kind":"participant","name":"operator"},"body":"Information"}}))?["id"].as_i64().ok_or("missing message id")?;
-    let notice = call(&address, json!({"op":"submit_notice","notice":{"identity":"separate-notice","agent":"a","work":"Completed","result":"Done"}}))?["id"].as_i64().ok_or("missing notice id")?;
+    let notice = seed_legacy_notice(
+        database,
+        json!({"identity":"separate-notice","agent":"a","work":"Completed","result":"Done"}),
+    )?;
     let decision = call(&address, json!({"op":"submit","request":{"identity":"separate-decision","agent":"a","question":"Run the command?","options":["Proceed"],"action_detail":format!("touch {}",marker.display())}}))?["id"].as_i64().ok_or("missing decision id")?;
     assert_eq!(
         call(&address, json!({"op":"dismiss_notice","id":notice}))?["dismissed"],
@@ -1459,8 +1486,11 @@ fn completion_notice_retry_and_dismissal_recover() -> TestResult<()> {
     let path = directory.join("test.sqlite");
     let database = path.to_str().ok_or("database path is not UTF-8")?;
     let server = start_server(database, &address)?;
+    call(&address, json!({"op":"service_info"}))?;
     let notice = json!({"identity":"notice-1","agent":"worker","work":"Run checks","result":"All passed","activity":"task-1"});
+    let seeded = seed_legacy_notice(database, notice.clone())?;
     let first = call(&address, json!({"op":"submit_notice","notice":notice}))?;
+    assert_eq!(first["id"], seeded);
     let id = first
         .get("id")
         .and_then(Value::as_i64)
@@ -1536,17 +1566,14 @@ fn agent_recovers_dismissed_notice_across_pages_after_restart() -> TestResult<()
     let path = directory.join("test.sqlite");
     let database = path.to_str().ok_or("database path is not UTF-8")?;
     let server = start_server(database, &address)?;
+    call(&address, json!({"op":"service_info"}))?;
     let result = "x".repeat(350_000);
     let mut ids = Vec::new();
     for index in 0..4 {
         let notice = json!({"identity":format!("agent-notice-{index}"),
             "agent":if index == 3 { "returning-agent" } else { "other-agent" },
             "work":format!("work-{index}"),"result":result,"activity":"same-activity"});
-        ids.push(
-            call(&address, json!({"op":"submit_notice","notice":notice}))?["id"]
-                .as_i64()
-                .ok_or("missing notice ID")?,
-        );
+        ids.push(seed_legacy_notice(database, notice)?);
     }
     let target = ids[3];
     assert_eq!(
@@ -1674,13 +1701,13 @@ fn request_history_links_decisions_messages_and_outcomes() -> TestResult<()> {
         .and_then(Value::as_i64)
         .ok_or("missing message")?;
     let reply_id = call(&address, json!({"op":"reply_message","reply":{"identity":"hist-reply","request_id":message_id,"sender":"b","body":"Checked"}}))?.get("id").and_then(Value::as_i64).ok_or("missing reply")?;
-    call(
-        &address,
-        json!({"op":"submit_notice","notice":{"identity":"hist-outcome","agent":"b","work":"Check","result":"Passed","activity":"task-x"}}),
+    seed_legacy_notice(
+        database,
+        json!({"identity":"hist-outcome","agent":"b","work":"Check","result":"Passed","activity":"task-x"}),
     )?;
-    call(
-        &address,
-        json!({"op":"submit_notice","notice":{"identity":"other-outcome","agent":"b","work":"Other","result":"Ignored","activity":"task-y"}}),
+    seed_legacy_notice(
+        database,
+        json!({"identity":"other-outcome","agent":"b","work":"Other","result":"Ignored","activity":"task-y"}),
     )?;
     let history = call(
         &address,
@@ -1850,11 +1877,7 @@ fn queue_pages_cross_frame_limit() -> TestResult<()> {
             .is_some());
         let notice =
             json!({"identity":format!("page-notice-{i}"),"agent":"a","work":"Work","result":large});
-        assert!(
-            call(&address, json!({"op":"submit_notice","notice":notice}))?
-                .get("id")
-                .is_some()
-        );
+        seed_legacy_notice(database, notice)?;
     }
     assert_eq!(
         call(&address, json!({"op":"list"}))?.get("error"),
@@ -1925,11 +1948,7 @@ fn inbox_and_history_pages_cross_frame_limit() -> TestResult<()> {
                 .is_some()
         );
         let notice = json!({"identity":format!("history-notice-{i}"),"agent":"a","work":"Work","result":large,"activity":"large-history"});
-        assert!(
-            call(&address, json!({"op":"submit_notice","notice":notice}))?
-                .get("id")
-                .is_some()
-        );
+        seed_legacy_notice(database, notice)?;
     }
     let id = root.ok_or("missing root")?;
     assert_eq!(
@@ -2772,9 +2791,9 @@ fn streamed_pages_match_unpaged_order_and_offsets() -> TestResult<()> {
             &address,
             json!({"op":"send_message","message":{"identity":format!("stream-message-{i}"),"channel":"team","sender":"a","target":{"kind":"participant","name":"b"},"body":format!("message-{i}")}}),
         )?;
-        call(
-            &address,
-            json!({"op":"submit_notice","notice":{"identity":format!("stream-notice-{i}"),"agent":"a","work":"Work","result":"Done"}}),
+        seed_legacy_notice(
+            database,
+            json!({"identity":format!("stream-notice-{i}"),"agent":"a","work":"Work","result":"Done"}),
         )?;
     }
     let first = *ids.first().ok_or("missing first id")?;

@@ -151,7 +151,7 @@ impl Storage {
     }
 
     async fn migrate(pool: &SqlitePool) -> Result<()> {
-        const CURRENT_SCHEMA_VERSION: i64 = 27;
+        const CURRENT_SCHEMA_VERSION: i64 = 28;
         let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
         let version: i64 = sqlx::query_scalar("PRAGMA user_version")
             .fetch_one(&mut *tx)
@@ -553,6 +553,26 @@ impl Storage {
                 .execute(&mut *tx)
                 .await?;
         }
+        if version < 28 {
+            sqlx::query("ALTER TABLE message_followups RENAME TO legacy_message_followups")
+                .execute(&mut *tx)
+                .await?;
+            sqlx::query("CREATE TABLE message_followups (message_id INTEGER PRIMARY KEY REFERENCES messages(id), source_kind TEXT NOT NULL CHECK(source_kind IN ('decision','notice','project_report')), source_id INTEGER NOT NULL)")
+                .execute(&mut *tx).await?;
+            sqlx::query("INSERT INTO message_followups SELECT message_id,source_kind,source_id FROM legacy_message_followups")
+                .execute(&mut *tx).await?;
+            sqlx::query("DROP TABLE legacy_message_followups")
+                .execute(&mut *tx)
+                .await?;
+            sqlx::query(
+                "CREATE INDEX message_followups_source ON message_followups(source_kind,source_id)",
+            )
+            .execute(&mut *tx)
+            .await?;
+            sqlx::query("PRAGMA user_version = 28")
+                .execute(&mut *tx)
+                .await?;
+        }
         Self::add_all_member(&mut tx, "operator").await?;
         tx.commit().await?;
         Ok(())
@@ -688,6 +708,10 @@ impl Storage {
                 Ok(json!({"count":count}))
             }
             Operation::Submit { request } => self.submit(request).await,
+            Operation::SubmitProjectDecision {
+                project_id,
+                request,
+            } => self.submit_decision(request, Some(project_id)).await,
             Operation::SendFollowup {
                 identity,
                 kind,
@@ -735,6 +759,27 @@ impl Storage {
                 )
                 .await
             }
+            Operation::ReplyProjectReport {
+                identity,
+                report_id,
+                recipient,
+                body,
+                ..
+            } => {
+                self.send_linked_followup(
+                    identity,
+                    "project_report",
+                    report_id,
+                    recipient,
+                    body,
+                    false,
+                    false,
+                )
+                .await
+            }
+            Operation::ProjectReportRepliesPage { report_id, offset } => {
+                self.project_report_replies_page(report_id, offset).await
+            }
             Operation::GetFollowup { id } => self.get_followup(id).await,
             Operation::SendPeerFollowup {
                 identity,
@@ -766,14 +811,17 @@ impl Storage {
                     .await
             }
             Operation::ListProjects => self.list_projects().await,
-            Operation::ActiveProjectsPage { offset } => self.active_projects_page(offset).await,
+            Operation::ActiveProjectsPage { offset } => self.project_page(offset, false).await,
+            Operation::CompletedProjectsPage { offset } => self.project_page(offset, true).await,
             Operation::ReportProjectWork {
                 identity,
                 project_id,
                 owners,
                 update,
+                author,
+                result,
             } => {
-                self.report_project_work(identity, project_id, owners, update)
+                self.report_project_work(identity, project_id, owners, update, author, result)
                     .await
             }
             Operation::ReportAgentStatus {
@@ -802,6 +850,14 @@ impl Storage {
                 .await
             }
             Operation::IndependentWorkPage { offset } => self.independent_work_page(offset).await,
+            Operation::CompletedWorkPage {
+                independent: true,
+                offset,
+            } => self.independent_report_page(offset, true).await,
+            Operation::CompletedWorkPage {
+                independent: false,
+                offset,
+            } => self.shared_report_page(offset, true).await,
             Operation::AgentStatusPage { offset } => self.agent_status_page(offset).await,
             Operation::AssociateDecision { id, project_id } => {
                 self.associate_decision(id, project_id).await
@@ -994,7 +1050,8 @@ impl Storage {
             Operation::SearchRecords { query, after } => self.search_records(query, after).await,
             Operation::ReplyMessage { reply, .. } => self.reply_message(reply).await,
             Operation::GetMessageResponse { id } => self.get_message_response(id).await,
-            Operation::SubmitNotice { notice } => self.submit_notice(notice).await,
+            Operation::SubmitNotice { notice } => self.recover_legacy_notice(notice).await,
+            Operation::DeliveryFailuresPage { offset } => self.delivery_failures_page(offset).await,
             Operation::ListNotices { include_dismissed } => {
                 self.list_notices(include_dismissed).await
             }
@@ -1158,8 +1215,12 @@ impl Storage {
     }
 
     async fn independent_work_page(&self, offset: usize) -> Result<Value> {
+        self.independent_report_page(offset, false).await
+    }
+
+    async fn independent_report_page(&self, offset: usize, completed: bool) -> Result<Value> {
         let sql_offset = i64::try_from(offset).map_err(|_| AppError::InvalidRequest)?;
-        let mut rows = sqlx::query_as::<_, (String,String,Option<String>,Option<String>,String,i64,Option<i64>)>("SELECT r.work_key,r.description,r.owners,r.status,r.update_text,r.reported_at,CASE WHEN d.answer IS NULL THEN d.id ELSE NULL END FROM independent_work_reports r LEFT JOIN requests d ON d.id=r.decision_id WHERE r.id=(SELECT id FROM independent_work_reports WHERE work_key=r.work_key ORDER BY id DESC LIMIT 1) AND (r.status IS NULL OR r.status!='completed') ORDER BY r.work_key LIMIT 101 OFFSET ?").bind(sql_offset).fetch(&self.pool);
+        let mut rows = sqlx::query_as::<_, (String,String,Option<String>,Option<String>,String,i64,Option<i64>)>("SELECT r.work_key,r.description,r.owners,r.status,r.update_text,r.reported_at,CASE WHEN d.answer IS NULL THEN d.id ELSE NULL END FROM independent_work_reports r LEFT JOIN requests d ON d.id=r.decision_id WHERE r.id=(SELECT id FROM independent_work_reports WHERE work_key=r.work_key ORDER BY id DESC LIMIT 1) AND COALESCE(r.status='completed',0)=? ORDER BY r.work_key LIMIT 101 OFFSET ?").bind(completed).bind(sql_offset).fetch(&self.pool);
         let mut page = PageBuilder::new(offset);
         let mut count = 0;
         while let Some((work_key, description, owners, status, update, reported_at, decision_id)) =
@@ -1180,11 +1241,19 @@ impl Storage {
         project_id: String,
         owners: Vec<String>,
         update: String,
+        author: Option<String>,
+        result: Option<String>,
     ) -> Result<Value> {
         if identity.trim().is_empty()
             || identity.len() > 256
             || project_id.trim().is_empty()
             || project_id.len() > 128
+            || author
+                .as_ref()
+                .is_some_and(|value| value.trim().is_empty() || value.len() > 256)
+            || result
+                .as_ref()
+                .is_some_and(|value| value.trim().is_empty() || value.len() > 4096)
             || update.trim().is_empty()
             || update.len() > 4096
             || owners.is_empty()
@@ -1200,9 +1269,17 @@ impl Storage {
         {
             return Err(AppError::InvalidRequest);
         }
-        let payload = serde_json::to_string(
-            &json!({"identity":identity,"project_id":project_id,"owners":owners,"update":update}),
-        )?;
+        // Preserve the canonical payload of reports accepted by older services.
+        let mut fields =
+            json!({"identity":identity,"project_id":project_id,"owners":owners,"update":update});
+        let fields = fields.as_object_mut().expect("report payload is an object");
+        if let Some(author) = &author {
+            fields.insert("author".into(), json!(author));
+        }
+        if let Some(result) = &result {
+            fields.insert("result".into(), json!(result));
+        }
+        let payload = serde_json::to_string(&fields)?;
         let mut tx = self.pool.begin().await?;
         let inserted = sqlx::query("INSERT INTO submission_keys (identity, kind, payload) VALUES (?, 'project_work', ?) ON CONFLICT(identity) DO NOTHING")
             .bind(&identity).bind(&payload).execute(&mut *tx).await?.rows_affected() == 1;
@@ -1233,9 +1310,10 @@ impl Storage {
                 .fetch_one(&mut *tx)
                 .await?;
         tx.commit().await?;
-        Ok(
-            json!({"id":id,"project_id":project_id,"owners":owners,"update":update,"reported_at":reported_at}),
-        )
+        fields.insert("id".into(), json!(id));
+        fields.insert("reported_at".into(), json!(reported_at));
+        fields.remove("identity");
+        Ok(Value::Object(std::mem::take(fields)))
     }
 
     async fn save_project(
@@ -1295,10 +1373,29 @@ impl Storage {
         Ok(json!({"projects":projects}))
     }
 
-    async fn active_projects_page(&self, offset: usize) -> Result<Value> {
+    async fn project_page(&self, offset: usize, completed: bool) -> Result<Value> {
         let sql_offset = i64::try_from(offset).map_err(|_| AppError::InvalidRequest)?;
-        let mut rows = sqlx::query_as::<_, (String, String, String, i64, i64, i64, Option<String>, Option<String>, Option<i64>, Option<i64>)>("SELECT p.id,p.description,p.status,p.priority,(SELECT COUNT(*) FROM decision_projects WHERE project_id=p.id),p.updated_at,w.owners,w.update_text,w.reported_at,(SELECT MIN(dp.request_id) FROM decision_projects dp JOIN requests r ON r.id=dp.request_id WHERE dp.project_id=p.id AND r.answer IS NULL) FROM projects p LEFT JOIN project_work_reports w ON w.id=(SELECT id FROM project_work_reports WHERE project_id=p.id ORDER BY id DESC LIMIT 1) WHERE p.status!='completed' ORDER BY p.priority DESC,p.id LIMIT 101 OFFSET ?")
-            .bind(sql_offset).fetch(&self.pool);
+        let mut rows = sqlx::query_as::<_, (String, String, String, i64, i64, i64, Option<String>, Option<String>, Option<i64>, Option<i64>, Option<String>, Option<String>, Option<i64>, Option<i64>)>(
+            "SELECT p.id,p.description,p.status,p.priority,
+                (SELECT COUNT(*) FROM decision_projects WHERE project_id=p.id),
+                p.updated_at,w.owners,w.update_text,w.reported_at,
+                (SELECT r.id FROM decision_projects dp JOIN requests r ON r.id=dp.request_id
+                 JOIN decision_queue_positions q ON q.request_id=r.id
+                 JOIN projects linked ON linked.id=dp.project_id
+                 LEFT JOIN request_attention a ON a.request_id=r.id
+                 WHERE dp.project_id=p.id AND r.answer IS NULL
+                 ORDER BY COALESCE(a.importance,min(5,linked.priority + CASE WHEN linked.id=(SELECT project_id FROM primary_objective WHERE singleton=1) THEN 1 ELSE 0 END)) DESC,
+                          q.position,r.id LIMIT 1),
+                final.payload, latest.payload, final_report.id, w.id
+             FROM projects p
+             LEFT JOIN project_work_reports w ON w.id=(SELECT id FROM project_work_reports WHERE project_id=p.id ORDER BY id DESC LIMIT 1)
+             LEFT JOIN submission_keys latest ON latest.identity=w.identity
+             LEFT JOIN project_work_reports final_report ON final_report.id=(
+                 SELECT r.id FROM project_work_reports r JOIN submission_keys sk ON sk.identity=r.identity
+                 WHERE r.project_id=p.id AND json_type(sk.payload,'$.result')='text' ORDER BY r.id DESC LIMIT 1)
+             LEFT JOIN submission_keys final ON final.identity=final_report.identity
+             WHERE (p.status='completed') = ? ORDER BY p.priority DESC,p.id LIMIT 101 OFFSET ?"
+        ).bind(completed).bind(sql_offset).fetch(&self.pool);
         let mut page = PageBuilder::new(offset);
         let mut count = 0;
         while let Some((
@@ -1312,12 +1409,29 @@ impl Storage {
             update,
             reported_at,
             pending_decision,
+            final_report,
+            latest_report,
+            final_report_id,
+            latest_report_id,
         )) = rows.try_next().await?
         {
             let owners = owners
                 .map(|value| serde_json::from_str::<Vec<String>>(&value))
                 .transpose()?;
-            if count == 100 || !page.push(json!({"id":id,"description":description,"status":status,"priority":priority,"decision_count":decision_count,"updated_at":updated_at,"owners":owners,"latest_update":update,"reported_at":reported_at,"pending_decision":pending_decision}))? {
+            let final_report: Option<Value> = final_report
+                .as_deref()
+                .map(serde_json::from_str)
+                .transpose()?;
+            let latest_report: Option<Value> = latest_report
+                .as_deref()
+                .map(serde_json::from_str)
+                .transpose()?;
+            if count == 100 || !page.push(json!({"id":id,"description":description,"status":status,"priority":priority,"decision_count":decision_count,"updated_at":updated_at,"owners":owners,"latest_update":update,"reported_at":reported_at,"pending_decision":pending_decision,
+                "latest_report_id": latest_report_id,
+                "final_report_id": final_report_id,
+                "report_author": latest_report.as_ref().and_then(|report| report.get("author")),
+                "final_result": final_report.as_ref().and_then(|report| report.get("result")),
+                "result_author": final_report.as_ref().and_then(|report| report.get("author"))}))? {
                 return Ok(page.finish("projects", true));
             }
             count += 1;
@@ -1374,12 +1488,32 @@ impl Storage {
     }
 
     async fn submit(&self, request: DecisionRequest) -> Result<Value> {
+        self.submit_decision(request, None).await
+    }
+
+    async fn submit_decision(
+        &self,
+        request: DecisionRequest,
+        project_id: Option<String>,
+    ) -> Result<Value> {
         request.validate()?;
+        if project_id
+            .as_ref()
+            .is_some_and(|id| id.trim().is_empty() || id.len() > 128)
+        {
+            return Err(AppError::InvalidRequest);
+        }
         let payload = serde_json::to_string(&request)?;
+        let submission_payload = match &project_id {
+            Some(project_id) => {
+                serde_json::to_string(&json!({"project_id":project_id,"request":request}))?
+            }
+            None => payload.clone(),
+        };
 
         let mut tx = self.pool.begin().await?;
         let inserted = sqlx::query("INSERT INTO submission_keys (identity, kind, payload) VALUES (?, 'decision', ?) ON CONFLICT(identity) DO NOTHING")
-            .bind(&request.identity).bind(&payload).execute(&mut *tx).await?.rows_affected() == 1;
+            .bind(&request.identity).bind(&submission_payload).execute(&mut *tx).await?.rows_affected() == 1;
         let id = if inserted {
             let result = sqlx::query(
                 "INSERT INTO requests (identity, payload, received_at) VALUES (?, ?, unixepoch())",
@@ -1389,6 +1523,13 @@ impl Storage {
             .execute(&mut *tx)
             .await?;
             let id = result.last_insert_rowid();
+            if let Some(project_id) = project_id.as_deref() {
+                let assigned = sqlx::query("INSERT INTO decision_projects(request_id,project_id) SELECT ?,id FROM projects WHERE id=?")
+                    .bind(id).bind(project_id).execute(&mut *tx).await?;
+                if assigned.rows_affected() == 0 {
+                    return Err(AppError::RequestNotFound);
+                }
+            }
             Self::enqueue_decision(&mut tx, id).await?;
             sqlx::query("UPDATE submission_keys SET record_id = ? WHERE identity = ?")
                 .bind(id)
@@ -1397,7 +1538,7 @@ impl Storage {
                 .await?;
             id
         } else {
-            Self::retry_id(&mut tx, &request.identity, "decision", &payload).await?
+            Self::retry_id(&mut tx, &request.identity, "decision", &submission_payload).await?
         };
         tx.commit().await?;
         Ok(json!({"id": id}))
@@ -1440,6 +1581,48 @@ impl Storage {
             activity: None,
         })
         .await
+    }
+
+    #[cfg(test)]
+    pub(crate) async fn seed_legacy_notice(&self, fields: Value) -> Result<Value> {
+        self.submit_notice(serde_json::from_value(fields)?).await
+    }
+
+    async fn recover_legacy_notice(&self, notice: CompletionNotice) -> Result<Value> {
+        let mut tx = self.pool.begin().await?;
+        let exists: bool =
+            sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM submission_keys WHERE identity=?)")
+                .bind(&notice.identity)
+                .fetch_one(&mut *tx)
+                .await?;
+        if !exists {
+            return Err(AppError::NoticesRetired);
+        }
+        let payload = serde_json::to_string(&notice)?;
+        let id = Self::retry_id(&mut tx, &notice.identity, "notice", &payload).await?;
+        tx.commit().await?;
+        Ok(json!({"id":id}))
+    }
+
+    async fn delivery_failures_page(&self, offset: usize) -> Result<Value> {
+        let sql_offset = i64::try_from(offset).map_err(|_| AppError::InvalidRequest)?;
+        let mut rows = sqlx::query_as::<_, (i64, String, bool, Option<i64>)>(
+            "SELECT id,payload,dismissed,received_at FROM completion_notices
+             WHERE json_extract(payload,'$.work')='Reported delivery rejection'
+             AND json_extract(payload,'$.result') LIKE 'Recipient: %'
+             ORDER BY id DESC LIMIT 101 OFFSET ?",
+        )
+        .bind(sql_offset)
+        .fetch(&self.pool);
+        let mut page = PageBuilder::new(offset);
+        let mut count = 0;
+        while let Some((id, payload, dismissed, received_at)) = rows.try_next().await? {
+            if count == 100 || !page.push(json!({"id":id,"notice":serde_json::from_str::<CompletionNotice>(&payload)?,"dismissed":dismissed,"received_at":received_at}))? {
+                return Ok(page.finish("notices", true));
+            }
+            count += 1;
+        }
+        Ok(page.finish("notices", false))
     }
 
     async fn submit_notice(&self, notice: CompletionNotice) -> Result<Value> {
@@ -1663,8 +1846,19 @@ impl Storage {
     }
 
     async fn shared_work_reports_page(&self, offset: usize) -> Result<Value> {
+        self.shared_report_page(offset, false).await
+    }
+
+    async fn shared_report_page(&self, offset: usize, completed: bool) -> Result<Value> {
         let sql_offset = i64::try_from(offset).map_err(|_| AppError::InvalidRequest)?;
-        let mut rows = sqlx::query_as::<_, (i64, String, Option<String>, Option<String>, Option<String>, Option<i64>, Option<i64>)>("SELECT w.id,w.payload,r.owners,r.status,r.update_text,r.reported_at,CASE WHEN d.answer IS NULL THEN d.id ELSE NULL END FROM shared_work w LEFT JOIN shared_work_reports r ON r.id=(SELECT id FROM shared_work_reports WHERE work_id=w.id ORDER BY id DESC LIMIT 1) LEFT JOIN requests d ON d.id=r.decision_id WHERE w.status!='resolved' ORDER BY w.id LIMIT 101 OFFSET ?").bind(sql_offset).fetch(&self.pool);
+        let mut rows = sqlx::query_as::<_, (i64, String, Option<String>, Option<String>, Option<String>, Option<i64>, Option<i64>)>("SELECT w.id,w.payload,r.owners,
+            CASE WHEN w.status='resolved' THEN 'completed' ELSE r.status END,
+            CASE WHEN w.status='resolved' THEN COALESCE(w.result,
+                (SELECT group_concat(participant || ': ' || result, char(10))
+                 FROM (SELECT participant,result FROM work_claims WHERE work_id=w.id AND state='completed' ORDER BY generation)))
+                ELSE r.update_text END,r.reported_at,CASE WHEN d.answer IS NULL THEN d.id ELSE NULL END
+            FROM shared_work w LEFT JOIN shared_work_reports r ON r.id=(SELECT id FROM shared_work_reports WHERE work_id=w.id ORDER BY id DESC LIMIT 1)
+            LEFT JOIN requests d ON d.id=r.decision_id WHERE (w.status='resolved')=? ORDER BY w.id LIMIT 101 OFFSET ?").bind(completed).bind(sql_offset).fetch(&self.pool);
         let mut page = PageBuilder::new(offset);
         let mut count = 0;
         while let Some((id, payload, owners, status, update, reported_at, decision_id)) =
@@ -1926,10 +2120,38 @@ impl Storage {
         supersede: bool,
         clarification: bool,
     ) -> Result<Value> {
-        let (table, source_kind) = match kind {
-            HistoryKind::Decision => ("requests", "decision"),
-            HistoryKind::Notice => ("completion_notices", "notice"),
+        let source_kind = match kind {
+            HistoryKind::Decision => "decision",
+            HistoryKind::Notice => "notice",
             HistoryKind::Message => return Err(AppError::InvalidRequest),
+        };
+        self.send_linked_followup(
+            identity,
+            source_kind,
+            source_id,
+            recipient,
+            body,
+            supersede,
+            clarification,
+        )
+        .await
+    }
+
+    async fn send_linked_followup(
+        &self,
+        identity: String,
+        source_kind: &str,
+        source_id: i64,
+        recipient: String,
+        body: String,
+        supersede: bool,
+        clarification: bool,
+    ) -> Result<Value> {
+        let source_query = match source_kind {
+            "decision" => "SELECT payload FROM requests WHERE id=?",
+            "notice" => "SELECT payload FROM completion_notices WHERE id=?",
+            "project_report" => "SELECT sk.payload FROM project_work_reports r JOIN submission_keys sk ON sk.identity=r.identity WHERE r.id=?",
+            _ => return Err(AppError::InvalidRequest),
         };
         if identity.trim().is_empty()
             || source_id <= 0
@@ -1939,7 +2161,7 @@ impl Storage {
             return Err(AppError::InvalidRequest);
         }
         let payload = serde_json::to_string(
-            &json!({"identity":identity,"kind":kind,"source_id":source_id,"recipient":recipient,"body":body}),
+            &json!({"identity":identity,"kind":source_kind,"source_id":source_id,"recipient":recipient,"body":body}),
         )?;
         let mut tx = self.pool.begin().await?;
         let submission_kind = if supersede {
@@ -1969,13 +2191,17 @@ impl Storage {
                 return Err(AppError::AlreadyAnswered);
             }
         }
-        let source: Option<String> =
-            sqlx::query_scalar(&format!("SELECT payload FROM {table} WHERE id=?"))
-                .bind(source_id)
-                .fetch_optional(&mut *tx)
-                .await?;
+        let source: Option<String> = sqlx::query_scalar(source_query)
+            .bind(source_id)
+            .fetch_optional(&mut *tx)
+            .await?;
         let source: Value = serde_json::from_str(&source.ok_or(AppError::RequestNotFound)?)?;
-        if source.get("agent").and_then(Value::as_str) != Some(recipient.as_str()) {
+        let author_field = if source_kind == "project_report" {
+            "author"
+        } else {
+            "agent"
+        };
+        if source.get(author_field).and_then(Value::as_str) != Some(recipient.as_str()) {
             return Err(AppError::InvalidRequest);
         }
         let members: Option<String> =
@@ -2039,6 +2265,29 @@ impl Storage {
         let audience_size = message_audience(&mut tx, id).await?;
         tx.commit().await?;
         Ok(json!({"id":id,"audience_size":audience_size,"listener_presence":"unknown"}))
+    }
+
+    async fn project_report_replies_page(&self, report_id: i64, offset: usize) -> Result<Value> {
+        if report_id <= 0 {
+            return Err(AppError::InvalidRequest);
+        }
+        let sql_offset = i64::try_from(offset).map_err(|_| AppError::InvalidRequest)?;
+        let mut rows = sqlx::query_as::<_, (i64, String)>(
+            "SELECT m.id,m.payload FROM message_followups f JOIN messages m ON m.id=f.message_id
+             WHERE f.source_kind='project_report' AND f.source_id=? ORDER BY m.id LIMIT 101 OFFSET ?"
+        ).bind(report_id).bind(sql_offset).fetch(&self.pool);
+        let mut page = PageBuilder::new(offset);
+        let mut count = 0;
+        while let Some((id, payload)) = rows.try_next().await? {
+            if count == 100
+                || !page
+                    .push(json!({"id":id,"message":serde_json::from_str::<Message>(&payload)?}))?
+            {
+                return Ok(page.finish("messages", true));
+            }
+            count += 1;
+        }
+        Ok(page.finish("messages", false))
     }
 
     async fn get_followup(&self, id: i64) -> Result<Value> {
@@ -3135,11 +3384,11 @@ mod tests {
         for operation in [
             json!({"op":"create_channel","channel":{"name":"team","members":["agent","operator"]}}),
             json!({"op":"submit","request":{"identity":"missing-seen-decision","agent":"agent","question":"Review","options":[]}}),
-            json!({"op":"submit_notice","notice":{"identity":"missing-seen-notice","agent":"agent","work":"work","result":"done"}}),
             json!({"op":"send_message","message":{"identity":"missing-seen-message","channel":"team","sender":"agent","target":{"kind":"participant","name":"operator"},"body":"message"}}),
         ] {
             storage.handle(serde_json::from_value(operation)?).await?;
         }
+        storage.seed_legacy_notice(json!({"identity":"missing-seen-notice","agent":"agent","work":"work","result":"done"})).await?;
         let decision: i64 =
             sqlx::query_scalar("SELECT id FROM requests WHERE identity='missing-seen-decision'")
                 .fetch_one(&storage.pool)
@@ -3263,7 +3512,13 @@ mod tests {
         storage.handle(serde_json::from_value(json!({"op":"create_channel","channel":{"name":"team","members":["a","b","operator"]}}))?).await?;
         let visible = storage.handle(serde_json::from_value(json!({"op":"send_message","message":{"identity":"mixed-visible","channel":"team","sender":"a","target":{"kind":"participant","name":"operator"},"body":"visible"}}))?).await?["id"].as_i64().ok_or("visible id")?;
         let hidden = storage.handle(serde_json::from_value(json!({"op":"send_message","message":{"identity":"mixed-hidden","channel":"team","sender":"a","target":{"kind":"participant","name":"b"},"body":"hidden"}}))?).await?["id"].as_i64().ok_or("hidden id")?;
-        let notice = storage.handle(serde_json::from_value(json!({"op":"submit_notice","notice":{"identity":"mixed-notice","agent":"a","work":"work","result":"done"}}))?).await?["id"].as_i64().ok_or("notice id")?;
+        let notice = storage
+            .seed_legacy_notice(
+                json!({"identity":"mixed-notice","agent":"a","work":"work","result":"done"}),
+            )
+            .await?["id"]
+            .as_i64()
+            .ok_or("notice id")?;
         storage
             .mark_operator_seen(HistoryKind::Decision, ids[0], 1)
             .await?;
@@ -5294,7 +5549,7 @@ mod tests {
         )
         .fetch_one(&second.pool)
         .await?;
-        assert_eq!(version, 27);
+        assert_eq!(version, 28);
         assert_eq!(keys, 1);
         assert_eq!(positions, 1);
         let (a, b) = tokio::join!(first.join_all("a".into()), second.join_all("b".into()));
@@ -5392,7 +5647,13 @@ mod tests {
             )?)
             .await?;
         let decision = storage.handle(serde_json::from_value(json!({"op":"submit","request":{"identity":"hist-d","agent":"agent","question":"Question","options":[]}}))?).await?["id"].as_i64().ok_or("decision id")?;
-        let notice = storage.handle(serde_json::from_value(json!({"op":"submit_notice","notice":{"identity":"hist-n","agent":"agent","work":"Work","result":"Done"}}))?).await?["id"].as_i64().ok_or("notice id")?;
+        let notice = storage
+            .seed_legacy_notice(
+                json!({"identity":"hist-n","agent":"agent","work":"Work","result":"Done"}),
+            )
+            .await?["id"]
+            .as_i64()
+            .ok_or("notice id")?;
         let mut links = Vec::new();
         for (kind, source_id, name) in [
             (HistoryKind::Decision, decision, "decision"),

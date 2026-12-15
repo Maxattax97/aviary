@@ -375,6 +375,9 @@ pub async fn serve(database_path: &str, address: &str, ready: bool) -> Result<()
             } | Operation::SendFollowup {
                 observe_listener: true,
                 ..
+            } | Operation::ReplyProjectReport {
+                observe_listener: true,
+                ..
             } | Operation::RequestClarification {
                 observe_listener: true,
                 ..
@@ -409,6 +412,7 @@ pub async fn serve(database_path: &str, address: &str, ready: bool) -> Result<()
         let mutation = matches!(
             &request.operation,
             Operation::Submit { .. }
+                | Operation::SubmitProjectDecision { .. }
                 | Operation::PublishCapabilities { .. }
                 | Operation::DelegateWork { .. }
                 | Operation::RespondDelegation { .. }
@@ -431,6 +435,7 @@ pub async fn serve(database_path: &str, address: &str, ready: bool) -> Result<()
                 | Operation::JoinAll { .. }
                 | Operation::SendMessage { .. }
                 | Operation::SendFollowup { .. }
+                | Operation::ReplyProjectReport { .. }
                 | Operation::RequestClarification { .. }
                 | Operation::SupersedeDecision { .. }
                 | Operation::SendPeerFollowup { .. }

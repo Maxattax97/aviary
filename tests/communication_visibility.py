@@ -63,7 +63,7 @@ def with_gui(service, pending, failure):
         app.select()
         detail = app.detail.get("1.0", "end")
         assert "work-42" in detail and "delivery status unknown" in detail
-        app.set_mode("notices")
+        app.set_mode("failures")
         wait(root, lambda: not app.busy)
         assert app.items[0]["id"] == failure
         app.listbox.selection_set(0)

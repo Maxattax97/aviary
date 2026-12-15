@@ -5110,14 +5110,14 @@
       "scope_sha256": "7e283cf76957c28bad4239d62acb6ed9c57b801444d5f4493a361faef4272230"
     },
     {
-      "backlog_state": "OPEN",
+      "backlog_state": "Projects pane exercised locally with a stale project beyond page one and narrow terminal navigation. Broader operator acceptance OPEN.",
       "backlog_trace": "SYS-145 / T-154",
-      "blocker": "Revised workflow acceptance remains open; retained evidence describes the earlier scope.",
+      "blocker": "Local project and operator cutover checks passed; full acceptance remains open.",
       "criteria": [],
       "criteria_reviewed": false,
       "id": "P-17.1",
       "release": "V1",
-      "scope_sha256": "cf8b6cce1ab4c95fbfddd23cf24dcebef5d6479e8804277eb63ede6d5e43582b"
+      "scope_sha256": "3c2369810e13a084ddd502c8a37ec23c4126fc4c0ea42497bbd04c78c8bee665"
     },
     {
       "backlog_state": "OPEN",
@@ -5220,9 +5220,9 @@
       "scope_sha256": "0e80a191e600094ea9814e90296725e9ee7cdf3f8cac0d9feaff983e6013b4e3"
     },
     {
-      "backlog_state": "OPEN",
+      "backlog_state": "Completed project, shared and independent results exercised locally. Broader acceptance OPEN.",
       "backlog_trace": "Retain final work results and make completed projects findable from Decisions / SYS-156 / T-165",
-      "blocker": "Implementation and acceptance pending",
+      "blocker": "Local project and operator cutover checks passed; full acceptance remains open.",
       "criteria": [
         {
           "description": "Retain final work results and make completed projects findable from Decisions",
@@ -5238,12 +5238,12 @@
       "criteria_reviewed": false,
       "id": "P-18.1",
       "release": "V1",
-      "scope_sha256": "d57544f73b3797fcc5cb613b0d06b79d85917dedb21c1451d1612bdfbea90e63"
+      "scope_sha256": "7c9f82358422e4e274a2b76d36db22168c4e8a435649ef41cdc9343dc34e1308"
     },
     {
-      "backlog_state": "OPEN",
+      "backlog_state": "Atomic association, identical retry and project-to-decision navigation exercised locally. Broader acceptance OPEN.",
       "backlog_trace": "Open linked project action requests from Decisions and preserve independent resolution / SYS-157 / T-166",
-      "blocker": "Implementation and acceptance pending",
+      "blocker": "Local project and operator cutover checks passed; full acceptance remains open.",
       "criteria": [
         {
           "description": "Open linked project action requests from Decisions and preserve independent resolution",
@@ -5259,12 +5259,12 @@
       "criteria_reviewed": false,
       "id": "P-18.2",
       "release": "V1",
-      "scope_sha256": "293ee7d673b942d2eb8ba578dc1cabc22f6ac105213130501d403b6baf07f4c7"
+      "scope_sha256": "33c70c3f40504d68326436c51e8f6109cd6ca68d89ddeaa2f7da8703ac56a0e1"
     },
     {
-      "backlog_state": "OPEN",
+      "backlog_state": "Authored project result reply and retained link exercised locally through restart. Broader acceptance OPEN.",
       "backlog_trace": "Send a linked reply to the author of a work report / SYS-159 / T-168",
-      "blocker": "Implementation and acceptance pending",
+      "blocker": "Local project and operator cutover checks passed; full acceptance remains open.",
       "criteria": [
         {
           "description": "Send a linked reply to the author of a work report",
@@ -5280,12 +5280,12 @@
       "criteria_reviewed": false,
       "id": "P-18.3",
       "release": "V1",
-      "scope_sha256": "6d3b181a1fc8d01d7dd53a9d6816d109af8da2826094d921fb1724e688472b0c"
+      "scope_sha256": "bf9114cab094eab4675b6f51f53f8b395e110cf4f489a3fdcdef13904d436643"
     },
     {
-      "backlog_state": "OPEN",
+      "backlog_state": "Legacy receipt recovery, retirement error, history and separate delivery failure view exercised locally. Broader acceptance OPEN.",
       "backlog_trace": "Cut over clients and guidance to work reports and retire the Notices queue with legacy history and retry recovery / SYS-158 / T-167",
-      "blocker": "Implementation and acceptance pending",
+      "blocker": "Local project and operator cutover checks passed; full acceptance remains open.",
       "criteria": [
         {
           "description": "Cut over clients and guidance to work reports and retire the Notices queue with legacy history and retry recovery",
@@ -5301,12 +5301,12 @@
       "criteria_reviewed": false,
       "id": "P-18.4",
       "release": "V1",
-      "scope_sha256": "da0e640dbae14f083fc55356f4b77c325a5c873997e3955799af1c33b0bf2ca7"
+      "scope_sha256": "356b28d0687fa466d39578c6f257481dde86143b334822bf207c71927839c489"
     },
     {
-      "backlog_state": "OPEN",
+      "backlog_state": "Operator queue cutover, retained message reply and agent delivery exercised locally. Broader acceptance OPEN.",
       "backlog_trace": "Retire the operator Inbox / SYS-160 / T-169",
-      "blocker": "Implementation and acceptance pending",
+      "blocker": "Local project and operator cutover checks passed; full acceptance remains open.",
       "criteria": [
         {
           "description": "Retire the operator Inbox while preserving retained message access, replies and agent delivery",
@@ -5322,7 +5322,7 @@
       "criteria_reviewed": false,
       "id": "P-18.5",
       "release": "V1",
-      "scope_sha256": "f72e5e2f0254d51cd5b9068665f5d065b8132fd277f2a641155f045840ffa1dc"
+      "scope_sha256": "d8fc8829e00e0967b760cb0788208ea4c2d805b54aeaea051bec278c8f22ea9a"
     }
   ]
 }

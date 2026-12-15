@@ -72,11 +72,13 @@ def run_examples(directory: str, skill: str) -> None:
         assert recorded["request"] == authored
         assert recorded["answer"] == {"type": "custom", "value": custom}
 
-        notice = run_example(1, "skill-notice")
-        assert len(notice) == 1 and isinstance(notice[0]["id"], int)
-        [stored_notice] = service.call({"op": "notices_page", "offset": 0})["notices"]
-        assert stored_notice["id"] == notice[0]["id"]
-        assert stored_notice["notice"]["priority"] == 2
+        service.call({"op": "create_project", "id": "skill-build",
+                      "description": "Skill build", "status": "in_progress", "priority": 2})
+        env["AVIARY_PROJECT"] = "skill-build"
+        [result] = run_example(1, "skill-project-result")
+        assert result["project_id"] == "skill-build"
+        assert result["author"] == "agent-a"
+        assert result["result"] == "Passed; artifact: build.tar"
 
         setup = run_example(2, "unused")
         assert setup == [{"channel": "all", "participant": "agent-a"}]
@@ -130,7 +132,7 @@ def run_examples(directory: str, skill: str) -> None:
             assert db.execute("SELECT COUNT(*) FROM project_work_reports WHERE identity=?", ("skill-project-handoff",)).fetchone()[0] == 1
         failure = service.run({"op": "get", "id": 999999})
         assert failure.returncode != 0 and "request not found" in failure.stderr
-    print("Skill examples: decision, notice, message, peer exchange, capability and project handoff passed")
+    print("Skill examples: decision, project result, message, peer exchange, capability and project handoff passed")
 
 
 if __name__ == "__main__":

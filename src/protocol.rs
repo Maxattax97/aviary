@@ -225,6 +225,10 @@ pub enum Operation {
     Submit {
         request: DecisionRequest,
     },
+    SubmitProjectDecision {
+        project_id: String,
+        request: DecisionRequest,
+    },
     CreateProject {
         id: String,
         description: String,
@@ -242,11 +246,19 @@ pub enum Operation {
         #[serde(default)]
         offset: usize,
     },
+    CompletedProjectsPage {
+        #[serde(default)]
+        offset: usize,
+    },
     ReportProjectWork {
         identity: String,
         project_id: String,
         owners: Vec<String>,
         update: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        author: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        result: Option<String>,
     },
     ReportAgentStatus {
         identity: String,
@@ -264,6 +276,11 @@ pub enum Operation {
         update: String,
         #[serde(default)]
         decision_id: Option<i64>,
+    },
+    CompletedWorkPage {
+        independent: bool,
+        #[serde(default)]
+        offset: usize,
     },
     IndependentWorkPage {
         #[serde(default)]
@@ -333,6 +350,10 @@ pub enum Operation {
         agent: String,
         #[serde(default)]
         after: i64,
+    },
+    DeliveryFailuresPage {
+        #[serde(default)]
+        offset: usize,
     },
     NoticesPage {
         #[serde(default)]
@@ -431,6 +452,19 @@ pub enum Operation {
         body: String,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         observe_listener: bool,
+    },
+    ReplyProjectReport {
+        identity: String,
+        report_id: i64,
+        recipient: String,
+        body: String,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        observe_listener: bool,
+    },
+    ProjectReportRepliesPage {
+        report_id: i64,
+        #[serde(default)]
+        offset: usize,
     },
     GetFollowup {
         id: i64,

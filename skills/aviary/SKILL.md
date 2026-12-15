@@ -11,7 +11,7 @@ Aviary separates three kinds of work:
 
 - **Decisions** are actionable questions for the operator. Submit one only when human judgment or authorization is needed. The operator's answer is explicit; a recommendation is not an answer.
 - **Messages** are targeted communications between participants or groups. They appear in the recipient's inbox, not the decision queue.
-- **Notices** report completed work, status, or progress for the operator to read. They appear in the operator's completion notices, not as a request for a decision. Always include an explicit integer `priority` from 0 to 5 in new notices. Use 2 for an ordinary update.
+- **Work reports** carry progress, blockers, and results. Report managed work on its project, queue work on its shared task, and standalone work as independent work.
 - A decision may include a nonempty `action_detail` string with the exact command or dialog the operator needs to inspect. Aviary records the answer; the caller remains responsible for any action.
 - For unresolved shared work, `report_shared_work` can record an explicit owner list, `in_progress` or `blocked` state, meaningful update, and optional linked decision. Use a fresh stable identity for each report and retry an uncertain result with the same content. `shared_work_reports_page` lists latest reports; unreported fields are unknown.
 - Work outside a project or shared queue may be reported with `report_independent_work`: provide a stable `work_key`, description, meaningful update and a fresh report identity. Owners, `in_progress`/`blocked`/`completed` status and linked decision are optional. `independent_work_page` returns latest non-completed reports; absent owners or status are unknown.
@@ -55,7 +55,7 @@ a reason. An operator can instead enter a custom answer such as “Agent-a rerun
 the integration checks only.” This guides new agent-authored text; preserve
 submitted questions, choices, and operator answers exactly as received.
 
-Pending decisions have importance 0–5 (default 0). Higher importance appears first; items of equal importance retain their queue order. The operator can change importance, and deferral keeps a decision pending while moving it to the bottom of its importance group. Send FYIs, status updates and progress reports as notices with `submit_notice`, never as decisions, even with a lone acknowledgment option such as "OK". If the operator has nothing to choose, it is a notice.
+Pending decisions have importance 0–5 (default 0). Higher importance appears first; items of equal importance retain their queue order. The operator can change importance, and deferral keeps a decision pending while moving it to the bottom of its importance group. Post informational updates on the work record. For an action on a managed project, use `submit_project_decision` with the project ID and the usual decision request. A project blocker can have both a work update and a linked decision.
 
 Suggest importance based on consequences and blocked work, not urgency alone. As an example, 0 can suit routine review, 2 ordinary follow-up, 4 consequential blocked work, and 5 a critical blocker; these are guidance, not a mapping from any external ticket system. The operator's override takes precedence. Offer actions the operator can actually choose. For a successful check, choices might be “Accept the successful check” or “Request another run”; report a discovered failure plainly and allow custom text to describe it rather than hiding it or offering only “not tested.” Put a preferred option in the structured `recommendation` field with its `reason`, rather than adding recommendation markers to option text. A default selection is never a submission.
 
@@ -96,40 +96,27 @@ action. Retry an uncertain submission with its original identity and fields.
 
 For a continuing two-agent direct exchange, use `send_peer_followup` with a fresh identity, an existing request or response as `parent_id`, your participant label as `sender`, and the new request body. The service routes it to the other original participant and preserves the root's channel and context. Answer each follow-up with `reply_message`; use `peer_exchange_page` from any exchange message to inspect the linked requests and responses. Retry an uncertain submission with the same identity and fields. See `aviary skill --reference` for operation shapes; labels route traffic but do not authenticate participants.
 
-## Submit a notice
+## Report a project result
 
-Set `AVIARY_KEY` to a fresh identity for this notice. `work` names the task. `result` states the outcome or status. Include an
-explicit integer `priority` for every new notice, including notices staged
-in the outbox. Choose the value by the impact of missing the update:
-
-- **0–1** for a quiet FYI or minor progress.
-- **2** for ordinary completion or status. Use this when no stronger signal applies.
-- **3** for an important milestone, setback, or handoff.
-- **4–5** for serious impact or a critical blocker the operator should see promptly.
-
-Notice `priority` orders notices. Decision `importance` orders decisions
-that require an operator choice. A managed project's `priority` can supply
-the importance of associated decisions and does not set notice priority.
-Keep the same priority and content when retrying an uncertain submission.
+For an existing managed project, set `AVIARY_PROJECT` and use a fresh report
+identity. Supply your participant label as `author`, the responsible owners,
+an update, and the final result or artifact references.
 
 ```sh
-notice=$(python3 -c 'import json,os; print(json.dumps({"op":"submit_notice","notice":{"identity":os.environ["AVIARY_KEY"],"agent":os.environ["AVIARY_AGENT"],"work":"Nightly build","result":"Passed; no action needed","priority":2}}))')
-aviary call "$AVIARY_ADDR" "$notice"
+report=$(python3 -c 'import json,os; agent=os.environ["AVIARY_AGENT"]; print(json.dumps({"op":"report_project_work","identity":os.environ["AVIARY_KEY"],"project_id":os.environ["AVIARY_PROJECT"],"owners":[agent],"author":agent,"update":"Build finished","result":"Passed; artifact: build.tar"}))')
+aviary call "$AVIARY_ADDR" "$report"
 ```
 
-Retain the returned notice ID with your agent state. To check it later, including
-after reconnecting, call `history_page` with `kind:"notice"`, that `id`,
-`section:"outcomes"`, `offset:0` and `root_first:true`. Verify the first
-outcome's ID matches; its `dismissed` field reports whether the operator
-dismissed that notice. Dismissal does not establish that any requested action
-was performed. An error or unavailable service is not a dismissal status.
-These reads expose notices to clients on the trusted service and do not
-authenticate the agent label. See `aviary skill --reference` for operation
-shapes.
+An authorized contributor can then mark the project completed with
+`update_project`. The operator can find the result in Completed projects.
+For standalone work, use `report_independent_work` with `status:"completed"`
+and put the final result in `update`. Complete shared work using its claim
+and completion workflow. An earlier accepted notice can still be recovered by
+identical retry or history lookup.
 
 For an outbound communication that must survive service unavailability, use
 `aviary outbox-stage FILE ADDRESS JSON` before sending, then
-`aviary outbox-send FILE`. Stage accepts `send_message`, `submit`, `submit_notice`, `report_delivery_rejection`, `reply_message`, `send_followup`, `request_clarification`, `supersede_decision`, `send_peer_followup`, `submit_correction`, `delegate_work`, and `respond_delegation` operations and retains
+`aviary outbox-send FILE`. Stage accepts `send_message`, `submit`, `submit_project_decision`, `reply_project_report`, `report_delivery_rejection`, `reply_message`, `send_followup`, `request_clarification`, `supersede_decision`, `send_peer_followup`, `submit_correction`, `delegate_work`, and `respond_delegation` operations and retains
 the exact identity and destination in a private local file. A failed or
 interrupted send may have an unknown outcome; retry the unchanged file against
 the same service database. Record the returned acceptance receipt before
@@ -196,9 +183,8 @@ inbox=$(python3 -c 'import json,os; print(json.dumps({"op":"inbox_page","partici
 aviary call "$AVIARY_ADDR" "$inbox"
 ```
 
-Use `inbox_page` and `notices_page` with `offset`, following `next_offset` until null. Submit completed work with `submit_notice`; use `decision_queue` to read pending decisions. For larger operations, pass JSON on stdin with `aviary call ADDRESS - < operation.json`.
+Agents use `inbox_page` with `offset`, following `next_offset` until null. Use `decision_queue` to read pending decisions. For larger operations, pass JSON on stdin with `aviary call ADDRESS - < operation.json`.
 
-Notice queues sort priorities 5 through 0 before notices without a recorded priority. To reorder two open notices within the same priority, read `notices_page` with `include_order:true`, then call `swap_notices` with their IDs, observed `order_version` values as `first_version` and `second_version`, and a fresh identity. Retry an uncertain swap with the same identity and fields; refresh after a stale rejection. Pages are separate snapshots. See `aviary skill --reference` for operation shapes.
 
 ## Recover after an agent restart
 
@@ -233,7 +219,7 @@ The service has no authentication, authorization, or encryption. Participant and
 
 For operator visibility, send `report_agent_status` through `aviary call` with a fresh `identity`, the `agent` label, and a nonempty `status` string. Retry an uncertain report with the same identity and unchanged fields. `agent_status_page` lists the latest retained reports and service-assigned report times, using `offset` and `next_offset`; a null status means no report, not that the agent is healthy or offline. Run `aviary skill --reference` for limits and operation shapes.
 
-For work represented by a managed project, `report_project_work` records its owners and a meaningful update for the in-flight project view. Supply a fresh `identity`, existing `project_id`, nonempty `owners` array and `update`; retry an uncertain report with its original identity and fields. Project state remains managed separately with `update_project`. Work that is not associated with a managed project is not included in this view.
+For work represented by a managed project, `report_project_work` records its owners and a meaningful update for the in-flight project view. Supply a fresh `identity`, existing `project_id`, nonempty `owners` array, your participant label as `author`, and an `update`; retry an uncertain report with its original identity and fields. Project state remains managed separately with `update_project`. Work that is not associated with a managed project is not included in this view.
 
 Choose the record that describes the work: a managed release project belongs in its project record and project work report; a review task offered for someone to claim belongs in the shared-work queue; a standalone investigation outside both belongs in independent work. These categories describe how the work is coordinated, not how many people contribute.
 
@@ -245,7 +231,7 @@ find the relevant project. Then, after coordinating a handoff, set
 
 ```sh
 aviary call "$AVIARY_ADDR" '{"op":"active_projects_page","offset":0}'
-report=$(python3 -c 'import json,os; owner=os.environ["AVIARY_NEXT_OWNER"]; print(json.dumps({"op":"report_project_work","identity":os.environ["AVIARY_KEY"],"project_id":os.environ["AVIARY_PROJECT"],"owners":[owner],"update":f"Review complete; {owner} owns the release handoff"}))')
+report=$(python3 -c 'import json,os; owner=os.environ["AVIARY_NEXT_OWNER"]; print(json.dumps({"op":"report_project_work","identity":os.environ["AVIARY_KEY"],"project_id":os.environ["AVIARY_PROJECT"],"owners":[owner],"author":os.environ["AVIARY_AGENT"],"update":f"Review complete; {owner} owns the release handoff"}))')
 aviary call "$AVIARY_ADDR" "$report"
 ```
 

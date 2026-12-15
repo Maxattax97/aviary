@@ -16,6 +16,8 @@ pub enum AppError {
     DecisionSuperseded,
     #[error("decision queue index is incomplete")]
     QueueIndexIncomplete,
+    #[error("notice submissions retired; report work or submit a linked decision")]
+    NoticesRetired,
     #[error("notice order index is incomplete")]
     NoticeOrderIncomplete,
     #[error("queue changed; refresh before retrying")]

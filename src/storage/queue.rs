@@ -11,7 +11,7 @@ use sqlx::{Sqlite, Transaction};
 
 // Exclude routing identity and priority, but include all decision content.
 // Build an ordered JSON value so old payload field ordering is immaterial.
-const GROUP_KEY: &str = "json_array(json_extract(r.payload,'$.question'), json(json_extract(r.payload,'$.options')), json_extract(r.payload,'$.explanation'), json_extract(r.payload,'$.context'), json_extract(r.payload,'$.action_detail'), json_extract(r.payload,'$.activity'), json_extract(r.payload,'$.recommendation'), json_extract(r.payload,'$.reason'))";
+const GROUP_KEY: &str = "json_array(json_extract(r.payload,'$.question'), json(json_extract(r.payload,'$.options')), json_extract(r.payload,'$.explanation'), json_extract(r.payload,'$.context'), json_extract(r.payload,'$.action_detail'), json_extract(r.payload,'$.activity'), json_extract(r.payload,'$.recommendation'), json_extract(r.payload,'$.reason'), (SELECT project_id FROM decision_projects WHERE request_id=r.id))";
 
 fn fit_project_context(item: &mut Value) -> Result<()> {
     if serde_json::to_vec(item)?.len() + 1 > crate::protocol::MAX_RESPONSE_BYTES as usize - 2048 {

@@ -70,7 +70,7 @@ def main():
         restart(service)
         with sqlite3.connect(Path(service.directory.name) / "state.sqlite") as db:
             after = list(db.execute("SELECT sequence,kind,record_id,recorded_at,event_type,event_ref,event_actor,event_payload FROM timeline_records ORDER BY sequence"))
-            assert before == after and db.execute("PRAGMA user_version").fetchone()[0] == 27
+            assert before == after and db.execute("PRAGMA user_version").fetchone()[0] == 28
         request = {"op":"activity_timeline_page", "kind":"decision", "id":decision, "include_transitions":True, "include_deferrals":True}
         assert [item["event_type"] for item in service.call(request)["items"]] == ["created"]
         assert len(service.call({"op":"decision_events", "agent":"worker"})["events"]) == 1

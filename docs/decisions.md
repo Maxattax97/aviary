@@ -1406,3 +1406,18 @@ Projects carry action requests and status. Search and history provide
 on-demand access to retained messages, including correlated replies where
 applicable. Preserve backend message delivery and agent inbox workflows.
 See [SYS-160](requirements.md#operator-inbox-retirement-disposition).
+
+### Project reporting cutover implementation
+
+Store the supplied author and final result in the existing durable report
+submission payload. The newest explicit result remains findable after later
+progress reports. Scope duplicate decision grouping to the associated project
+and commit new linked decisions and their associations together. The Projects
+pane uses independent bounded reads and reconciles on service changes; its
+stale count covers active projects beyond the currently displayed rows.
+
+Schema 28 widens the existing follow-up source relationship to include project
+reports while preserving decision and legacy notice links. Retained message
+history supports correlated replies. Delivery rejection reports have a
+dedicated read view, and the legacy notice operation recovers committed
+identities while rejecting first-time submissions.

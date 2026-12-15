@@ -33,8 +33,8 @@ class OperatorApp:
         self.decisions_button.pack(side="left")
         self.waiting_button = ttk.Button(toolbar, text="Awaiting replies", command=lambda: self.set_mode("waiting"))
         self.waiting_button.pack(side="left")
-        self.notices_button = ttk.Button(toolbar, text="Notices", command=lambda: self.set_mode("notices"))
-        self.notices_button.pack(side="left")
+        self.failures_button = ttk.Button(toolbar, text="Delivery failures", command=lambda: self.set_mode("failures"))
+        self.failures_button.pack(side="left")
         self.sources_button = ttk.Button(toolbar, text="Sources", command=lambda: self.set_mode("sources"))
         self.sources_button.pack(side="left")
         self.refresh_button = ttk.Button(toolbar, text="Refresh", command=self.refresh)
@@ -130,7 +130,7 @@ class OperatorApp:
         else:
             self.feedback_frame.pack_forget()
         locked = self.busy or self.unknown_id is not None or self.feedback_retry is not None
-        for widget in (self.decisions_button, self.waiting_button, self.notices_button, self.sources_button, self.refresh_button, self.listbox, self.options, self.custom, self.feedback_note):
+        for widget in (self.decisions_button, self.waiting_button, self.failures_button, self.sources_button, self.refresh_button, self.listbox, self.options, self.custom, self.feedback_note):
             widget.configure(state="disabled" if locked else "normal")
         self.previous_button.configure(state="normal" if not locked and self.offset > 0 else "disabled")
         self.next_button.configure(state="normal" if not locked and self.next_offset is not None else "disabled")
@@ -157,7 +157,7 @@ class OperatorApp:
             self.options.delete(0, "end")
             self.custom.delete(0, "end")
             self.show_detail("")
-            self.list_title.set({"decisions": "Pending decisions", "waiting": "Awaiting responses (not delivery failures)", "notices": "Open notices", "sources": "Source activity"}[mode])
+            self.list_title.set({"decisions": "Pending decisions", "waiting": "Awaiting responses (not delivery failures)", "failures": "Reported delivery failures", "sources": "Source activity"}[mode])
             self.update_controls()
         self.load_page(0)
 
@@ -165,9 +165,9 @@ class OperatorApp:
         def loaded(result):
             self.offset = offset
             self.next_offset = result["next_offset"]
-            field = {"decisions": "requests", "waiting": "messages", "notices": "notices", "sources": "sources"}[self.mode]
+            field = {"decisions": "requests", "waiting": "messages", "failures": "notices", "sources": "sources"}[self.mode]
             self.items = result[field]
-            self.list_title.set({"decisions": "Pending decisions", "waiting": "Awaiting responses (not delivery failures)", "notices": "Open notices", "sources": "Source activity"}[self.mode])
+            self.list_title.set({"decisions": "Pending decisions", "waiting": "Awaiting responses (not delivery failures)", "failures": "Reported delivery failures", "sources": "Source activity"}[self.mode])
             self.current = None
             self.source_current = None
             self.listbox.delete(0, "end")
@@ -176,11 +176,11 @@ class OperatorApp:
             self.show_detail("")
             for item in self.items:
                 text = (item["request"]["question"] if self.mode == "decisions" else
-                        item["message"]["body"] if self.mode == "waiting" else item["notice"]["work"] if self.mode == "notices" else item["source"])
+                        item["message"]["body"] if self.mode == "waiting" else item["notice"]["work"] if self.mode == "failures" else item["source"])
                 recent = item.get("recent_24h")
                 self.listbox.insert("end", f'{item["id"]}: {text}' if self.mode != "sources" else f'{text}: {recent if recent is not None else "unavailable"} in 24h')
             self.status.set(f'{len(self.items)} records on this page; pages can change')
-        op = {"decisions": "decision_queue", "waiting": "unanswered_messages_page", "notices": "notices_page", "sources": "source_attention_page"}[self.mode]
+        op = {"decisions": "decision_queue", "waiting": "unanswered_messages_page", "failures": "delivery_failures_page", "sources": "source_attention_page"}[self.mode]
         self.submit({"op": op, "offset": offset}, loaded)
 
     def refresh(self):
@@ -225,7 +225,7 @@ class OperatorApp:
                 self.status.set("Counts are retained records, not automatic quality judgments")
             else:
                 notice = selected_item["notice"]
-                self.show_detail(f'Notice from: {notice["agent"]}\n\nWork:\n{notice["work"]}\n\nResult:\n{notice["result"]}')
+                self.show_detail(f'Failure reported by: {notice["agent"]}\n\nWork:\n{notice["work"]}\n\nResult:\n{notice["result"]}')
                 self.status.set("Notice is a participant report; it is not independently verified")
             self.update_controls()
             return
