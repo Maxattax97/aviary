@@ -6,7 +6,7 @@
 
 Aviary provides durable messaging and a human attention interface for agents working across processes and, on a trusted local network, machines. Agents manage their own execution; the service manages communications; the operator makes decisions. The system is independent of any model or orchestration framework. A CLI and portable skill are the intended agent integration; MCP and a particular agent hierarchy are not required.
 
-V1 is a single-user deployment centered on one service. It includes operator decisions and instructions, targeted agent messages and request/reply through channels, completion notices, recoverable history, and a lightweight project overview with decision association. Projects are service records independent of agent and workspace lifecycle; agent lifecycle control, public deployment, application authentication and multi-user isolation remain outside V1. The first-slice prototype implements only a narrow decision path; see [prototype status](#first-slice-and-evidence).
+V1 is a single-user deployment centered on one service. It includes operator decisions and instructions, targeted agent messages and request/reply through channels, recoverable history and project status reporting with decision association. Projects are service records independent of agent and workspace lifecycle; agent lifecycle control, public deployment, application authentication and multi-user isolation remain outside V1. The first-slice prototype implements only a narrow decision path; see [prototype status](#first-slice-and-evidence).
 
 ## Context and boundaries
 
@@ -205,3 +205,21 @@ A clarification request is a reply-expecting operator message linked to a pendin
 Decision deferrals committed after the schema-27 upgrade are recorded in the durable activity timeline alongside the requester-visible deferral event. This additional transition is opt-in for API clients; earlier clients continue to receive their existing event set.
 
 An independent Python/system-libzmq participant demonstrates capability discovery and structured delegation with Rust clients over the version-2 interface. It does not establish participant identity, live presence, remote connectivity or a stable compatibility policy.
+
+## Project status and Notices retirement
+
+The service owns project state, retained work reports, report authorship and
+result references, and the existing project-to-decision association. Final
+results remain reachable after a project leaves active listings. Existing notice
+records, links, dismissal state and accepted submission identities survive the
+transition. The service recovers an exact committed retry and explicitly
+rejects new submissions through the retired operation after cutover.
+
+The terminal renders a dedicated Projects pane in Decisions. Project reads and
+freshness reconciliation are independent of the decision list; time passing
+can change freshness without changing a report or moving decision focus.
+Completed-project lookup and historical notice search are separate from active
+triage. The terminal, reference clients and portable skill use work reports for
+informational updates and linked decisions for action requests. Communication
+failures retain their explicit reporting path. See [SYS-145 and
+SYS-156–159](requirements.md#project-reporting-and-notice-retirement).

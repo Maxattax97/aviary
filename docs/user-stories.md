@@ -8,7 +8,7 @@
 
 > Agents manage execution. The system manages attention. The human manages decisions.
 
-The human must not have to monitor an orchestrator agent's scrolling output or individual agent conversations. The system presents concise, prioritized decisions and relevant completion notices; it also accepts outgoing instructions. An orchestrator agent coordinates other agents. Aviary also supports independent agents and, in V1, agents running on separate machines.
+The human must not have to monitor an orchestrator agent's scrolling output or individual agent conversations. The system presents concise, prioritized decisions and current project status; it also accepts outgoing instructions. An orchestrator agent coordinates other agents. Aviary also supports independent agents and, in V1, agents running on separate machines.
 
 ## Status legend
 
@@ -39,7 +39,6 @@ The human must not have to monitor an orchestrator agent's scrolling output or i
 - **US-009 [V2]** As a human operator, I want related or duplicate requests consolidated so that multiple agents do not demand my attention for the same issue.
 - **US-041 [V3]** As a human operator, I want to identify sources of excessive or unhelpful messages so that I can address agents that are consuming unnecessary attention.
 
-- **US-119 [V1]** As an agent, I want notices sorted by priority and to adjust the order within a priority, so the operator sees the most important results first.
 
 ### B. Decisions and approvals
 
@@ -61,32 +60,34 @@ The human must not have to monitor an orchestrator agent's scrolling output or i
 
 - **US-120 [V1]** As an operator, I want decision wording to identify the human, agent or other actor explicitly, so I can tell who is expected to act.
 
+See the [notice retirement disposition](requirements.md#notice-retirement-disposition) for how notice references in earlier stories apply to retained history and current workflows.
+
 ### C. Messaging, notices, and shared work
 
 - **US-020 [V1]** As an agent, I want to communicate with a particular agent or logical group of agents so that messages reach their intended audience without unnecessarily involving others.
 - **US-022 [V1]** As an agent, I want to request a response, wait for the correlated answer or retrieve it later, so I can resume after an interruption or restart.
-- **US-024 [V1]** As an operator, I want completion notices to identify the work and its results, so I know what finished and can inspect the outcome.
+- **US-129 [V1]** As an operator working in Decisions, I want a dedicated Projects pane that makes stale projects visible during my normal review, so I can catch up on progress, find completed results, and act on linked decisions without monitoring a Notices queue.
+
+- **US-024 [V1]** As an operator, I want to find what finished, its final result and any supplied artifact links in the corresponding work record, including after it leaves active work.
 - **US-056 [V1]** As an operator, I want to compose and send instructions in one step from Aviary, with the default destination visible, so I can delegate without switching to an agent's session.
 - **US-075 [V1]** As a human operator, I want shared instructions to remain available until agents can claim them, so I can submit work even when nobody is listening.
 - **US-076 [V1]** As a participating agent, I want to discover, claim and resolve shared work, so I can coordinate on it under my deployment's single-agent or multi-agent claim policy.
-- **US-086 [V1]** As a human operator, I want requests that require action presented as decisions and informational updates as notices, so I know whether I need to respond or can dismiss the item.
+- **US-086 [V1]** As an operator, I want project action requests to arrive as linked decisions and informational progress, blockers and results to appear in the project record, so I can tell when my answer is needed.
 - **US-102 [V1]** As a human operator, I want the TUI to default to `all` and let me opt in to a named recipient, so I can reach one agent when needed. Show the destination before sending.
 - **US-103 [V1]** As an agent, I want to receive messages addressed to me or my groups, with a resumable blocking wait for new arrivals, so I can discover work without polling. Use the same workflow for relevant decisions and answers where appropriate.
 - **US-105 [V1]** As an agent, I want to record that I have read or handled a message, with an optional reply, so that a replacement session can find work that still needs action without maintaining a message ID in a handoff file.
-- **US-107 [V1]** As a human operator, I want to reply directly to a notice or decision and have the reply reach the owning agent with a link to the original item, so the agent has the context needed to act. I want to find Reply in the item and handle dismissal or resolution separately.
-- **US-101 [V1]** As an operator triaging notices, I want to see each notice's priority and dismiss it after I have dealt with it, so the open notices view stays useful as a work list.
+- **US-107 [V1]** As an operator, I want to reply directly to a decision or work report with a retained link and the originating agent as destination, independently of resolving the decision or changing the project state.
 - **US-117 [V1]** As an operator or participating agent, I want to see which claims remain active after an interruption and safely retry or recover work, so instructions are neither lost nor taken up again by mistake.
 - **US-057 [V2]** As a human operator, I want to override the generated identity or channel when composing an instruction, so I can handle exceptional routing needs. Opting in to a named recipient is covered by US-102.
 - **US-026 [V2]** As an agent, I want richer direct requests and replies with peer agents, so I can coordinate without asking a human to relay messages.
 - **US-106 [V2]** As a human operator, I want to see which recipients have read or handled a sent message, so I can follow up on messages still awaiting acknowledgment.
 - **US-115 [V2]** As a sending agent, I want to know how many recipients a message addresses and whether listeners are known to be present, so I can spot routing mistakes. Listener presence can be unknown.
-- **US-116 [V2]** As an agent who sent a notice, I want to learn when the operator dismisses it, so I can distinguish a dismissal from a notice still awaiting attention. Dismissal and confirmation that an action was performed have separate meanings (US-086).
 
 ### D. Terminal ergonomics
 
 - **US-028 [V1]** As a human operator, I want to navigate the queue using only my keyboard so that decision-making is fast.
 - **US-029 [V1]** As a human operator, I want consistent keyboard shortcuts for selection, confirmation, deferral, and navigation so that repeated actions become effortless.
-- **US-030 [V1]** As an operator, I want decisions, inbox messages and notices to surface promptly as they arrive, so I can act without refreshing. Use event-driven updates. I want failed reads to recover without losing my place or draft.
+- **US-030 [V1]** As an operator, I want decisions, inbox messages and project updates to surface promptly as they arrive, so I can act without refreshing. Use event-driven updates. I want failed reads to recover without losing my place or draft.
 - **US-031 [V1]** As a human operator, I want the interface to work inside an ordinary terminal or tmux pane so that I can integrate it with my existing workflow.
 - **US-058 [V1]** As a human operator, I want keyboard shortcuts available on demand, with at most concise contextual hints in the normal interface, so that I can discover controls without a permanent wall of keybindings crowding my work.
 - **US-060 [V1]** As a human operator, I want Aviary to use color throughout its interface from a standardized color system that respects my terminal's scheme, so that the interface guides my attention and fits my environment instead of imposing its own palette.
@@ -101,7 +102,7 @@ The human must not have to monitor an orchestrator agent's scrolling output or i
 - **US-079 [V1]** As a human operator, I want a brief, understandable success notification that disappears on its own so that confirmation does not clutter the interface; errors and uncertain outcomes must remain understandable and actionable.
 - **US-082 [V1]** As a human operator, I want predictable block-cursor editing, familiar beginning/end keys, readable multiline composition, and to discard a composed message without a confirmation prompt, so that editing messages and answers feels natural in a terminal. Cleaner paste handling is a low-priority improvement because paste works today, though awkwardly.
 - **US-092 [V1]** As a human operator, I want the mouse wheel to scroll the focused scrollable area in Aviary's terminal interface, so that I can move through lists and long content while keeping keyboard navigation available.
-- **US-099 [V1]** As a human operator, I want to switch directly between Decisions, Notices and Inbox and start composing from the view I am using, so I do not have to return through the decision queue. Active text entry should keep its focus and draft.
+- **US-099 [V1]** As a human operator, I want to switch directly between Decisions and Inbox, move focus into Projects, and start composing without losing my place, so I do not have to return through the decision queue. Active text entry should keep its focus and draft.
 - **US-032 [V2]** As an operator, I want configurable keybindings and filters, including a way to review lower-priority work when urgent items are cleared, so I can work through the queue efficiently.
 - **US-033 [V2]** As an operator reviewing the overview, I want to open a detailed request and return to the same place in the overview, so I can investigate an item without losing context.
 - **US-071 [V3]** As a human operator, I want to use my preferred editor for substantial text so that composing long instructions is not constrained by a small input field.
@@ -209,7 +210,7 @@ The human must not have to monitor an orchestrator agent's scrolling output or i
 
 ## Story ID history
 
-Existing requirements, tickets and test records can cite their original story IDs. Use the mappings below to find the current story. Retired IDs stay reserved.
+Existing requirements, tickets and test records can cite their original story IDs. Use the mappings below to find the current story. Retired IDs stay reserved. US-101, US-116 and US-119 are retired with the Notices queue. US-024 and US-129 carry forward completion visibility.
 
 | Former story | Current story or disposition |
 |---|---|

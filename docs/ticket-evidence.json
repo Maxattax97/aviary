@@ -1,5 +1,5 @@
 {
-  "denominator_change": "The prior baseline had 112 countable tickets. The 11 P-17 workflow tickets bring the total to 123. V1-32 remains excluded pending baseline approval.",
+  "denominator_change": "The prior baseline had 112 countable tickets. The 11 P-17 workflow tickets bring the total to 123. V1-32 remains excluded pending baseline approval. Notices retirement removes four queue-only tickets and adds four project workflow tickets; the denominator is unchanged.",
   "snapshot_date": "2026-12-12",
   "tickets": [
     {
@@ -570,16 +570,6 @@
       "scope_sha256": "061207362ae69ed2ac1bfbe10f0c4719d4fbb22d78d3affb02e731268b5e390f"
     },
     {
-      "backlog_state": "Explicit completion notices, durable dismissal and work/result display locally exercised; terminal loads notice pages on demand and recovers from an empty shifted page. Broader operator validation remains open.",
-      "backlog_trace": "SYS-017, SYS-018 / T-017, T-018",
-      "blocker": "Criterion-level evidence audit required",
-      "criteria": [],
-      "criteria_reviewed": false,
-      "id": "V1-11",
-      "release": "V1",
-      "scope_sha256": "0381745c493447db05f3b737700c56f235001b67475c4b45877f99155a80a9dc"
-    },
-    {
       "backlog_state": "On-demand help and draft preservation are locally exercised. Full navigation and the terminal support matrix remain open.",
       "backlog_trace": "SYS-019, SYS-020, SYS-022, SYS-046 / T-019, T-020, T-022, T-046",
       "blocker": "Criterion-level evidence audit required",
@@ -692,22 +682,22 @@
     {
       "backlog_state": "[Proposed operator session](operator-validation.md) prepared; representative operator, agreed thresholds and actual results remain required.",
       "backlog_trace": "Validation plan and US-001\u2013006, US-013, US-023",
-      "blocker": "Criterion-level evidence audit required",
+      "blocker": "Representative operator validation remains open and includes the revised project workflow.",
       "criteria": [],
       "criteria_reviewed": false,
       "id": "V1-23",
       "release": "V1",
-      "scope_sha256": "6298dd0868378b08ebaf8985219b37fc3e9ef4e02f0566cb4e99ba2385b9372a"
+      "scope_sha256": "c3bb9c0af5e177213b90186d815d1c194bda2fc81eb29848fd32a07066e005ad"
     },
     {
       "backlog_state": "Locally implemented with one-snapshot counts for pending decisions, retained operator messages and open notices; paginated inbox, live updates, database failure and restart exercised. Unread semantics and broader operator validation remain open.",
       "backlog_trace": "SYS-050 / T-050",
-      "blocker": "Criterion-level evidence audit required",
+      "blocker": "Revised workflow acceptance remains open; retained evidence describes the earlier scope.",
       "criteria": [],
       "criteria_reviewed": false,
       "id": "V1-24",
       "release": "V1",
-      "scope_sha256": "0b546a65e182742f694eeae10863e841574e3cedb81679d86501395d25fa34af"
+      "scope_sha256": "14f03967b5159f3f44572f2bf98d09030195ac12c6d39d6e6813f30096670fba"
     },
     {
       "backlog_state": "Locally implemented and exercised for retained decisions, messages and notices: text, agent, context and activity search, cross-kind cursor paging, selected-result history, no-match and retry. Broader operator, large-store and remote validation remain open.",
@@ -1316,12 +1306,12 @@
     {
       "backlog_state": "Mixed-attention terminal dismissal and both standalone and recommendation rationale exercised locally; representative operator and broader platform acceptance remain open. SYS-079, SYS-083 / T-087, T-091",
       "backlog_trace": "Verify notice and decision semantics | \u2014",
-      "blocker": "Criterion-level evidence audit required",
+      "blocker": "Revised workflow acceptance remains open; retained evidence describes the earlier scope.",
       "criteria": [],
       "criteria_reviewed": false,
       "id": "P-09.4",
       "release": "V1",
-      "scope_sha256": "9af18e0904b4e37991f1142065cd5263f4cdd4008eb2fffc975e8327ec86230d"
+      "scope_sha256": "6bebca21240518269587be1c54ffb5103e58f75d635a811e86d3736ffcb9e3c5"
     },
     {
       "backlog_state": "Measure commit-to-notification and commit-to-display delay under the agreed profile. Record the approved bound before evaluating acceptance. SYS-081 / T-089",
@@ -1334,14 +1324,14 @@
       "scope_sha256": "bc0cfbbefc635d68e749bcb43bb0bd866352a18402689d5b33186e1b028fe870"
     },
     {
-      "backlog_state": "Clean setup, identical retry, conflicting membership and default-composer fan-out exercised locally; operator review remains open. SYS-084 / T-093",
-      "backlog_trace": "Document and verify default group provisioning | explicit immutable membership",
+      "backlog_state": "Clean and legacy startup, enrollment and retained audiences exercised locally. Operator acceptance open.",
+      "backlog_trace": "Start with reserved all and enroll agents through the portable startup workflow / SYS-084 / T-093",
       "blocker": "Criterion-level evidence audit required",
       "criteria": [],
       "criteria_reviewed": false,
       "id": "P-09.6",
       "release": "V1",
-      "scope_sha256": "388864caf07373813a0d9339d306af7fb4eebd510146fd3051a09832f1cfde9b"
+      "scope_sha256": "918dce134fbbfe15bb2f68fb0b0151088351101c082dff5b145aff1b9e6c6ac3"
     },
     {
       "backlog_state": "Direct and group arrivals, unrelated traffic, and idle read counts exercised locally; remote and broader acceptance remain open. SYS-087 / T-096",
@@ -2832,7 +2822,7 @@
     {
       "backlog_state": "Local PTY exercises both sources, named routing, unavailable route, retry and retained source links; broader operator, remote and OS-crash acceptance remain open. SYS-092 / T-101",
       "backlog_trace": "Compose linked follow-ups from a notice or decision | SYS-027",
-      "blocker": "Local handling or follow-up check passed on isolated committed content; dirty affected paths, full criteria and dependencies, representative, remote and broader failure acceptance remain.",
+      "blocker": "Revised workflow acceptance remains open; retained evidence describes the earlier scope.",
       "criteria": [
         {
           "description": "Terminal follow-ups from decisions and notices retain their source and do not fall back when routing fails.",
@@ -2904,7 +2894,7 @@
       "criteria_reviewed": false,
       "id": "P-11.3",
       "release": "V1",
-      "scope_sha256": "bef3b860cd588d2754be78589654d7982bb8d910cb722531a65e5958ec04dd35"
+      "scope_sha256": "14dbc9d43f573afbf0b1d7c9b6d8a8dca824f7e0cfe42124ebc1183ddb68d9e2"
     },
     {
       "backlog_state": "Local competing claims, policy change with active claims and legacy compatibility exercised; operator and remote acceptance open. SYS-093 / T-102",
@@ -4118,53 +4108,6 @@
       "scope_sha256": "35ce8b2ed6bbc41072b705318ab5e9360449d4480cc3a6070affa740d405d0e6"
     },
     {
-      "backlog_state": "Optional priority, missing value, retry, restart and independent dismissal exercised locally including PTY. SYS-103 / T-112",
-      "backlog_trace": "Display notice priority | SYS-017",
-      "blocker": "Scoped local terminal check passed; complete criteria and prerequisites, dirty paths, representative, platform and broader acceptance remain.",
-      "criteria": [
-        {
-          "description": "Notice views distinguish explicit and missing priorities and dismissal affects only the selected notice.",
-          "evidence": [
-            {
-              "affected_paths": [
-                "src/main.rs",
-                "src/client.rs",
-                "src/network.rs",
-                "src/protocol.rs",
-                "src/storage.rs",
-                "src/storage",
-                "src/error.rs",
-                "src/startup.rs",
-                "src/build_info.rs",
-                "vendor/zeromq",
-                "Cargo.toml",
-                "Cargo.lock",
-                "tests/support.py",
-                "docs/requirements.md",
-                "docs/tickets.md",
-                "tests/notice_priority_terminal.py"
-              ],
-              "environment": "Linux 7.3.4 Nobara x86_64; Python 3.14.8; local loopback and PTY",
-              "procedure": "python3 tests/notice_priority_terminal.py (isolated archive plus committed test)",
-              "record": "docs/evidence/p14-terminal-workflows-2026-12-11.md",
-              "result": "PASS",
-              "revision": "91fe10a3e1d2a564468206b85dbbe14ff4b3a74c"
-            }
-          ],
-          "requirements": [
-            "SYS-103"
-          ],
-          "tests": [
-            "T-112"
-          ]
-        }
-      ],
-      "criteria_reviewed": false,
-      "id": "P-14.4",
-      "release": "V1",
-      "scope_sha256": "281d85f1b594b5b61a8dc1fb5a59642c3a05583957e0ce8359440849393e2745"
-    },
-    {
       "backlog_state": "Local protocol, retry, non-execution and terminal inspection checks passed. SYS-107 / T-116",
       "backlog_trace": "Show optional exact action details | SYS-004, SYS-057",
       "blocker": "Scoped local terminal check passed; complete criteria and prerequisites, dirty paths, representative, platform and broader acceptance remain.",
@@ -4743,16 +4686,6 @@
       "scope_sha256": "51cf2caba9a69309cdb37a2146d3d960379abea03ffc09a2a4c3d107db71b2f2"
     },
     {
-      "backlog_state": "Fresh CLI recovers a notice-rooted dismissal after restart and unrelated reorder, even with multi-page activity; portable guidance describes the lookup. Representative agent, remote and broader acceptance remain open. SYS-128 / T-137",
-      "backlog_trace": "Deliver notice-dismissal feedback | SYS-017",
-      "blocker": "Audit full criteria; exercise representative agent and remote acceptance",
-      "criteria": [],
-      "criteria_reviewed": false,
-      "id": "L-20.3",
-      "release": "V2",
-      "scope_sha256": "2711a74b524b41fa3e2594ba6149767e312d8c2232c334f45f83131f9e58ce00"
-    },
-    {
       "backlog_state": "Service, terminal, waiter and compatibility scenarios exercised locally; representative and remote acceptance remain open. SYS-124 / T-133",
       "backlog_trace": "Explicitly supersede a decision with a linked message | \u2014",
       "blocker": "Criterion-level evidence audit required Retain prior row obligations for criterion review; see evidence/register-scope-2026-12-13.md.",
@@ -4801,16 +4734,6 @@
       "id": "P-16.3",
       "release": "V1",
       "scope_sha256": "41f6fe16f4555551e4acefd23b8a5d423b122dac2119365e2bded0e382d771cc"
-    },
-    {
-      "backlog_state": "Priority order, revision-checked swaps, migration and live local refresh exercised; revision-bound evidence and broader acceptance remain open.",
-      "backlog_trace": "Order and reorder notices | SYS-139 / T-148",
-      "blocker": "Audit revision-bound evidence and broader acceptance for notice ordering and swaps",
-      "criteria": [],
-      "criteria_reviewed": false,
-      "id": "P-16.4",
-      "release": "V1",
-      "scope_sha256": "de1753fe5f1383e05f5f704254f2a2e14067f7b8980f6d9c542bbd201d7ad393"
     },
     {
       "backlog_state": "Choices, projects, queues, grouped requesters, search and work traversal implemented; multi-page search, queue, shared and independent work wrapping exercised in local tmux. Live cancellation, concurrent mutation and broader acceptance remain open.",
@@ -5189,12 +5112,12 @@
     {
       "backlog_state": "OPEN",
       "backlog_trace": "SYS-145 / T-154",
-      "blocker": "Planned acceptance check has no execution evidence",
+      "blocker": "Revised workflow acceptance remains open; retained evidence describes the earlier scope.",
       "criteria": [],
       "criteria_reviewed": false,
       "id": "P-17.1",
       "release": "V1",
-      "scope_sha256": "9ffedc6f5d9e11b87a29f11e4ddc53e1791188004f2542c28b3a1e955b85f24a"
+      "scope_sha256": "cf8b6cce1ab4c95fbfddd23cf24dcebef5d6479e8804277eb63ede6d5e43582b"
     },
     {
       "backlog_state": "OPEN",
@@ -5239,17 +5162,17 @@
     {
       "backlog_state": "Queue and grouped requester badges removed; local normal and narrow terminal checks cover decision and notice seen state across terminal restart. Full metadata, failure and separate V2 presentation acceptance remain OPEN.",
       "backlog_trace": "Remove seen badges from decision and notice rows and details | SYS-150 / T-159",
-      "blocker": "Planned acceptance check has no execution evidence",
+      "blocker": "Revised workflow acceptance remains open; retained evidence describes the earlier scope.",
       "criteria": [],
       "criteria_reviewed": false,
       "id": "P-17.6",
       "release": "V1",
-      "scope_sha256": "0d58dd22583358ff83f017a229fa66690fea7b446f96c9f1628e000da39b2d59"
+      "scope_sha256": "4c28a2e5861ff71693cf1163f659d9fd1da06a729b62b825a24c642e4def4492"
     },
     {
       "backlog_state": "OPEN",
       "backlog_trace": "SYS-151 / T-160",
-      "blocker": "Planned acceptance check has no execution evidence",
+      "blocker": "Revised workflow acceptance remains open; retained evidence describes the earlier scope.",
       "criteria": [],
       "criteria_reviewed": false,
       "id": "P-17.7",
@@ -5295,6 +5218,90 @@
       "id": "P-17.11",
       "release": "V1",
       "scope_sha256": "0e80a191e600094ea9814e90296725e9ee7cdf3f8cac0d9feaff983e6013b4e3"
+    },
+    {
+      "backlog_state": "OPEN",
+      "backlog_trace": "Retain final work results and make completed projects findable from Decisions / SYS-156 / T-165",
+      "blocker": "Implementation and acceptance pending",
+      "criteria": [
+        {
+          "description": "Retain final work results and make completed projects findable from Decisions",
+          "evidence": [],
+          "requirements": [
+            "SYS-156"
+          ],
+          "tests": [
+            "T-165"
+          ]
+        }
+      ],
+      "criteria_reviewed": false,
+      "id": "P-18.1",
+      "release": "V1",
+      "scope_sha256": "d57544f73b3797fcc5cb613b0d06b79d85917dedb21c1451d1612bdfbea90e63"
+    },
+    {
+      "backlog_state": "OPEN",
+      "backlog_trace": "Open linked project action requests from Decisions and preserve independent resolution / SYS-157 / T-166",
+      "blocker": "Implementation and acceptance pending",
+      "criteria": [
+        {
+          "description": "Open linked project action requests from Decisions and preserve independent resolution",
+          "evidence": [],
+          "requirements": [
+            "SYS-157"
+          ],
+          "tests": [
+            "T-166"
+          ]
+        }
+      ],
+      "criteria_reviewed": false,
+      "id": "P-18.2",
+      "release": "V1",
+      "scope_sha256": "293ee7d673b942d2eb8ba578dc1cabc22f6ac105213130501d403b6baf07f4c7"
+    },
+    {
+      "backlog_state": "OPEN",
+      "backlog_trace": "Send a linked reply to the author of a work report / SYS-159 / T-168",
+      "blocker": "Implementation and acceptance pending",
+      "criteria": [
+        {
+          "description": "Send a linked reply to the author of a work report",
+          "evidence": [],
+          "requirements": [
+            "SYS-159"
+          ],
+          "tests": [
+            "T-168"
+          ]
+        }
+      ],
+      "criteria_reviewed": false,
+      "id": "P-18.3",
+      "release": "V1",
+      "scope_sha256": "6d3b181a1fc8d01d7dd53a9d6816d109af8da2826094d921fb1724e688472b0c"
+    },
+    {
+      "backlog_state": "OPEN",
+      "backlog_trace": "Cut over clients and guidance to work reports and retire the Notices queue with legacy history and retry recovery / SYS-158 / T-167",
+      "blocker": "Implementation and acceptance pending",
+      "criteria": [
+        {
+          "description": "Cut over clients and guidance to work reports and retire the Notices queue with legacy history and retry recovery",
+          "evidence": [],
+          "requirements": [
+            "SYS-158"
+          ],
+          "tests": [
+            "T-167"
+          ]
+        }
+      ],
+      "criteria_reviewed": false,
+      "id": "P-18.4",
+      "release": "V1",
+      "scope_sha256": "da0e640dbae14f083fc55356f4b77c325a5c873997e3955799af1c33b0bf2ca7"
     }
   ]
 }

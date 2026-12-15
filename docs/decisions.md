@@ -1384,3 +1384,17 @@ Revise US-091 / SYS-084 / P-09.6 / T-093. Startup reconciles the existing channe
 The portable startup workflow calls `join_all` with the agent's participant label before reading or waiting on the inbox. Acknowledgment follows commit. Repeating the call after interruption or restart is safe. Membership survives disconnect and restart, with no automatic expiry. Labels remain unauthenticated. Ordinary `create_channel` rules remain intact. For reserved `all`, the old call succeeds only if it matches the current set. It cannot add or remove anyone.
 
 Enrollment and message acceptance serialize as SQLite writes. Each accepted message keeps its original recipient rows and identity. Identical message retries report the original audience size. New group messages exclude their sender. Group sends with no eligible recipient fail as before. Shared work retains its separate lifecycle.
+
+## Approved project reporting and Notices retirement (2026-12-15)
+
+Use the project as the operator’s place to catch up on progress, blockers and
+results. Put active projects and freshness in a dedicated pane in Decisions.
+Keep completed results discoverable and route requests for operator action
+through linked decisions. Shared and independent work use their existing report
+surfaces for informational updates. Preserve legacy notice history and retry
+recovery while retiring queue navigation, sorting and dismissal as an active
+workflow. Retain linked follow-up through replies to work reports.
+
+The [requirements disposition](requirements.md#notice-retirement-disposition)
+records superseded obligations. The [delivery tickets](tickets.md#project-status-and-notices-retirement)
+sequence the cutover after the replacement reporting and decision workflows.

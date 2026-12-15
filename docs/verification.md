@@ -114,7 +114,7 @@ These tests are planned and have not passed. Existing local terminal checks are 
 
 These checks are planned. Existing evidence for the prerequisite workflows applies to its original criteria. Run the new checks on a candidate revision and record terminal size, color mode, revision and observed outcome.
 
-- **T-154 (SYS-145, P-17.1) — Readable in-flight projects.** Seed mixed priorities, tied priorities, blocked, in-progress, stale, fresh, unreported and completed work. Verify global priority order across pages, stable ties, one priority label per column or group, visible descriptions, and distinct text for status and freshness in normal and narrow monochrome panes. Open the projects from Decisions and return to the same decision. Completed projects leave the active list.
+- **T-154 (SYS-145, P-17.1) — Projects pane in Decisions.** Keep a decision selected with a draft, then let a project outside the first project page cross the stale threshold. Verify Decisions shows the stale state and the operator can locate the project in its own pane. Verify fresh, stale, blocked, unreported and completed cases, priority order and stable ties at normal and narrow widths. Verify a meaningful report clears stale, a failed project read leaves Decisions usable, and pane focus and reconnect preserve the decision and draft.
 
 - **T-155 (SYS-146, P-17.2) — Readable agent status.** Seed several agents with distinct status and report ages plus an agent without a report. Verify the operator can match each agent to its state and age in normal and narrow monochrome panes, and an updated report changes the correct row.
 
@@ -3537,3 +3537,20 @@ priority and the terminal's unspecified display. The guidance applies to
 new agent-authored `submit_notice` payloads. The protocol still accepts
 omission, including retained legacy payloads, and the specialized delivery
 rejection operation retains its service-generated notice behavior.
+
+## Planned project reporting and Notices retirement verification
+
+- **T-165 (SYS-156, P-18.1)** Exercise project progress and completion through the supported agent interface. From Decisions, find a completed project by name or stable ID and recover its final result or artifact references after later activity, restart and an identical report retry. Exercise missing results, and recover final outcomes for shared and independent work from their respective views.
+- **T-166 (SYS-157, P-18.2)** Submit an informational report and a separate linked action request. Open the decision from the Projects pane and inspect its project from Decisions. Verify project updates, completion and result inspection leave it pending. After restart verify the association and resolve it explicitly.
+- **T-167 (SYS-158, P-18.4)** Upgrade a fixture with open and dismissed notices, linked history and a committed submission identity. Verify retained search, history and exact retry recovery. Submit a fresh legacy notice and check the explicit retirement error. Check the terminal, reference clients, overview and portable skill for the new reporting flow and removal of active notice controls and counts. Exercise explicit communication failure alongside an unanswered request.
+- **T-168 (SYS-159, P-18.3)** Reply from a work report. Confirm author and source, verify the durable reply link after restart and retry with the original identity after a lost acknowledgment. Check unavailable routing and verify project state and pending decisions are unaffected.
+
+The [notice retirement disposition](requirements.md#notice-retirement-disposition)
+identifies the queue cases superseded by these tests. Earlier local evidence
+describes the behavior exercised at the time. Acceptance of the new workflows
+is pending, including [representative operator validation](operator-validation.md#project-triage-and-follow-up).
+
+On 2026-12-15, the backlog inventory and evidence-register checks passed,
+including all six report tests. A structural check matched the changed ticket
+prerequisites to the acyclic dependency graph and traced the project requirements
+to their stories and planned tests.

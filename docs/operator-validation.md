@@ -18,10 +18,10 @@ Run one set using the operator's normal way of monitoring agent sessions and the
 
 ## Aviary session
 
-1. With the interface open, have both agents submit the prepared decisions, the routine message, and the completion notice. The operator identifies what requires action and chooses the higher-priority request. The facilitator confirms no answer was submitted merely by display or navigation.
+1. With the interface open, have both agents submit the prepared decisions, the routine message, and the project result. The operator identifies what requires action and chooses the higher-priority request. The facilitator confirms no answer was submitted merely by display or navigation.
 2. The operator reads the recommendation and reason, accepts the intended recommended answer, and the requesting agent retrieves the structured response and continues its work. Record the number of confirmation actions after the request is in focus, any unintended action, and what the agent actually did after receiving the answer.
 3. The operator inspects the other request's context, defers it, closes and reopens the interface, finds it still pending in the decision queue, and submits the intended answer. Verify that deferral moved it to the bottom of its importance group and that the requester can retrieve the deferral event. The agent retrieves the response after a requester interruption or restart. Record whether the operator could find the deferred work and whether the response enabled continuation.
-4. The operator finds the ordinary message in the inbox, inspects the completion notice and result, and sends an instruction by entering only its text and confirming the default `all` group destination. Verify the other channel members retrieve the instruction, including an orchestrator agent if one participates. Record any confusion between decisions, messages and notices.
+4. The operator finds the ordinary message in the inbox, finds the completed project and inspects its final result, and sends an instruction by entering only its text and confirming the default `all` group destination. Verify the other channel members retrieve the instruction, including an orchestrator agent if one participates. Record any confusion between decisions, messages and project updates.
 5. Use the overview, search and preview to find a known item by text or agent, inspect it and return to the prior work. Record whether the view, selection, action target and outcome are clear and whether the operator loses place or a draft.
 6. Read long content and resize the pane; record the effect on reading position, wrapping and legibility.
 7. Find the shortcut help without coaching, open and dismiss it while preserving a draft, and record whether concise hints are sufficient. Repeat relevant navigation in each terminal and pane configuration proposed for support, including tmux where applicable. Record any clipped content, inaccessible controls, keyboard-only difficulties, color contrast or recognition problems, reliance on color alone, or reliance on facilitator help. Include supported basic-color and monochrome configurations when available. Do not interpret a single pane size as a general support guarantee.
@@ -46,13 +46,14 @@ Before running the session, agree which mistakes make each workflow unacceptable
 
 ## Project triage and follow-up
 
-In a mixed queue, ask the operator to find the highest-priority in-flight
-project, identify blocked or stale work, and explain where to look for a
-claimable task and a standalone investigation. Have the operator return to
-the same decision, identify its project from the brief, then reply to a notice
-and recover the exchange in history. Repeat the scan in a narrow monochrome
-pane. Record whether the operator finds each item, understands state and
-freshness, and discovers Reply without help. If a read fails during the
-session, record whether the operator recognizes the affected view and resumes
-without losing their place. These scenarios are planned for T-154–T-158,
-T-160 and T-163.
+Start the session in Decisions with a mix of fresh, blocked, stale and
+unreported projects, including a stale project outside the first pane page.
+Have the operator identify stale work without leaving Decisions, explain the
+difference between blocked and stale, and use the Projects pane to open a
+linked action request. Ask the operator to find a completed project and recover
+its final result, then reply to a work report and locate the exchange in history.
+
+Repeat in a narrow monochrome terminal. Record missed projects, incorrect
+freshness interpretations, unsuccessful result lookups and any loss of
+decision selection or draft. Exercise a project read failure during review.
+These scenarios cover T-154 and T-165–168.

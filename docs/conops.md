@@ -2,7 +2,7 @@
 
 **Status:** Draft for review. The [story baseline](user-stories.md) is authoritative for stakeholder intent. Agents manage execution; the system manages attention; the human manages decisions.
 
-In the intended local workflow, an operator opens Aviary without separately starting a service; Aviary starts the local service if needed or reuses the intended running instance. The service continues after the terminal closes. This local startup and reuse workflow has been exercised; platform and operator acceptance remain open. The keyboard-operated interface offers shortcut help on demand and may show concise contextual hints, rather than a persistent full shortcut list. Its presentation uses terminal-controlled basic colors and non-color cues, with local basic-color and monochrome checks; broader accessibility and terminal acceptance remain open. V1 serves one user on a central service that listens on localhost by default, with no application authentication. The operator may explicitly select a network interface for a trusted local cluster. A future shared deployment must isolate each user’s channels and communications. Agents, using a documented CLI and portable skill, submit requests with an explanation, work context, optional supporting context, suggested answers and optionally a recommendation with its reason. The interface consolidates actionable requests and orders them by importance. The operator controls importance; agents may suggest or infer defaults from work context. The operator inspects context when needed, confirms a suggested or custom answer, or defers the request and returns to it later. A recommended answer is presented first and preselected, but no answer is sent until the operator confirms it. Completion notices identify work and results. For the normal outbound instruction, the operator enters only the text; Aviary supplies a new retry identity and targets the `all` channel as a group, with explicit confirmation before sending. `all` members receive the group message. In the V1 target workflow the operator can opt in to a visible named recipient, then confirm the send. Group messaging and shared-work submission are separate actions. The current terminal supports the default group send and distinct shared-work submission. Named-recipient terminal composition is planned.
+In the intended local workflow, an operator opens Aviary without separately starting a service; Aviary starts the local service if needed or reuses the intended running instance. The service continues after the terminal closes. This local startup and reuse workflow has been exercised; platform and operator acceptance remain open. The keyboard-operated interface offers shortcut help on demand and may show concise contextual hints, rather than a persistent full shortcut list. Its presentation uses terminal-controlled basic colors and non-color cues, with local basic-color and monochrome checks; broader accessibility and terminal acceptance remain open. V1 serves one user on a central service that listens on localhost by default, with no application authentication. The operator may explicitly select a network interface for a trusted local cluster. A future shared deployment must isolate each user’s channels and communications. Agents, using a documented CLI and portable skill, submit requests with an explanation, work context, optional supporting context, suggested answers and optionally a recommendation with its reason. The interface consolidates actionable requests and orders them by importance. The operator controls importance; agents may suggest or infer defaults from work context. The operator inspects context when needed, confirms a suggested or custom answer, or defers the request and returns to it later. A recommended answer is presented first and preselected, but no answer is sent until the operator confirms it. Project updates identify progress, blockers and results. For the normal outbound instruction, the operator enters only the text; Aviary supplies a new retry identity and targets the `all` channel as a group, with explicit confirmation before sending. `all` members receive the group message. In the V1 target workflow the operator can opt in to a visible named recipient, then confirm the send. Group messaging and shared-work submission are separate actions. The current terminal supports the default group send and distinct shared-work submission. Named-recipient terminal composition is planned.
 
 In the operator workflow, a compact overview distinguishes decisions, messages and completions and indicates incomplete or unavailable data. The operator can find retained communications by text, agent or work context, browse previews, open details and return without unnecessarily losing place or an unsent draft. View and selection remain identifiable; action outcomes distinguish accepted, explicitly rejected and unknown results. Long content is readable as visible lines and survives resizing. These behaviors are implemented and locally exercised in selected scenarios; broader terminal and representative operator validation remain open.
 
@@ -14,7 +14,7 @@ Agents on separate machines connect to the explicitly selected network interface
 
 ## Queue and interface workflow (updated 2026-11-12)
 
-The operator browses a vertical list of decisions, messages or notices and reads the selected item's vertically arranged details in visually distinct areas. Focus distinguishes list navigation from answer selection; the interface retrieves additional data in the background and shows loading or failure without implying that a partial view is complete. Short success notifications disappear, while rejections and uncertain outcomes remain actionable. The composer shows the `all` destination and sends on an explicit action without a separate review screen. Existing keyboard and color choices are subject to usability review.
+The operator browses a vertical list of decisions or messages and reads the selected item's vertically arranged details in visually distinct areas. Focus distinguishes list navigation from answer selection; the interface retrieves additional data in the background and shows loading or failure without implying that a partial view is complete. Short success notifications disappear, while rejections and uncertain outcomes remain actionable. The composer shows the `all` destination and sends on an explicit action without a separate review screen. Existing keyboard and color choices are subject to usability review.
 
 When the operator focuses a text editor, the terminal shows one block cursor at the insertion point without an extra caret. Moving and editing text retain the existing focus and cursor-restoration behavior, including across supported wrapped lines.
 
@@ -32,16 +32,27 @@ The operator opens the overview and identifies work that is progressing, blocked
 
 ## Operator feedback workflow
 
-The operator scans aligned detail properties and a visually distinguished recommendation, if one was actually supplied, then explicitly confirms an answer. Receipt time and age are readable; list navigation wraps across boundaries. Agents can arrange notices within a priority while higher-priority notices lead. Agent-authored decision wording identifies the actor responsible for each action. The operator can inspect running client and service versions; on a mismatch the safe local replacement path is still under investigation, including an explicit fallback when replacement is unavailable.
+The operator scans aligned detail properties and a visually distinguished recommendation, if one was actually supplied, then explicitly confirms an answer. Receipt time and age are readable; list navigation wraps across boundaries. Agent-authored decision wording identifies the actor responsible for each action. The operator can inspect running client and service versions; on a mismatch the safe local replacement path is still under investigation, including an explicit fallback when replacement is unavailable.
 
 ## Project context and follow-up
 
-While handling decisions, the operator can check in-flight project priority,
-status and freshness, then resume the selected decision. An agent taking
-responsibility reads the project record and reports progress, blockers and
-handoff as work changes. The operator reads the brief for a linked project in
-decision details and can reply to the source of a decision or notice without
-resolving it. If a send outcome is uncertain, the operator retries the same
-submission. Later the operator can follow the exchange in readable history.
-If a background read fails, the terminal identifies the affected view and
-recovers it while preserving useful selection and draft state.
+The operator scans the Projects pane while working in Decisions. It shows active
+project priority, state and update freshness. A stale project is discoverable
+even if it is outside the first page. The operator moves focus to the project,
+reads its latest meaningful update, and returns to the same decision and draft.
+A blocked project can also have a fresh update. Missing reports are shown
+explicitly. If a project read fails, the pane identifies the failure while
+Decisions remains usable. Recovery restores valid focus and selection.
+
+The responsible agent reports progress, blockers, handoffs and final results on
+the project. When the operator needs to act, the agent opens a linked decision.
+The operator can open the decision from the project and see the project in the
+decision details. A project update or completion leaves the decision available
+for explicit resolution. After completion, the operator can find the project
+and its result from Decisions. Shared and standalone work retain outcomes on
+their own work records.
+
+The operator can reply from a decision or a work report to its author, with the
+source retained in history. If the send outcome is uncertain, the same
+submission identity recovers it. Previously accepted notices remain available
+through retained history and search. Routine reporting uses the work views.

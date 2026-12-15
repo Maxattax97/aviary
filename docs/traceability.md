@@ -22,8 +22,8 @@
 | SYS-014 | US-103 | V1 | T-014 (test) | V1-08 | Draft / not run |
 | SYS-015 | US-022 | V1 | T-015 (test) | SL-04, SL-05, V1-10 | Partial / full acceptance not run |
 | SYS-016 | US-022 | V1 | T-016 (test) | SL-02, SL-04, SL-05, V1-10 | Partial / full acceptance not run |
-| SYS-017 | US-024 | V1 | T-017 (test) | V1-11 | Draft / not run |
-| SYS-018 | US-024 | V1 | T-018 (test) | V1-11 | Draft / not run |
+| SYS-017 | US-024 | V1 | T-017 (test) | — | Retired with Notices queue; historical evidence only |
+| SYS-018 | US-024 | V1 | T-018 (test) | — | Retired with Notices queue; historical evidence only |
 | SYS-019 | US-028 | V1 | T-019 (test) | V1-12 | Draft / not run |
 | SYS-020 | US-029 | V1 | T-020 (test) | V1-12 | Draft / not run |
 | SYS-021 | US-030 | V1 | T-021 (test) | SL-03, V1-13 | Partial / full acceptance not run |
@@ -108,7 +108,7 @@
 | SYS-100 | US-097 | V1 | T-109 | P-14.1 | Local migration, retry, live advancing ages and queue ordering exercised; broader acceptance open |
 | SYS-101 | US-062 | V1 | T-110 | P-14.2 | Service and live terminal count, failure and reconnect locally exercised; broader acceptance open |
 | SYS-102 | US-099 | V1 | T-111 | P-14.3 | Local primary-view and text-entry PTY workflow passed; broader operator review open |
-| SYS-103 | US-101 | V1 | T-112 | P-14.4 | Service and live terminal priorities and dismissal locally exercised; broader acceptance open |
+| SYS-103 | US-101 | V1 | T-112 | — | Retired with Notices queue; historical evidence only |
 | SYS-104 | US-095 | V1 | T-113 | P-15.1 | Path resolution, guard and local startup integration exercised; broader acceptance open |
 | SYS-105 | US-095 | V1 | T-114 | P-15.1 | Offline backup and conflict locally tested; live upgrade and broader acceptance open |
 | SYS-106 | US-035 | V1 | T-115 | P-15.2 | Isolated binary and installed examples exercised locally; broader platform acceptance open |
@@ -133,7 +133,7 @@
 | SYS-125 | US-110 | V2 | T-134 | L-21.2 | Planned / not run |
 | SYS-126 | US-115 | V2 | T-135 | L-20.2 | Direct and group acknowledgment counts locally exercised; broader acceptance open |
 | SYS-127 | US-115 | V2 | T-136 | L-20.2 | Unknown presence locally reported; known-presence evidence remains open |
-| SYS-128 | US-116 | V2 | T-137 | L-20.3 | Notice-rooted dismissal lookup exercised locally after restart and reorder; representative agent and remote acceptance open |
+| SYS-128 | US-116 | V2 | T-137 | — | Retired with Notices queue; historical evidence only |
 | SYS-129 | US-041 | V3 | T-138 | L-09.1 | Planned / not run |
 | SYS-130 | US-043 | V3 | T-139 | L-10.1 | Self-reported discovery exercised locally; availability and cross-runtime acceptance open |
 | SYS-131 | US-043 | V3 | T-140 | L-10.2 | Planned / not run |
@@ -145,14 +145,14 @@
 | SYS-136 | US-121 | V1 | T-145 | P-16.1 | Normal/narrow color and monochrome locally exercised; representative operator acceptance open |
 | SYS-137 | US-013 | V1 | T-146 | P-16.2 | Recommendation presentation and explicit confirmation locally exercised; representative acceptance open |
 | SYS-138 | US-097 | V1 | T-147 | P-16.3 | Controlled formatting and local live redraw passed; broader platform and operator acceptance open |
-| SYS-139 | US-119 | V1 | T-148 | P-16.4 | Local ordering, swap, retry, migration and tmux refresh exercised; revision-bound and broader acceptance open. |
+| SYS-139 | US-119 | V1 | T-148 | — | Retired with Notices queue; historical evidence only |
 | SYS-140 | US-122 | V1 | T-149 | P-16.5 | Choice, project, queue, group, search and work state covered; local tmux search, queue and work paging exercised; live cancellation and broader acceptance open |
 | SYS-141 | US-123 | V1 | T-150 | P-16.6 | Build metadata and CLI/overview paths implemented; differing builds, compatibility and live terminal acceptance open |
 | SYS-142 | US-120 | V1 | T-151 | P-16.7 | Installed example and unchanged custom answer locally exercised; representative guidance review open |
 | SYS-143 | US-124 | V1 | T-152 | P-16.8 | Source investigation and conservative fallback documented against bc4e396; criterion audit and acceptance open |
 | SYS-144 | US-125, US-082 | V1 | T-153 | P-16.9 | Composer and custom-answer cursor exercised locally; remaining editors and acceptance open |
 
-| SYS-145 | US-118 | V1 | T-154 | P-17.1 | Planned |
+| SYS-145 | US-118, US-129 | V1 | T-154 | P-17.1 | Planned |
 | SYS-146 | US-113 | V1 | T-155 | P-17.2 | Planned |
 | SYS-147 | US-030 | V1 | T-156 | P-17.3 | Planned |
 | SYS-148 | US-118 | V1 | T-157 | P-17.4 | Planned |
@@ -163,6 +163,10 @@
 | SYS-153 | US-127 | V1 | T-162 | P-17.9 | Planned |
 | SYS-154 | US-038 | V1 | T-163 | P-17.10 | Planned |
 | SYS-155 | US-128 | V1 | T-164 | P-17.11 | Planned |
+| SYS-156 | US-024, US-129 | V1 | T-165 | P-18.1 | Planned |
+| SYS-157 | US-086, US-129 | V1 | T-166 | P-18.2 | Planned |
+| SYS-158 | US-024, US-129 | V1 | T-167 | P-18.4 | Planned |
+| SYS-159 | US-107, US-129 | V1 | T-168 | P-18.3 | Planned |
 
 ## Stories to requirements
 
@@ -189,7 +193,7 @@ Every active story traces to at least one requirement. Requirements inherited fr
 | US-018 | V2 | SYS-112 |
 | US-020 | V1 | SYS-012, SYS-013, SYS-040 |
 | US-022 | V1 | SYS-015, SYS-016 |
-| US-024 | V1 | SYS-017, SYS-018 |
+| US-024 | V1 | SYS-156, SYS-158 |
 | US-026 | V2 | SYS-113 |
 | US-028 | V1 | SYS-010, SYS-019 |
 | US-029 | V1 | SYS-010, SYS-020, SYS-046 |
@@ -242,7 +246,7 @@ Every active story traces to at least one requirement. Requirements inherited fr
 | US-081 | V1 | SYS-070, SYS-071 |
 | US-082 | V1 | SYS-075, SYS-144 |
 | US-085 | V1 | SYS-080 |
-| US-086 | V1 | SYS-079 |
+| US-086 | V1 | SYS-079, SYS-157 |
 | US-088 | V1 | SYS-083 |
 | US-091 | V1 | SYS-084 |
 | US-092 | V1 | SYS-085 |
@@ -250,22 +254,19 @@ Every active story traces to at least one requirement. Requirements inherited fr
 | US-097 | V1 | SYS-100, SYS-138 |
 | US-099 | V1 | SYS-102 |
 | US-100 | V2 | SYS-122 |
-| US-101 | V1 | SYS-103 |
 | US-102 | V1 | SYS-086 |
 | US-103 | V1 | SYS-014, SYS-040, SYS-087, SYS-088 |
 | US-105 | V1 | SYS-090, SYS-091 |
 | US-106 | V2 | SYS-123 |
-| US-107 | V1 | SYS-092, SYS-151 |
+| US-107 | V1 | SYS-092, SYS-151, SYS-159 |
 | US-109 | V2 | SYS-124 |
 | US-110 | V2 | SYS-125 |
 | US-111 | V1 | SYS-107 |
 | US-113 | V1 | SYS-097, SYS-146 |
 | US-115 | V2 | SYS-126, SYS-127 |
-| US-116 | V2 | SYS-128 |
 | US-117 | V1 | SYS-093, SYS-094, SYS-095, SYS-096, SYS-135 |
 | US-118 | V1 | SYS-072, SYS-073, SYS-074, SYS-098, SYS-099, SYS-145, SYS-148, SYS-149 |
 
-| US-119 | V1 | SYS-139 |
 | US-120 | V1 | SYS-142 |
 | US-121 | V1 | SYS-136 |
 | US-122 | V1 | SYS-140 |
@@ -275,6 +276,7 @@ Every active story traces to at least one requirement. Requirements inherited fr
 | US-126 | V1 | SYS-150 |
 | US-127 | V1 | SYS-153 |
 | US-128 | V1 | SYS-155 |
+| US-129 | V1 | SYS-145, SYS-156, SYS-157, SYS-158, SYS-159 |
 
 ## Historical integration evidence
 
