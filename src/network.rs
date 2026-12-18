@@ -378,6 +378,9 @@ pub async fn serve(database_path: &str, address: &str, ready: bool) -> Result<()
             } | Operation::ReplyProjectReport {
                 observe_listener: true,
                 ..
+            } | Operation::ProposeDecisionRevision {
+                observe_listener: true,
+                ..
             } | Operation::RequestClarification {
                 observe_listener: true,
                 ..
@@ -437,6 +440,7 @@ pub async fn serve(database_path: &str, address: &str, ready: bool) -> Result<()
                 | Operation::SendFollowup { .. }
                 | Operation::ReplyProjectReport { .. }
                 | Operation::RequestClarification { .. }
+                | Operation::ProposeDecisionRevision { .. }
                 | Operation::SupersedeDecision { .. }
                 | Operation::SendPeerFollowup { .. }
                 | Operation::MarkOperatorSeen { .. }

@@ -1,6 +1,7 @@
 # Pending decision revision proposal (L-02)
 
-Status: proposed design, not implemented or accepted. SYS-111 allows an operator
+Status: service operation implemented provisionally; terminal editor and live
+acceptance remain open. SYS-111 allows an operator
 to propose a revision linked to a pending decision. Existing clarification is a
 reply-expecting linked message; it does not change the submitted request.
 
@@ -36,9 +37,8 @@ identity and proposal for retry. Failed validation or storage must leave no
 partial record or reserved identity. Reconnect and restart must retain the
 proposal and its source association.
 
-A structured proposal needs a versioned protocol and explicit storage and
-history representation; a free-form clarification message alone does not
-prove that all proposed fields can be recovered or compared. Older clients
+The service operation stores a version-marked JSON object in a linked,
+reply-expecting message, using the existing inbox and history links. Older clients
 must continue to see the original request and its existing answer semantics.
 They may not understand proposals, so upgrade order and capability detection
 must make that limitation visible. The design does not authorize direct edits

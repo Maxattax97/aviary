@@ -89,6 +89,38 @@ impl DecisionRequest {
     }
 }
 
+/// Editable content proposed for an existing decision; it never replaces it.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct DecisionProposal {
+    pub question: String,
+    pub explanation: Option<String>,
+    pub context: Option<String>,
+    pub action_detail: Option<String>,
+    pub options: Vec<String>,
+    pub recommendation: Option<usize>,
+    pub reason: Option<String>,
+}
+
+impl DecisionProposal {
+    pub fn validate(&self) -> Result<()> {
+        DecisionRequest {
+            identity: "proposal".into(),
+            agent: "proposal".into(),
+            question: self.question.clone(),
+            explanation: self.explanation.clone(),
+            context: self.context.clone(),
+            action_detail: self.action_detail.clone(),
+            activity: None,
+            options: self.options.clone(),
+            importance: 0,
+            recommendation: self.recommendation,
+            reason: self.reason.clone(),
+        }
+        .validate()
+    }
+}
+
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case")]
 pub enum Operation {
@@ -434,6 +466,14 @@ pub enum Operation {
         source_id: i64,
         recipient: String,
         body: String,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        observe_listener: bool,
+    },
+    ProposeDecisionRevision {
+        identity: String,
+        decision_id: i64,
+        recipient: String,
+        proposal: DecisionProposal,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         observe_listener: bool,
     },

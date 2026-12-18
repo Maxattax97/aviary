@@ -3608,3 +3608,7 @@ A subsequent `cargo build --locked --bin aviary` passed. Starting the built
 binary with `clarify` and `history` both set to F1 rejected the configuration
 before terminal setup with the expected conflict diagnostic. This does not
 replace the pending live terminal and restart checks.
+
+### Linked decision proposal service increment (SYS-111 / T-120)
+
+`cargo test --locked revision_proposal_retains_content_and_retry_after_answer --bin aviary` passed storage checks for complete structured content, inbox and source link, unchanged original, wrong-kind and changed-content identity conflicts, retry after answer, late rejection, eight answer races, injected link-write rollback and reopening. This is not a network or terminal test. The editor, live service and recipient workflow, broader interleavings, remote, operator and OS-crash acceptance remain open.

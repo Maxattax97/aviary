@@ -306,6 +306,18 @@ fn validate(entry: &Entry) -> Result<()> {
                 return Err(AppError::InvalidRequest);
             }
         }
+        Operation::ProposeDecisionRevision {
+            identity,
+            decision_id,
+            recipient,
+            proposal,
+            ..
+        } => {
+            if identity.trim().is_empty() || *decision_id <= 0 || recipient.trim().is_empty() {
+                return Err(AppError::InvalidRequest);
+            }
+            proposal.validate()?;
+        }
         Operation::RequestClarification {
             identity,
             decision_id,
@@ -526,7 +538,8 @@ pub async fn send(path: PathBuf) -> Result<Value> {
         | Operation::SendFollowup { .. }
         | Operation::ReplyProjectReport { .. }
         | Operation::SupersedeDecision { .. }
-        | Operation::RequestClarification { .. } => crate::protocol::valid_message_ack(&receipt),
+        | Operation::RequestClarification { .. }
+        | Operation::ProposeDecisionRevision { .. } => crate::protocol::valid_message_ack(&receipt),
         Operation::SendPeerFollowup { parent_id, .. } => {
             crate::protocol::valid_message_ack(&receipt)
                 && receipt.get("parent_id").and_then(Value::as_i64) == Some(*parent_id)

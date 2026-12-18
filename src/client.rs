@@ -56,7 +56,10 @@ async fn submit_checked(address: &str, operation: &Operation) -> Result<serde_js
         Operation::SendFollowup { .. }
         | Operation::ReplyProjectReport { .. }
         | Operation::SupersedeDecision { .. }
-        | Operation::RequestClarification { .. } => crate::protocol::valid_message_ack(&response),
+        | Operation::RequestClarification { .. }
+        | Operation::ProposeDecisionRevision { .. } => {
+            crate::protocol::valid_message_ack(&response)
+        }
         Operation::SubmitCorrection { decision_id, .. } => {
             id.is_some_and(|id| id > 0)
                 && response

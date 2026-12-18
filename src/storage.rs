@@ -720,8 +720,34 @@ impl Storage {
                 body,
                 ..
             } => {
-                self.send_followup(identity, kind, source_id, recipient, body, false, false)
-                    .await
+                self.send_followup(
+                    identity, kind, source_id, recipient, body, false, false, false,
+                )
+                .await
+            }
+            Operation::ProposeDecisionRevision {
+                identity,
+                decision_id,
+                recipient,
+                proposal,
+                ..
+            } => {
+                proposal.validate()?;
+                let body = format!(
+                    "Aviary decision revision proposal v1:\n{}",
+                    serde_json::to_string(&proposal)?
+                );
+                self.send_followup(
+                    identity,
+                    HistoryKind::Decision,
+                    decision_id,
+                    recipient,
+                    body,
+                    false,
+                    true,
+                    true,
+                )
+                .await
             }
             Operation::RequestClarification {
                 identity,
@@ -738,6 +764,7 @@ impl Storage {
                     body,
                     false,
                     true,
+                    false,
                 )
                 .await
             }
@@ -756,6 +783,7 @@ impl Storage {
                     body,
                     true,
                     false,
+                    false,
                 )
                 .await
             }
@@ -772,6 +800,7 @@ impl Storage {
                     report_id,
                     recipient,
                     body,
+                    false,
                     false,
                     false,
                 )
@@ -2119,6 +2148,7 @@ impl Storage {
         body: String,
         supersede: bool,
         clarification: bool,
+        proposal: bool,
     ) -> Result<Value> {
         let source_kind = match kind {
             HistoryKind::Decision => "decision",
@@ -2133,6 +2163,7 @@ impl Storage {
             body,
             supersede,
             clarification,
+            proposal,
         )
         .await
     }
@@ -2146,6 +2177,7 @@ impl Storage {
         body: String,
         supersede: bool,
         clarification: bool,
+        proposal: bool,
     ) -> Result<Value> {
         let source_query = match source_kind {
             "decision" => "SELECT payload FROM requests WHERE id=?",
@@ -2166,6 +2198,8 @@ impl Storage {
         let mut tx = self.pool.begin().await?;
         let submission_kind = if supersede {
             "supersede_followup"
+        } else if proposal {
+            "decision_revision_proposal"
         } else if clarification {
             "decision_clarification"
         } else {
@@ -3357,6 +3391,122 @@ impl Storage {
 mod tests {
     use super::*;
     use crate::protocol::Operation;
+
+    #[tokio::test]
+    async fn revision_proposal_retains_content_and_retry_after_answer(
+    ) -> std::result::Result<(), Box<dyn std::error::Error>> {
+        let directory =
+            std::env::temp_dir().join(format!("aviary-proposal-{}", std::process::id()));
+        std::fs::create_dir_all(&directory)?;
+        let path = directory.join("state.sqlite");
+        let storage = Storage::open(path.to_str().ok_or("invalid path")?).await?;
+        storage.join_all("agent".into()).await?;
+        let root = storage.handle(serde_json::from_value(json!({"op":"submit","request":{"identity":"original-proposal-test","agent":"agent","question":"Old?","context":"Original context","options":["old option"]}}))?).await?["id"].as_i64().ok_or("missing id")?;
+        let proposal = json!({"question":"New?","explanation":"Why","context":"New context","action_detail":"Inspect","options":["yes","no"],"recommendation":1,"reason":"Safer"});
+        let operation = json!({"op":"propose_decision_revision","identity":"proposal-test","decision_id":root,"recipient":"agent","proposal":proposal});
+        let receipt = storage
+            .handle(serde_json::from_value(operation.clone())?)
+            .await?;
+        let message_id = receipt["id"].as_i64().ok_or("missing message id")?;
+        let inbox = storage.inbox("agent".into()).await?;
+        let message = &inbox["messages"][0]["message"];
+        let body = message["body"].as_str().ok_or("missing body")?;
+        let content: Value = serde_json::from_str(
+            body.strip_prefix("Aviary decision revision proposal v1:\n")
+                .ok_or("missing marker")?,
+        )?;
+        assert_eq!(content, proposal);
+        assert_eq!(message["expects_reply"], true);
+        let wrong_kind = json!({"op":"request_clarification","identity":"proposal-test","decision_id":root,"recipient":"agent","body":body});
+        assert!(storage
+            .handle(serde_json::from_value(wrong_kind)?)
+            .await
+            .is_err());
+        assert_eq!(
+            storage.get_followup(message_id).await?["source"]["id"],
+            root
+        );
+        storage.answer(root, 0).await?;
+        assert_eq!(
+            storage
+                .handle(serde_json::from_value(operation.clone())?)
+                .await?["id"],
+            message_id
+        );
+        let mut conflict = operation.clone();
+        conflict["proposal"]["question"] = json!("changed");
+        assert!(storage
+            .handle(serde_json::from_value(conflict)?)
+            .await
+            .is_err());
+        let mut late = operation;
+        late["identity"] = json!("proposal-too-late");
+        assert!(storage.handle(serde_json::from_value(late)?).await.is_err());
+        let original: String = sqlx::query_scalar("SELECT payload FROM requests WHERE id=?")
+            .bind(root)
+            .fetch_one(&storage.pool)
+            .await?;
+        let original: Value = serde_json::from_str(&original)?;
+        assert_eq!(original["question"], "Old?");
+        assert_eq!(original["context"], "Original context");
+        let failed_root = storage.handle(serde_json::from_value(json!({"op":"submit","request":{"identity":"proposal-rollback-root","agent":"agent","question":"Rollback?","options":[]}}))?).await?["id"].as_i64().ok_or("missing root")?;
+        sqlx::query("CREATE TRIGGER fail_proposal_link BEFORE INSERT ON message_followups BEGIN SELECT RAISE(ABORT, 'injected'); END").execute(&storage.pool).await?;
+        let failed = json!({"op":"propose_decision_revision","identity":"proposal-rollback","decision_id":failed_root,"recipient":"agent","proposal":proposal});
+        assert!(storage
+            .handle(serde_json::from_value(failed.clone())?)
+            .await
+            .is_err());
+        let count: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM submission_keys WHERE identity='proposal-rollback'",
+        )
+        .fetch_one(&storage.pool)
+        .await?;
+        assert_eq!(count, 0);
+        sqlx::query("DROP TRIGGER fail_proposal_link")
+            .execute(&storage.pool)
+            .await?;
+        assert!(storage
+            .handle(serde_json::from_value(failed)?)
+            .await
+            .is_ok());
+        for n in 0..8 {
+            let request = json!({"op":"submit","request":{"identity":format!("race-root-{n}"),"agent":"agent","question":"Race?","options":["yes"]}});
+            let id = storage.handle(serde_json::from_value(request)?).await?["id"]
+                .as_i64()
+                .ok_or("missing id")?;
+            let action = json!({"op":"propose_decision_revision","identity":format!("race-proposal-{n}"),"decision_id":id,"recipient":"agent","proposal":proposal});
+            let (proposed, answered) = tokio::join!(
+                storage.handle(serde_json::from_value(action.clone())?),
+                storage.answer(id, 0)
+            );
+            assert!(answered.is_ok());
+            let count: i64 =
+                sqlx::query_scalar("SELECT COUNT(*) FROM submission_keys WHERE identity=?")
+                    .bind(format!("race-proposal-{n}"))
+                    .fetch_one(&storage.pool)
+                    .await?;
+            assert_eq!(count, i64::from(proposed.is_ok()));
+            if let Ok(accepted) = proposed {
+                assert_eq!(
+                    storage.handle(serde_json::from_value(action)?).await?["id"],
+                    accepted["id"]
+                );
+            }
+        }
+        storage.pool.close().await;
+        let reopened = Storage::open(path.to_str().ok_or("invalid path")?).await?;
+        assert_eq!(
+            reopened.get_followup(message_id).await?["source"]["id"],
+            root
+        );
+        assert_eq!(
+            reopened.inbox("agent".into()).await?["messages"][0]["id"],
+            message_id
+        );
+        reopened.pool.close().await;
+        std::fs::remove_dir_all(directory)?;
+        Ok(())
+    }
 
     #[test]
     fn near_limit_history_preserves_message_when_source_does_not_fit() -> Result<()> {
