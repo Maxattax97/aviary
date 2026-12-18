@@ -34,11 +34,19 @@ def main():
             assert "Review complete" in app.detail.get("1.0", "end")
             app.answer()
             assert service.call({"op": "get", "id": request_id})["answer"] is None
+            app.custom.insert(0, "Unsent alternative for later review")
             app.options.selection_set(1)
             app.answer_button.invoke()
             wait(root, lambda: not app.busy)
             assert "accepted" in app.status.get()
             assert service.call({"op": "get", "id": request_id})["answer"]["value"] == "Proceed"
+            app.set_mode("drafts")
+            assert len(app.items) == 1 and app.items[0]["id"] == request_id
+            app.listbox.selection_set(0)
+            app.select()
+            assert "Unsent alternative for later review" in app.detail.get("1.0", "end")
+            app.set_mode("decisions")
+            wait(root, lambda: not app.busy)
             app.refresh()
             wait(root, lambda: not app.busy)
             assert not app.items

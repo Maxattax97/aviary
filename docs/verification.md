@@ -3654,3 +3654,7 @@ replace the pending live terminal and restart checks.
 ### Graphical uncertain answer reconciliation (SYS-054 / T-054)
 
 `python3 tests/operator_gui_message_search_unit.py` passed fifteen display-free mocked checks, including pending status retaining the answer lock, canceled and confirmed lock release, and matching recorded status clearing the lock. Python syntax compilation passed. The updated real Tk/service lost-response scenario was not run: loopback sockets and the configured and virtual Tk displays are unavailable in this execution. Live races, operator and remote acceptance remain open.
+
+### Graphical custom-answer draft retention (SYS-056 / T-056)
+
+`python3 tests/operator_gui_message_search_unit.py` passed seventeen display-free mocked checks, including separate decision drafts, selection switching, inspection after leaving the queue, explicit discard, and preservation when a suggested answer is submitted. Python syntax compilation passed. The expanded real Tk/service scenario was not run because the configured and virtual displays and loopback sockets are unavailable; real GUI and representative acceptance remain open.

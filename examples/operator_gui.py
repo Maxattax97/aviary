@@ -52,6 +52,7 @@ class OperatorApp:
         self.items = []
         self.mode = "decisions"
         self.current = None
+        self.answer_drafts = {}
         self.offset = 0
         self.next_offset = None
         self.busy = False
@@ -78,6 +79,8 @@ class OperatorApp:
         self.waiting_button.pack(side="left")
         self.failures_button = ttk.Button(toolbar, text="Delivery failures", command=lambda: self.set_mode("failures"))
         self.failures_button.pack(side="left")
+        self.drafts_button = ttk.Button(toolbar, text="Drafts", command=lambda: self.set_mode("drafts"))
+        self.drafts_button.pack(side="left")
         self.projects_button = ttk.Button(toolbar, text="Projects", command=lambda: self.set_mode("projects"))
         self.projects_button.pack(side="left")
         self.compose_button = ttk.Button(toolbar, text="Compose", command=lambda: self.set_mode("compose"))
@@ -101,6 +104,9 @@ class OperatorApp:
         self.search_button = ttk.Button(self.search_frame, text="Search", command=self.search_messages)
         self.search_button.pack(side="left")
         self.message_query = ""
+        self.draft_frame = ttk.Frame(outer)
+        self.discard_answer_draft_button = ttk.Button(self.draft_frame, text="Discard selected draft", command=self.discard_answer_draft)
+        self.discard_answer_draft_button.pack(side="left")
         self.project_search_row = ttk.Frame(outer)
         ttk.Label(self.project_search_row, text="Project name or ID:").pack(side="left")
         self.project_search_entry = ttk.Entry(self.project_search_row)
@@ -255,6 +261,11 @@ class OperatorApp:
             self.compose_frame.pack_forget()
             if self.content.winfo_manager() != "pack":
                 self.content.pack(fill="both", expand=True, pady=8)
+        if self.mode == "drafts":
+            if self.draft_frame.winfo_manager() != "pack":
+                self.draft_frame.pack(fill="x", before=self.content)
+        else:
+            self.draft_frame.pack_forget()
         if self.mode == "projects":
             if self.project_frame.winfo_manager() != "pack":
                 self.project_frame.pack(fill="x", before=self.content)
@@ -282,11 +293,12 @@ class OperatorApp:
         else:
             self.feedback_frame.pack_forget()
         locked = self.busy or self.unknown_id is not None or self.feedback_retry is not None or self.reply_retry is not None or self.compose_retry is not None
-        for widget in (self.decisions_button, self.waiting_button, self.failures_button, self.projects_button, self.compose_button, self.messages_button, self.sources_button, self.listbox, self.options, self.custom, self.feedback_note, self.search_query, self.search_button):
+        for widget in (self.decisions_button, self.waiting_button, self.failures_button, self.drafts_button, self.projects_button, self.compose_button, self.messages_button, self.sources_button, self.listbox, self.options, self.custom, self.feedback_note, self.search_query, self.search_button):
             widget.configure(state="disabled" if locked else "normal")
         self.refresh_button.configure(state="normal" if not locked and self.mode != "compose" else "disabled")
         self.previous_button.configure(state="normal" if not locked and self.mode != "compose" and self.offset > 0 else "disabled")
         self.next_button.configure(state="normal" if not locked and self.mode != "compose" and self.next_offset is not None else "disabled")
+        self.discard_answer_draft_button.configure(state="normal" if not locked and self.mode == "drafts" and bool(self.listbox.curselection()) else "disabled")
         self.project_toggle.configure(state="normal" if not locked and self.mode == "projects" else "disabled")
         for widget in (self.project_search_entry, self.project_search_button, self.project_clear_button):
             widget.configure(state="normal" if not locked and self.mode == "projects" else "disabled")
@@ -335,6 +347,14 @@ class OperatorApp:
         self.refresh_project_freshness()
         self.root.after(1000, self.freshness_tick)
 
+    def save_answer_draft(self):
+        if self.current is not None and self.unknown_id is None:
+            text = self.custom.get()
+            if text:
+                self.answer_drafts[self.current["id"]] = text
+            else:
+                self.answer_drafts.pop(self.current["id"], None)
+
     def save_reply_draft(self):
         if self.message_current is not None and self.reply_retry is None:
             self.reply_drafts[(self.message_current.get("kind", "message"), self.message_current["id"])] = self.reply_text.get("1.0", "end-1c")
@@ -344,6 +364,7 @@ class OperatorApp:
             return
         if self.mode != mode:
             self.save_reply_draft()
+            self.save_answer_draft()
         if mode == "compose":
             self.mode = mode
             self.current = None
@@ -364,7 +385,7 @@ class OperatorApp:
             self.options.delete(0, "end")
             self.custom.delete(0, "end")
             self.show_detail("")
-            self.list_title.set({"decisions": "Pending decisions", "waiting": "Awaiting responses (not delivery failures)", "failures": "Reported delivery failures", "sources": "Source activity", "messages": "Retained messages", "projects": "Projects"}[mode])
+            self.list_title.set({"decisions": "Pending decisions", "waiting": "Awaiting responses (not delivery failures)", "failures": "Reported delivery failures", "sources": "Source activity", "messages": "Retained messages", "projects": "Projects", "drafts": "Unsent decision drafts"}[mode])
             self.update_controls()
         if mode == "messages":
             if not self.message_query:
@@ -403,6 +424,21 @@ class OperatorApp:
         self.load_page(0)
 
     def load_page(self, offset):
+        self.save_answer_draft()
+        if self.mode == "drafts":
+            self.current = None
+            self.project_current = None
+            self.items = [{"id": key, "draft": value} for key, value in sorted(self.answer_drafts.items())]
+            self.offset = 0
+            self.next_offset = None
+            self.listbox.delete(0, "end")
+            self.options.delete(0, "end")
+            self.show_detail("")
+            for item in self.items:
+                self.listbox.insert("end", f'Decision #{item["id"]}: {item["draft"][:100]}')
+            self.status.set("Session drafts; select one to inspect or explicitly discard")
+            self.update_controls()
+            return
         if self.mode == "projects":
             self.save_reply_draft()
             self.project_page_loaded = False
@@ -505,9 +541,13 @@ class OperatorApp:
             return
         selected_item = self.items[selection[0]]
         if self.mode != "decisions":
+            self.save_answer_draft()
             self.current = None
             self.options.delete(0, "end")
-            if self.mode == "projects":
+            if self.mode == "drafts":
+                self.show_detail(f'Unsent custom answer for decision #{selected_item["id"]}:\n\n{selected_item["draft"]}')
+                self.status.set("Session draft; inspect or explicitly discard")
+            elif self.mode == "projects":
                 self.save_reply_draft()
                 self.message_current = None
                 self.reply_target.set("Choose an authored project report to reply")
@@ -566,7 +606,9 @@ class OperatorApp:
 
     def show_decision(self, selected_item):
         if self.current is None or self.current["id"] != selected_item["id"]:
+            self.save_answer_draft()
             self.custom.delete(0, "end")
+            self.custom.insert(0, self.answer_drafts.get(selected_item["id"], ""))
         self.current = selected_item
         request = self.current["request"]
         labels = [("Requester", request.get("agent")), ("Question", request.get("question")),
@@ -580,6 +622,15 @@ class OperatorApp:
             self.options.insert("end", f"{index}: {value}")
         self.status.set(f'Selected decision {self.current["id"]}; review before answering')
         self.update_controls()
+
+    def discard_answer_draft(self):
+        selection = self.listbox.curselection()
+        if self.busy or self.mode != "drafts" or not selection:
+            return
+        decision_id = self.items[selection[0]]["id"]
+        if messagebox.askyesno("Discard decision draft?", f"Discard the unsent custom answer for decision #{decision_id}?", parent=self.root):
+            self.answer_drafts.pop(decision_id, None)
+            self.load_page(0)
 
     def start_project_reply(self, result):
         if self.busy or self.reply_retry is not None or self.mode != "projects" or self.project_current is None:
@@ -604,6 +655,7 @@ class OperatorApp:
         decision_id = self.project_current.get("pending_decision")
         if type(decision_id) is not int or decision_id <= 0:
             return
+        self.save_answer_draft()
         self.current = None
         self.show_detail(f"Loading linked decision #{decision_id}…")
         def loaded(result):
@@ -777,7 +829,10 @@ class OperatorApp:
     def send_answer(self, operation):
         if self.busy or self.unknown_id is not None:
             return
+        self.save_answer_draft()
         def answered(result):
+            if operation["op"] == "answer_custom":
+                self.answer_drafts.pop(operation["id"], None)
             self.status.set(f'Answer accepted for decision {result["id"]}; refresh to update the queue')
             self.current = None
             self.custom.delete(0, "end")

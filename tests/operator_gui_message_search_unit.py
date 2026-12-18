@@ -19,6 +19,8 @@ class MessageSearch(unittest.TestCase):
         app.project_freshness = Mock()
         app.busy = False
         app.unknown_id = None
+        app.current = None
+        app.answer_drafts = {}
         app.feedback_retry = None
         app.reply_retry = None
         app.compose_retry = None
@@ -315,6 +317,59 @@ class MessageSearch(unittest.TestCase):
             app.abandon_uncertain_answer()
         self.assertIsNone(app.unknown_id)
         self.assertIn("may still complete", app.status.set.call_args.args[0])
+
+    def test_custom_answer_drafts_survive_selection_and_are_inspectable(self):
+        app = self.app()
+        app.mode = "decisions"
+        app.root = Mock()
+        class FakeEntry:
+            value = ""
+            def get(self):
+                return self.value
+            def delete(self, *_args):
+                self.value = ""
+            def insert(self, _index, text):
+                self.value = text
+        app.custom = FakeEntry()
+        def decision(mid):
+            return {"id": mid, "request": {"agent": "agent", "question": f"Question {mid}", "options": ["yes"]}}
+        app.show_decision(decision(7))
+        app.custom.value = "Exact unsent answer"
+        app.show_decision(decision(8))
+        self.assertEqual(app.custom.value, "")
+        app.custom.value = "Other draft"
+        app.show_decision(decision(7))
+        self.assertEqual(app.custom.value, "Exact unsent answer")
+        app.mode = "drafts"
+        app.load_page(0)
+        self.assertEqual([item["id"] for item in app.items], [7, 8])
+        app.listbox.curselection.return_value = (0,)
+        app.select()
+        self.assertIn("Exact unsent answer", app.show_detail.call_args.args[0])
+        with patch.object(operator_gui.messagebox, "askyesno", return_value=False):
+            app.discard_answer_draft()
+        self.assertIn(7, app.answer_drafts)
+        with patch.object(operator_gui.messagebox, "askyesno", return_value=True):
+            app.discard_answer_draft()
+        self.assertNotIn(7, app.answer_drafts)
+        self.assertIn(8, app.answer_drafts)
+
+    def test_only_submitted_custom_answer_clears_its_draft(self):
+        app = self.app()
+        app.mode = "decisions"
+        app.current = {"id": 7}
+        app.custom.get.return_value = "Unsent custom"
+        callbacks = []
+        app.submit = lambda operation, callback, **kwargs: callbacks.append(callback)
+        app.send_answer({"op": "answer", "id": 7, "index": 0})
+        callbacks.pop()({"id": 7})
+        self.assertEqual(app.answer_drafts[7], "Unsent custom")
+        app.current = {"id": 8}
+        app.custom.get.return_value = "Sent custom"
+        app.send_answer({"op": "answer_custom", "id": 8, "value": "Sent custom"})
+        callbacks.pop()({"id": 8})
+        self.assertNotIn(8, app.answer_drafts)
+        self.assertIn(7, app.answer_drafts)
 
     def test_wrong_root_is_not_displayed(self):
         app = self.app()

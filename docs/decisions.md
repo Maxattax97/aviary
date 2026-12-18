@@ -1481,3 +1481,11 @@ still commit. A recorded answer or supersession clears the lock. An operator
 may explicitly release the lock after a warning that a subsequent answer can
 race the earlier one. The lock is session-only; inspect durable state after
 restart. Live GUI and broader acceptance remain open.
+
+For SYS-056 in the graphical reference, unsent custom answers are retained per
+decision across selection, refresh and view changes for the current session. A
+Drafts view permits inspection and explicit discard even if the source decision
+is no longer pending. A directly acknowledged submission of that custom answer clears its draft;
+a different answer or an externally resolved decision does not silently erase
+it. Drafts do not persist after client exit. Live GUI and representative
+acceptance remain open.
