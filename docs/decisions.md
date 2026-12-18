@@ -1474,3 +1474,10 @@ substrings with ASCII-only case folding, and echoes query and completed scope.
 The graphical reference clears stale results while loading and rejects a
 mismatched echo. Independent pages are not a snapshot; live GUI, remote and
 representative acceptance remain open.
+
+For SYS-054 in the graphical reference, a status read showing a decision still
+pending does not unlock an unconfirmed prior answer: the earlier request may
+still commit. A recorded answer or supersession clears the lock. An operator
+may explicitly release the lock after a warning that a subsequent answer can
+race the earlier one. The lock is session-only; inspect durable state after
+restart. Live GUI and broader acceptance remain open.

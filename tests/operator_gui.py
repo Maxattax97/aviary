@@ -95,8 +95,16 @@ def main():
             assert app.unknown_id == fourth
             app.check_button.invoke()
             wait(root, lambda: not app.busy)
-            assert app.unknown_id is None and "earlier submission may still complete" in app.status.get()
+            assert app.unknown_id == fourth and "earlier submission may still complete" in app.status.get()
+            assert str(app.answer_button["state"]) == "disabled"
             assert service.call({"op": "get", "id": fourth})["answer"] is None
+            original_ask = operator_gui.messagebox.askyesno
+            operator_gui.messagebox.askyesno = lambda *args, **kwargs: True
+            try:
+                app.abandon_answer_button.invoke()
+            finally:
+                operator_gui.messagebox.askyesno = original_ask
+            assert app.unknown_id is None and "earlier answer may still complete" in app.status.get()
             operator_gui.Client = real_client
             service.join_all("a")
             message_id = service.call({"op": "send_message", "message": {"identity": "gui-search-message", "channel": "all", "sender": "a", "target": {"kind": "participant", "name": "operator"}, "body": "Searchable graphical message", "context": "GUI work context", "expects_reply": True}})["id"]

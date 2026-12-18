@@ -284,6 +284,38 @@ class MessageSearch(unittest.TestCase):
         self.assertIn("selected: stale", label)
         self.assertIs(app.project_current, app.items[0])
 
+    def test_recorded_answer_unlocks_only_matching_valid_status(self):
+        app = self.app()
+        app.unknown_id = 7
+        app.current = {"id": 7}
+        app.submit = lambda operation, callback: callback({"id": 8, "answer": {"type": "custom", "value": "done"}})
+        app.check_answer()
+        self.assertEqual(app.unknown_id, 7)
+        app.submit = lambda operation, callback: callback({"id": 7, "answer": {"type": "custom", "value": "done"}})
+        app.check_answer()
+        self.assertIsNone(app.unknown_id)
+        self.assertIsNone(app.current)
+        self.assertIn("Answer recorded", app.status.set.call_args.args[0])
+
+    def test_pending_answer_status_keeps_lock_until_explicit_release(self):
+        app = self.app()
+        app.unknown_id = 7
+        app.current = {"id": 7}
+        app.root = Mock()
+        app.submit = lambda operation, callback: callback({"id": 7, "answer": None, "superseded_message_id": None})
+        app.check_answer()
+        self.assertEqual(app.unknown_id, 7)
+        self.assertIn("remain locked", app.status.set.call_args.args[0])
+        app.send_answer({"op": "answer", "id": 7, "index": 0})
+        self.assertEqual(app.unknown_id, 7)
+        with patch.object(operator_gui.messagebox, "askyesno", return_value=False):
+            app.abandon_uncertain_answer()
+        self.assertEqual(app.unknown_id, 7)
+        with patch.object(operator_gui.messagebox, "askyesno", return_value=True):
+            app.abandon_uncertain_answer()
+        self.assertIsNone(app.unknown_id)
+        self.assertIn("may still complete", app.status.set.call_args.args[0])
+
     def test_wrong_root_is_not_displayed(self):
         app = self.app()
         app.items = [{"id": 7}]

@@ -169,6 +169,8 @@ class OperatorApp:
         self.custom_button.pack(anchor="w", pady=4)
         self.check_button = ttk.Button(right, text="Check answer status", command=self.check_answer)
         self.check_button.pack(anchor="w", pady=4)
+        self.abandon_answer_button = ttk.Button(right, text="Release uncertain answer lock", command=self.abandon_uncertain_answer)
+        self.abandon_answer_button.pack(anchor="w", pady=4)
         self.reply_frame = ttk.Frame(right)
         self.reply_target = tk.StringVar(value="Select an operator-addressed request")
         ttk.Label(self.reply_frame, textvariable=self.reply_target).pack(anchor="w")
@@ -309,6 +311,7 @@ class OperatorApp:
         self.compose_retry_button.configure(state="normal" if not self.busy and self.compose_retry is not None else "disabled")
         self.compose_discard_button.configure(state="normal" if not self.busy and self.compose_retry is not None else "disabled")
         self.check_button.configure(state="normal" if not self.busy and self.unknown_id is not None else "disabled")
+        self.abandon_answer_button.configure(state="normal" if not self.busy and self.unknown_id is not None else "disabled")
         state = "normal" if not locked and self.current is not None else "disabled"
         self.answer_button.configure(state=state)
         self.custom_button.configure(state=state)
@@ -747,21 +750,29 @@ class OperatorApp:
                     or answer is not None and superseded is not None):
                 self.status.set("Invalid status response; answer outcome remains unknown")
                 return
-            self.unknown_id = None
-            self.update_controls()
             if answer is not None:
+                self.unknown_id = None
                 self.show_detail(f"Decision {decision_id} was answered:\n{answer}")
                 self.status.set("Answer recorded; refresh to update the queue")
                 self.current = None
                 self.custom.delete(0, "end")
             elif superseded is not None:
+                self.unknown_id = None
                 self.show_detail(f"Decision {decision_id} was superseded by message {superseded}.")
                 self.status.set("Decision superseded; inspect the linked message")
                 self.current = None
                 self.custom.delete(0, "end")
             else:
-                self.status.set("No answer recorded at this check; the earlier submission may still complete")
+                self.status.set("No answer recorded at this check; the earlier submission may still complete. Answer controls remain locked.")
         self.submit({"op": "decision_status", "id": decision_id, "include_supersession": True}, checked)
+
+    def abandon_uncertain_answer(self):
+        if self.busy or self.unknown_id is None:
+            return
+        if messagebox.askyesno("Release uncertain answer lock?", "The earlier answer may still complete. Releasing the lock allows another answer, which could race it. Continue?", parent=self.root):
+            self.unknown_id = None
+            self.status.set("Lock released; the earlier answer may still complete")
+            self.update_controls()
 
     def send_answer(self, operation):
         if self.busy or self.unknown_id is not None:
