@@ -14790,6 +14790,89 @@ mod tests {
         Ok(())
     }
 
+    #[tokio::test]
+    async fn proposal_editor_operation_round_trips_through_storage() -> Result<()> {
+        use crate::storage::Storage;
+        let directory =
+            std::env::temp_dir().join(format!("aviary-editor-proposal-{}", std::process::id()));
+        std::fs::create_dir_all(&directory)?;
+        let path = directory.join("state.sqlite");
+        let storage = Storage::open(path.to_str().expect("temporary path is UTF-8")).await?;
+        storage
+            .handle(serde_json::from_value(
+                serde_json::json!({"op":"join_all","participant":"agent"}),
+            )?)
+            .await?;
+        let mut pending = request(None, 2);
+        pending.id = storage
+            .handle(Operation::Submit {
+                request: pending.request.clone(),
+            })
+            .await?["id"]
+            .as_i64()
+            .expect("decision id");
+        let id = pending.id;
+        let mut view = View::new();
+        view.update_request_page(RequestPage {
+            requests: vec![pending],
+            next_offset: None,
+            newest_id: None,
+        });
+        view.key(key(KeyCode::Char('Z')));
+        view.paste(" revised");
+        for _ in 0..7 {
+            view.key(key(KeyCode::Enter));
+        }
+        let composer = view.composer.as_ref().expect("proposal draft");
+        let draft = composer.proposal.as_ref().expect("proposal state");
+        let page_count = proposal_review_pages(draft, &composer.fields, Some(id)).len();
+        for _ in 1..page_count {
+            view.key(key(KeyCode::Enter));
+        }
+        let operation = match view.key(key(KeyCode::Enter)) {
+            Action::SendFollowup(op) => serde_json::to_value(op)?,
+            _ => panic!("proposal should submit after review"),
+        };
+        let receipt = storage
+            .handle(serde_json::from_value(operation.clone())?)
+            .await?;
+        let message_id = receipt["id"].as_i64().expect("message id");
+        let inbox = storage
+            .handle(serde_json::from_value(
+                serde_json::json!({"op":"inbox","participant":"agent"}),
+            )?)
+            .await?;
+        let message = &inbox["messages"][0]["message"];
+        let body = message["body"].as_str().expect("proposal body");
+        let proposal: serde_json::Value = serde_json::from_str(
+            body.strip_prefix("Aviary decision revision proposal v1:\n")
+                .expect("proposal marker"),
+        )?;
+        assert_eq!(proposal["question"], "Choose revised");
+        assert_eq!(
+            proposal["options"],
+            serde_json::json!(["option 0", "option 1"])
+        );
+        let link = storage
+            .handle(serde_json::from_value(
+                serde_json::json!({"op":"get_followup","id":message_id}),
+            )?)
+            .await?;
+        assert_eq!(link["source"]["id"], id);
+        storage
+            .handle(serde_json::from_value(
+                serde_json::json!({"op":"answer","id":id,"index":0}),
+            )?)
+            .await?;
+        assert_eq!(
+            storage.handle(serde_json::from_value(operation)?).await?["id"],
+            message_id
+        );
+        drop(storage);
+        std::fs::remove_dir_all(directory)?;
+        Ok(())
+    }
+
     #[test]
     fn proposal_editor_requires_full_review_and_retries_unchanged() -> Result<()> {
         let mut view = View::new();
