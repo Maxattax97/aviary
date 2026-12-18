@@ -3692,3 +3692,7 @@ replace the pending live terminal and restart checks.
 ### Graphical project creation (SYS-072 / T-072)
 
 `python3 tests/operator_gui_message_search_unit.py` passed 37 display-free mocked checks, including review, UTF-8 ID bounds, malformed receipt locking and explicit release, and draft clearing after acknowledgment. Python syntax compilation passed. The extended real Tk/service scenario is unrun because displays and loopback sockets are unavailable; live behavior, restart, remote and representative acceptance remain open.
+
+### Conditional decision-project association (SYS-073 / T-073)
+
+`cargo test --locked --bin aviary -- --test-threads=1` passed 189 tests. The new storage test exercises competing updates from the same snapshot, required nullable fields, no-op and missing-target rejection, atomic rollback on a queue-version failure, and successful disassociation. Live transport, graphical operation, remote and representative operator acceptance remain open; value comparison cannot detect an intervening change that was reverted.

@@ -466,6 +466,7 @@ pub async fn serve(database_path: &str, address: &str, ready: bool) -> Result<()
                 | Operation::ReportIndependentWork { .. }
                 | Operation::ReportAgentStatus { .. }
                 | Operation::AssociateDecision { .. }
+                | Operation::AssociateDecisionIf { .. }
         );
         tracing::debug!("processing request");
         let result = if !matches!(request.version, 1 | VERSION)

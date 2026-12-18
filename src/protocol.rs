@@ -2,6 +2,14 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::{AppError, Result};
 
+fn required_option<'de, D, T>(deserializer: D) -> std::result::Result<Option<T>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    Option::<T>::deserialize(deserializer)
+}
+
 pub(crate) fn valid_message_ack(response: &serde_json::Value) -> bool {
     response
         .get("id")
@@ -358,6 +366,13 @@ pub enum Operation {
     },
     AssociateDecision {
         id: i64,
+        project_id: Option<String>,
+    },
+    AssociateDecisionIf {
+        id: i64,
+        #[serde(deserialize_with = "required_option")]
+        expected_project_id: Option<String>,
+        #[serde(deserialize_with = "required_option")]
         project_id: Option<String>,
     },
     List,

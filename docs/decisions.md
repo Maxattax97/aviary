@@ -1550,3 +1550,12 @@ idempotency identity: an uncertain outcome locks the form until explicit
 release with a warning to inspect the ID, because the request may still
 complete. Draft and lock are session-only. Live GUI, transport and operator
 acceptance remain open.
+
+For SYS-073, `associate_decision_if` atomically compares the observed project
+association before assigning or clearing it. Both nullable fields are explicit,
+and a stale comparison or no-op is rejected; the association and queue-version
+change commit together. This value comparison does not detect a change reverted
+to the same value, and the legacy unconditional operation remains available.
+The new operation has no retry identity; after an uncertain outcome, a read is
+a snapshot and an earlier request may still complete. This is a building block
+for a reviewed operator workflow, not proof of live or remote acceptance.

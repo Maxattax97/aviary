@@ -914,6 +914,14 @@ impl Storage {
             Operation::AssociateDecision { id, project_id } => {
                 self.associate_decision(id, project_id).await
             }
+            Operation::AssociateDecisionIf {
+                id,
+                expected_project_id,
+                project_id,
+            } => {
+                self.associate_decision_if(id, expected_project_id, project_id)
+                    .await
+            }
             Operation::List => self.list(false).await,
             Operation::ListDeferred => self.list(true).await,
             Operation::ListPage {
@@ -1570,6 +1578,65 @@ impl Storage {
             .await?;
         tx.commit().await?;
         Ok(json!({"id":id,"project_id":project_id}))
+    }
+
+    async fn associate_decision_if(
+        &self,
+        id: i64,
+        expected_project_id: Option<String>,
+        project_id: Option<String>,
+    ) -> Result<Value> {
+        if id <= 0
+            || expected_project_id == project_id
+            || expected_project_id
+                .as_ref()
+                .is_some_and(|value| value.trim().is_empty() || value.len() > 128)
+            || project_id
+                .as_ref()
+                .is_some_and(|value| value.trim().is_empty() || value.len() > 128)
+        {
+            return Err(AppError::InvalidRequest);
+        }
+        let mut tx = self.pool.begin().await?;
+        // Acquire the write lock and compare the association in the same statement.
+        // This also serializes concurrent legacy association writers.
+        let matched = sqlx::query("UPDATE requests SET id=id WHERE id=? AND (SELECT project_id FROM decision_projects WHERE request_id=?) IS ?")
+            .bind(id).bind(id).bind(&expected_project_id).execute(&mut *tx).await?.rows_affected();
+        if matched == 0 {
+            let exists: bool =
+                sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM requests WHERE id=?)")
+                    .bind(id)
+                    .fetch_one(&mut *tx)
+                    .await?;
+            return Err(if exists {
+                AppError::StaleAssociation
+            } else {
+                AppError::RequestNotFound
+            });
+        }
+        if let Some(ref project) = project_id {
+            let exists: bool =
+                sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM projects WHERE id=?)")
+                    .bind(project)
+                    .fetch_one(&mut *tx)
+                    .await?;
+            if !exists {
+                return Err(AppError::RequestNotFound);
+            }
+            sqlx::query("INSERT INTO decision_projects(request_id,project_id) VALUES(?,?) ON CONFLICT(request_id) DO UPDATE SET project_id=excluded.project_id")
+                .bind(id).bind(project).execute(&mut *tx).await?;
+        } else {
+            sqlx::query("DELETE FROM decision_projects WHERE request_id=?")
+                .bind(id)
+                .execute(&mut *tx)
+                .await?;
+        }
+        sqlx::query("UPDATE decision_queue_positions SET version=version+1 WHERE request_id=?")
+            .bind(id)
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        Ok(json!({"id":id,"project_id":project_id,"compared":true}))
     }
 
     async fn overview(&self) -> Result<Value> {
@@ -3459,6 +3526,99 @@ impl Storage {
 mod tests {
     use super::*;
     use crate::protocol::Operation;
+
+    #[tokio::test]
+    async fn conditional_project_association_serializes_and_rolls_back(
+    ) -> std::result::Result<(), Box<dyn std::error::Error>> {
+        let directory = std::env::temp_dir().join(format!(
+            "aviary-association-conditional-{}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&directory)?;
+        let storage = Storage::open(
+            directory
+                .join("state.sqlite")
+                .to_str()
+                .ok_or("invalid path")?,
+        )
+        .await?;
+        for project in ["one", "two"] {
+            storage.handle(serde_json::from_value(json!({"op":"create_project","id":project,"description":project,"status":"in_progress","priority":1}))?).await?;
+        }
+        let id = storage.handle(serde_json::from_value(json!({"op":"submit","request":{"identity":"conditional-association","agent":"agent","question":"Proceed?","options":[]}}))?).await?["id"].as_i64().ok_or("decision id")?;
+        assert!(serde_json::from_value::<Operation>(
+            json!({"op":"associate_decision_if","id":id,"project_id":"one"})
+        )
+        .is_err());
+        assert!(serde_json::from_value::<Operation>(
+            json!({"op":"associate_decision_if","id":id,"expected_project_id":null})
+        )
+        .is_err());
+        let op = |expected: Value, target: Value| json!({"op":"associate_decision_if","id":id,"expected_project_id":expected,"project_id":target});
+        assert!(storage
+            .handle(serde_json::from_value(op(Value::Null, Value::Null))?)
+            .await
+            .is_err());
+        let (one, two) = tokio::join!(
+            storage.handle(serde_json::from_value(op(Value::Null, json!("one")))?),
+            storage.handle(serde_json::from_value(op(Value::Null, json!("two")))?)
+        );
+        assert_ne!(one.is_ok(), two.is_ok());
+        let error = if one.is_err() { one.err() } else { two.err() }.ok_or("missing error")?;
+        assert!(matches!(error, AppError::StaleAssociation));
+        let current: String =
+            sqlx::query_scalar("SELECT project_id FROM decision_projects WHERE request_id=?")
+                .bind(id)
+                .fetch_one(&storage.pool)
+                .await?;
+        let version: i64 =
+            sqlx::query_scalar("SELECT version FROM decision_queue_positions WHERE request_id=?")
+                .bind(id)
+                .fetch_one(&storage.pool)
+                .await?;
+        assert!(storage
+            .handle(serde_json::from_value(op(
+                json!(current),
+                json!("missing")
+            ))?)
+            .await
+            .is_err());
+        sqlx::query("CREATE TRIGGER reject_association_version BEFORE UPDATE OF version ON decision_queue_positions BEGIN SELECT RAISE(ABORT, 'injected'); END").execute(&storage.pool).await?;
+        assert!(storage
+            .handle(serde_json::from_value(op(json!(current), Value::Null))?)
+            .await
+            .is_err());
+        let restored: String =
+            sqlx::query_scalar("SELECT project_id FROM decision_projects WHERE request_id=?")
+                .bind(id)
+                .fetch_one(&storage.pool)
+                .await?;
+        let after: i64 =
+            sqlx::query_scalar("SELECT version FROM decision_queue_positions WHERE request_id=?")
+                .bind(id)
+                .fetch_one(&storage.pool)
+                .await?;
+        assert_eq!(restored, current);
+        assert_eq!(after, version);
+        sqlx::query("DROP TRIGGER reject_association_version")
+            .execute(&storage.pool)
+            .await?;
+        let detached = storage
+            .handle(serde_json::from_value(op(json!(current), Value::Null))?)
+            .await?;
+        assert_eq!(detached["id"], id);
+        assert_eq!(detached["project_id"], Value::Null);
+        assert_eq!(detached["compared"], true);
+        let associated: i64 =
+            sqlx::query_scalar("SELECT COUNT(*) FROM decision_projects WHERE request_id=?")
+                .bind(id)
+                .fetch_one(&storage.pool)
+                .await?;
+        assert_eq!(associated, 0);
+        storage.pool.close().await;
+        std::fs::remove_dir_all(directory)?;
+        Ok(())
+    }
 
     #[tokio::test]
     async fn conditional_project_updates_reject_stale_and_roll_back_atomically(

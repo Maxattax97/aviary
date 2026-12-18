@@ -24,6 +24,8 @@ pub enum AppError {
     StaleQueue,
     #[error("project changed; refresh before updating")]
     StaleProject,
+    #[error("decision project changed; refresh before updating")]
+    StaleAssociation,
     #[error("invalid option")]
     InvalidOption,
     #[error("message too large or incomplete")]
