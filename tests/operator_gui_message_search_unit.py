@@ -85,7 +85,7 @@ class MessageSearch(unittest.TestCase):
         app.select()
         self.assertEqual(app.reply_text.value, "Draft for seven")
         self.assertEqual(app.message_current["id"], 7)
-        self.assertEqual(app.reply_drafts[8], "Draft for eight")
+        self.assertEqual(app.reply_drafts[("message", 8)], "Draft for eight")
 
     def test_reply_retry_preserves_exact_identity_and_body(self):
         app = self.app()
@@ -199,6 +199,38 @@ class MessageSearch(unittest.TestCase):
             app.submit = lambda _op, callback, value=result: callback(value)
             app.open_project_decision()
             self.assertIsNone(app.current)
+
+    def test_project_report_reply_uses_exact_author_and_separate_drafts(self):
+        app = self.app()
+        app.mode = "projects"
+        app.project_current = {"latest_report_id": 7, "report_author": "agent-a", "final_report_id": 8, "result_author": "agent-b"}
+        app.reply_text.get.return_value = "draft for update"
+        app.reply_drafts[("message", 7)] = "different message draft"
+        app.start_project_reply(False)
+        self.assertEqual(app.message_current, {"kind": "project_report", "id": 7, "sender": "agent-a"})
+        app.reply_text.insert.assert_called_with("1.0", "")
+        calls = []
+        app.submit = lambda operation, callback, **kwargs: calls.append((operation.copy(), callback, kwargs))
+        app.send_message_reply()
+        self.assertEqual(calls[0][0]["op"], "reply_project_report")
+        self.assertEqual(calls[0][0]["report_id"], 7)
+        self.assertEqual(calls[0][0]["recipient"], "agent-a")
+        app.retry_message_reply()
+        self.assertEqual(calls[0][0], calls[1][0])
+        calls[1][1]({"id": 50})
+        self.assertEqual(app.reply_drafts[("message", 7)], "different message draft")
+        self.assertNotIn(("project_report", 7), app.reply_drafts)
+        app.start_project_reply(True)
+        self.assertEqual(app.message_current["id"], 8)
+        self.assertEqual(app.message_current["sender"], "agent-b")
+
+    def test_project_reply_needs_known_author_and_source(self):
+        app = self.app()
+        app.mode = "projects"
+        app.project_current = {"latest_report_id": 7, "report_author": None}
+        app.start_project_reply(False)
+        self.assertIsNone(app.message_current)
+        self.assertIn("unavailable", app.status.set.call_args.args[0])
 
     def test_wrong_root_is_not_displayed(self):
         app = self.app()

@@ -18,9 +18,12 @@ def project_detail(project):
         f'State: {project["status"]} · priority {project["priority"]}',
         f'Owners: {", ".join(owners) if owners is not None else "unknown"}',
         f'Latest update: {project.get("latest_update") if project.get("latest_update") is not None else "unreported"}',
+        f'Update author: {project.get("report_author") if project.get("report_author") is not None else "unknown"}',
+        f'Update report ID: {project.get("latest_report_id") if project.get("latest_report_id") is not None else "unknown"}',
         f'Reported at (Unix seconds): {project.get("reported_at") if project.get("reported_at") is not None else "unknown"}',
         f'Final result: {project.get("final_result") if project.get("final_result") is not None else "unreported"}',
         f'Result author: {project.get("result_author") if project.get("result_author") is not None else "unknown"}',
+        f'Result report ID: {project.get("final_report_id") if project.get("final_report_id") is not None else "unknown"}',
         f'Pending decision: {project.get("pending_decision") if project.get("pending_decision") is not None else "none reported"}',
         f'Associated decisions: {project.get("decision_count", "unknown")}',
     ])
@@ -85,6 +88,10 @@ class OperatorApp:
         self.project_toggle.pack(side="left")
         self.project_decision_button = ttk.Button(self.project_frame, text="Open linked decision", command=self.open_project_decision)
         self.project_decision_button.pack(side="left")
+        self.project_reply_update_button = ttk.Button(self.project_frame, text="Reply to update", command=lambda: self.start_project_reply(False))
+        self.project_reply_update_button.pack(side="left")
+        self.project_reply_result_button = ttk.Button(self.project_frame, text="Reply to result", command=lambda: self.start_project_reply(True))
+        self.project_reply_result_button.pack(side="left")
         self.compose_frame = ttk.Frame(outer)
         ttk.Label(self.compose_frame, text="New instruction — operator sender").pack(anchor="w")
         route = ttk.Frame(self.compose_frame)
@@ -172,8 +179,15 @@ class OperatorApp:
                     raise RuntimeError("invalid answer receipt")
                 if feedback and (type(result.get("id")) is not int or result["id"] <= 0 or any(result.get(key) != operation[key] for key in ("source", "unhelpful", "note"))):
                     raise RuntimeError("invalid feedback receipt")
-                if replying and (type(result.get("id")) is not int or result["id"] <= 0 or (type(result.get("request_id")) is not int or result["request_id"] != operation["reply"]["request_id"])):
-                    raise RuntimeError("invalid reply receipt")
+                if replying:
+                    valid_id = type(result.get("id")) is int and result["id"] > 0
+                    if operation["op"] == "reply_message":
+                        valid = valid_id and type(result.get("request_id")) is int and result["request_id"] == operation["reply"]["request_id"]
+                    else:
+                        valid = (valid_id and ("audience_size" not in result or (type(result["audience_size"]) is int and result["audience_size"] > 0))
+                                 and ("listener_presence" not in result or result["listener_presence"] == "unknown"))
+                    if not valid:
+                        raise RuntimeError("invalid reply receipt")
                 if sending and (type(result.get("id")) is not int or result["id"] <= 0 or ("audience_size" in result and (type(result["audience_size"]) is not int or result["audience_size"] <= 0)) or ("listener_presence" in result and result["listener_presence"] != "unknown")):
                     raise RuntimeError("invalid instruction receipt")
                 self.events.put((callback, result, None, answering, feedback, replying, sending))
@@ -220,7 +234,7 @@ class OperatorApp:
                 self.search_frame.pack(fill="x", before=self.detail.master.master)
         else:
             self.search_frame.pack_forget()
-        if self.mode == "messages":
+        if self.mode in ("messages", "projects"):
             if not self.reply_frame.winfo_ismapped():
                 self.reply_frame.pack(fill="x", before=self.options)
         else:
@@ -239,11 +253,15 @@ class OperatorApp:
         self.project_toggle.configure(state="normal" if not locked and self.mode == "projects" else "disabled")
         linked = self.project_current.get("pending_decision") if self.project_current else None
         self.project_decision_button.configure(state="normal" if not locked and self.mode == "projects" and type(linked) is int and linked > 0 else "disabled")
+        for button, id_key, author_key in ((self.project_reply_update_button, "latest_report_id", "report_author"), (self.project_reply_result_button, "final_report_id", "result_author")):
+            report = self.project_current or {}
+            valid = type(report.get(id_key)) is int and report[id_key] > 0 and isinstance(report.get(author_key), str) and bool(report[author_key].strip())
+            button.configure(state="normal" if not locked and self.mode == "projects" and valid else "disabled")
         source_state = "normal" if not locked and self.mode == "sources" and self.source_current is not None else "disabled"
         self.mark_button.configure(state=source_state)
         self.clear_button.configure(state=source_state)
         self.retry_feedback_button.configure(state="normal" if not self.busy and self.feedback_retry is not None else "disabled")
-        reply_ready = not locked and self.mode == "messages" and self.message_current is not None
+        reply_ready = not locked and self.mode in ("messages", "projects") and self.message_current is not None
         self.reply_text.configure(state="normal" if reply_ready else "disabled")
         self.reply_button.configure(state="normal" if reply_ready else "disabled")
         self.retry_reply_button.configure(state="normal" if not self.busy and self.reply_retry is not None else "disabled")
@@ -260,12 +278,12 @@ class OperatorApp:
 
     def save_reply_draft(self):
         if self.message_current is not None and self.reply_retry is None:
-            self.reply_drafts[self.message_current["id"]] = self.reply_text.get("1.0", "end-1c")
+            self.reply_drafts[(self.message_current.get("kind", "message"), self.message_current["id"])] = self.reply_text.get("1.0", "end-1c")
 
     def set_mode(self, mode):
         if self.busy or self.unknown_id is not None or self.feedback_retry is not None or self.reply_retry is not None or self.compose_retry is not None:
             return
-        if self.mode == "messages" and mode != "messages":
+        if self.mode != mode:
             self.save_reply_draft()
         if mode == "compose":
             self.mode = mode
@@ -314,12 +332,14 @@ class OperatorApp:
 
     def load_page(self, offset):
         if self.mode == "projects":
+            self.save_reply_draft()
             def loaded_projects(result):
                 self.offset = offset
                 self.next_offset = result["next_offset"]
                 self.items = result["projects"]
                 self.current = None
                 self.project_current = None
+                self.message_current = None
                 self.listbox.delete(0, "end")
                 self.options.delete(0, "end")
                 self.show_detail("")
@@ -397,6 +417,9 @@ class OperatorApp:
             self.current = None
             self.options.delete(0, "end")
             if self.mode == "projects":
+                self.save_reply_draft()
+                self.message_current = None
+                self.reply_target.set("Choose an authored project report to reply")
                 self.project_current = selected_item
                 self.show_detail(project_detail(selected_item))
                 self.status.set("Project details; timestamps are reports, not live presence")
@@ -421,7 +444,7 @@ class OperatorApp:
                         self.reply_target.set(f'Reply to {message["sender"]} · request #{message_id} (does not mark handled)')
                         self.reply_text.configure(state="normal")
                         self.reply_text.delete("1.0", "end")
-                        self.reply_text.insert("1.0", self.reply_drafts.get(message_id, ""))
+                        self.reply_text.insert("1.0", self.reply_drafts.get(("message", message_id), ""))
                     else:
                         self.reply_target.set("Selected message is not an operator-addressed reply request")
                     self.status.set("Retained message; reading does not mark it handled")
@@ -464,6 +487,23 @@ class OperatorApp:
         for index, value in enumerate(request["options"]):
             self.options.insert("end", f"{index}: {value}")
         self.status.set(f'Selected decision {self.current["id"]}; review before answering')
+        self.update_controls()
+
+    def start_project_reply(self, result):
+        if self.busy or self.reply_retry is not None or self.mode != "projects" or self.project_current is None:
+            return
+        report = self.project_current
+        report_id = report.get("final_report_id" if result else "latest_report_id")
+        author = report.get("result_author" if result else "report_author")
+        if type(report_id) is not int or report_id <= 0 or not isinstance(author, str) or not author.strip():
+            self.status.set("Report author or source is unavailable")
+            return
+        self.save_reply_draft()
+        self.message_current = {"kind": "project_report", "id": report_id, "sender": author}
+        self.reply_target.set(f'Reply to {author} · project report #{report_id} (does not change project state)')
+        self.reply_text.configure(state="normal")
+        self.reply_text.delete("1.0", "end")
+        self.reply_text.insert("1.0", self.reply_drafts.get(("project_report", report_id), ""))
         self.update_controls()
 
     def open_project_decision(self):
@@ -543,20 +583,31 @@ class OperatorApp:
         if not body.strip():
             self.status.set("Enter a reply before sending")
             return
-        self.reply_drafts[self.message_current["id"]] = body
-        self.reply_retry = {"op": "reply_message", "reply": {"identity": uuid.uuid4().hex,
-                            "request_id": self.message_current["id"], "sender": "operator", "body": body}}
+        kind, source_id = self.message_current.get("kind", "message"), self.message_current["id"]
+        self.reply_drafts[(kind, source_id)] = body
+        if kind == "project_report":
+            self.reply_retry = {"op": "reply_project_report", "identity": uuid.uuid4().hex,
+                                "report_id": source_id, "recipient": self.message_current["sender"], "body": body}
+        else:
+            self.reply_retry = {"op": "reply_message", "reply": {"identity": uuid.uuid4().hex,
+                                "request_id": source_id, "sender": "operator", "body": body}}
         self.retry_message_reply()
 
     def retry_message_reply(self):
         if self.reply_retry is None or self.busy:
             return
         def accepted(result):
-            self.reply_drafts.pop(self.reply_retry["reply"]["request_id"], None)
+            if self.reply_retry["op"] == "reply_project_report":
+                key = ("project_report", self.reply_retry["report_id"])
+                effect = "it does not change project state"
+            else:
+                key = ("message", self.reply_retry["reply"]["request_id"])
+                effect = "it does not mark the request handled"
+            self.reply_drafts.pop(key, None)
             self.reply_retry = None
             self.message_current = None
-            self.reply_target.set("Reply accepted; select another request")
-            self.status.set(f'Reply {result["id"]} accepted; it does not mark the request handled')
+            self.reply_target.set("Reply accepted; select another source")
+            self.status.set(f'Reply {result["id"]} accepted; {effect}')
         self.submit(self.reply_retry, accepted, replying=True)
 
     def discard_message_reply(self):

@@ -3638,3 +3638,7 @@ replace the pending live terminal and restart checks.
 ### Graphical reply draft retention (SYS-056 / T-056)
 
 `python3 tests/operator_gui_message_search_unit.py` passed nine display-free mocked checks, including switching between two messages and restoring each unsent reply without retargeting. Python syntax compilation passed. The real Tk/service navigation scenario was extended but not run because loopback socket creation is denied; GUI and representative operator acceptance remain open.
+
+### Graphical project-report replies (SYS-159 / T-168)
+
+`python3 tests/operator_gui_message_search_unit.py` passed eleven display-free mocked checks, including exact report and author targeting, missing-author rejection, distinct message/report draft keys and unchanged retry. Python syntax compilation passed. The extended real Tk/service project-reply scenario was not run because loopback socket creation is denied; delivery, restart, visual layout, operator and remote acceptance remain open.

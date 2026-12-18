@@ -1448,3 +1448,12 @@ per source message while navigating or refreshing in the same client session.
 An accepted reply clears that source draft; an uncertain submission retains
 its original retry identity and content. Drafts and retry identities are not
 persisted across client exit. Live GUI and representative acceptance remain open.
+
+For SYS-159 and SYS-134, the graphical reference can reply to either the
+selected project's latest authored update or its authored final result. The
+report ID and author are displayed and the service validates the retained
+source and recipient. An unconfirmed reply retains its exact target, body and
+identity for retry or confirmed discard; per-report drafts are separate from
+message drafts even when numeric IDs match. A reply does not change project
+state. Drafts and retry identities are session-only; live GUI and operator
+acceptance remain open.

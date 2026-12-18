@@ -150,7 +150,7 @@ def main():
             assert any(item["message"]["body"] == "Graphical direct instruction" and item["message"]["target"] == {"kind": "participant", "name": "a"} for item in agent_inbox)
             project = {"op": "create_project", "id": "gui-project", "description": "Graphical project", "status": "blocked", "priority": 3}
             service.call(project)
-            service.call({"op": "report_project_work", "identity": "gui-project-report", "project_id": "gui-project", "owners": ["a"], "author": "a", "update": "Waiting for approval", "result": "Artifact: result.tar"})
+            report = service.call({"op": "report_project_work", "identity": "gui-project-report", "project_id": "gui-project", "owners": ["a"], "author": "a", "update": "Waiting for approval", "result": "Artifact: result.tar"})
             project_decision = service.call({"op": "submit_project_decision", "project_id": "gui-project", "request": {"identity": "gui-project-decision", "agent": "a", "question": "Approve project?", "options": ["yes"]}})["id"]
             app.set_mode("projects")
             wait(root, lambda: not app.busy and len(app.items) == 1)
@@ -158,6 +158,14 @@ def main():
             app.select()
             assert "Waiting for approval" in app.detail.get("1.0", "end")
             assert "Artifact: result.tar" in app.detail.get("1.0", "end")
+            app.project_reply_update_button.invoke()
+            app.reply_text.insert("1.0", "Project report response")
+            app.reply_button.invoke()
+            wait(root, lambda: not app.busy and app.reply_retry is None)
+            messages = service.call({"op": "inbox", "participant": "a"})["messages"]
+            reply = next(item for item in messages if item["message"]["body"] == "Project report response")
+            source = service.call({"op": "get_followup", "id": reply["id"]})["source"]
+            assert source["kind"] == "project_report" and source["id"] == report["id"]
             app.project_decision_button.invoke()
             wait(root, lambda: not app.busy and app.current is not None)
             assert app.current["id"] == project_decision
