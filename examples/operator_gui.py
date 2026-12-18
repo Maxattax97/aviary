@@ -99,6 +99,8 @@ class OperatorApp:
         self.claim_current = None
         self.claims_work_id = None
         self.claims_work_description = ""
+        self.policy_current = None
+        self.policy_unknown = False
         self.message_current = None
         self.reply_drafts = {}
         self.project_current = None
@@ -156,16 +158,36 @@ class OperatorApp:
         self.search_button.pack(side="left")
         self.message_query = ""
         self.work_frame = ttk.Frame(outer)
-        self.work_kind_button = ttk.Button(self.work_frame, text="Show independent work", command=self.toggle_work_kind)
+        work_modes = ttk.Frame(self.work_frame)
+        work_modes.pack(fill="x")
+        work_actions = ttk.Frame(self.work_frame)
+        work_actions.pack(fill="x")
+        self.work_kind_button = ttk.Button(work_modes, text="Show independent work", command=self.toggle_work_kind)
         self.work_kind_button.pack(side="left")
-        self.work_completed_button = ttk.Button(self.work_frame, text="Show completed work", command=self.toggle_completed_work)
+        self.work_completed_button = ttk.Button(work_modes, text="Show completed work", command=self.toggle_completed_work)
         self.work_completed_button.pack(side="left")
-        self.work_decision_button = ttk.Button(self.work_frame, text="Open linked decision", command=self.open_work_decision)
+        self.work_decision_button = ttk.Button(work_actions, text="Open linked decision", command=self.open_work_decision)
         self.work_decision_button.pack(side="left")
-        self.work_claims_button = ttk.Button(self.work_frame, text="Inspect claims", command=self.open_work_claims)
+        self.work_claims_button = ttk.Button(work_actions, text="Inspect claims", command=self.open_work_claims)
         self.work_claims_button.pack(side="left")
-        self.work_submit_button = ttk.Button(self.work_frame, text="Submit shared work", command=lambda: self.set_mode("compose_work"))
+        self.work_submit_button = ttk.Button(work_actions, text="Submit shared work", command=lambda: self.set_mode("compose_work"))
         self.work_submit_button.pack(side="left")
+        self.work_policy_button = ttk.Button(work_modes, text="Claim policy", command=lambda: self.set_mode("policy"))
+        self.work_policy_button.pack(side="left")
+        self.policy_frame = ttk.Frame(outer)
+        self.policy_label = tk.StringVar(value="Claim policy unavailable")
+        ttk.Label(self.policy_frame, textvariable=self.policy_label).pack(anchor="w")
+        ttk.Label(self.policy_frame, text="Changes affect new shared work only; existing items keep their policy.").pack(anchor="w")
+        policy_actions = ttk.Frame(self.policy_frame)
+        policy_actions.pack(fill="x")
+        self.policy_single_button = ttk.Button(policy_actions, text="Use single claimant", command=lambda: self.set_claim_policy("single"))
+        self.policy_single_button.pack(side="left")
+        self.policy_multiple_button = ttk.Button(policy_actions, text="Use multiple claimants", command=lambda: self.set_claim_policy("multiple"))
+        self.policy_multiple_button.pack(side="left")
+        self.policy_check_button = ttk.Button(policy_actions, text="Check current policy", command=self.read_claim_policy)
+        self.policy_check_button.pack(side="left")
+        self.policy_release_button = ttk.Button(policy_actions, text="Release uncertain lock", command=self.release_policy_lock)
+        self.policy_release_button.pack(side="left")
         self.claim_frame = ttk.Frame(outer)
         self.recover_claim_button = ttk.Button(self.claim_frame, text="Recover selected claim", command=self.recover_selected_claim)
         self.recover_claim_button.pack(side="left")
@@ -287,7 +309,7 @@ class OperatorApp:
         self.root.after(1000, self.freshness_tick)
         self.refresh()
 
-    def submit(self, operation, callback, *, answering=False, feedback=False, replying=False, sending=False, recovering=False):
+    def submit(self, operation, callback, *, answering=False, feedback=False, replying=False, sending=False, recovering=False, policy_setting=False, policy_reading=False):
         if self.busy:
             return
         self.busy = True
@@ -315,9 +337,11 @@ class OperatorApp:
                     raise RuntimeError("invalid instruction receipt")
                 if recovering and (type(result.get("id")) is not int or result["id"] != operation["id"] or result.get("released") is not True or ("resolved" in result and type(result["resolved"]) is not bool)):
                     raise RuntimeError("invalid claim recovery receipt")
-                self.events.put((callback, result, None, answering, feedback, replying, sending, recovering))
+                if policy_setting and result.get("policy") != operation["policy"]:
+                    raise RuntimeError("invalid policy receipt")
+                self.events.put((callback, result, None, answering, feedback, replying, sending, recovering, policy_setting, policy_reading))
             except Exception as exc:
-                self.events.put((callback, None, str(exc), answering, feedback, replying, sending, recovering))
+                self.events.put((callback, None, str(exc), answering, feedback, replying, sending, recovering, policy_setting, policy_reading))
             finally:
                 if client is not None:
                     client.close()
@@ -326,13 +350,20 @@ class OperatorApp:
     def process_events(self):
         try:
             while True:
-                callback, result, error, answering, feedback, replying, sending, recovering = self.events.get_nowait()
+                callback, result, error, answering, feedback, replying, sending, recovering, policy_setting, policy_reading = self.events.get_nowait()
                 self.busy = False
                 self.update_controls()
                 if error:
                     if answering:
                         self.unknown_id = self.current["id"]
-                    self.status.set(("Answer outcome may be unknown; check status before retrying: " if answering else "Feedback outcome may be unknown; retry unchanged: " if feedback else "Reply outcome may be unknown; retry unchanged: " if replying else "Submission outcome may be unknown; retry unchanged: " if sending else "Claim recovery outcome may be unknown; retry unchanged: " if recovering else "Request failed: ") + error)
+                    if policy_setting:
+                        self.policy_unknown = True
+                        self.policy_current = None
+                        self.policy_label.set("Policy write unconfirmed; check current policy")
+                    if policy_reading:
+                        self.policy_current = None
+                        self.policy_label.set("Policy unavailable; check again")
+                    self.status.set(("Answer outcome may be unknown; check status before retrying: " if answering else "Feedback outcome may be unknown; retry unchanged: " if feedback else "Reply outcome may be unknown; retry unchanged: " if replying else "Submission outcome may be unknown; retry unchanged: " if sending else "Claim recovery outcome may be unknown; retry unchanged: " if recovering else "Policy write may be unconfirmed; check before acting: " if policy_setting else "Request failed: ") + error)
                 else:
                     callback(result)
                 self.update_controls()
@@ -341,16 +372,19 @@ class OperatorApp:
         self.root.after(50, self.process_events)
 
     def update_controls(self):
-        if self.mode in ("compose", "compose_work"):
+        if self.mode in ("compose", "compose_work", "policy"):
             self.content.pack_forget()
-            frame = self.compose_frame if self.mode == "compose" else self.shared_compose_frame
-            other = self.shared_compose_frame if self.mode == "compose" else self.compose_frame
-            other.pack_forget()
+            frames = {"compose": self.compose_frame, "compose_work": self.shared_compose_frame, "policy": self.policy_frame}
+            for name, candidate in frames.items():
+                if name != self.mode:
+                    candidate.pack_forget()
+            frame = frames[self.mode]
             if frame.winfo_manager() != "pack":
                 frame.pack(fill="both", expand=True, pady=8)
         else:
             self.compose_frame.pack_forget()
             self.shared_compose_frame.pack_forget()
+            self.policy_frame.pack_forget()
             if self.content.winfo_manager() != "pack":
                 self.content.pack(fill="both", expand=True, pady=8)
         if self.mode == "claims":
@@ -402,15 +436,21 @@ class OperatorApp:
                 self.feedback_frame.pack(fill="x")
         else:
             self.feedback_frame.pack_forget()
-        locked = self.busy or self.unknown_id is not None or self.feedback_retry is not None or self.reply_retry is not None or self.compose_retry is not None or self.claim_retry is not None
+        locked = self.busy or self.unknown_id is not None or self.feedback_retry is not None or self.reply_retry is not None or self.compose_retry is not None or self.claim_retry is not None or self.policy_unknown
         for widget in (self.decisions_button, self.waiting_button, self.failures_button, self.drafts_button, self.agents_button, self.work_button, self.projects_button, self.compose_button, self.messages_button, self.sources_button, self.listbox, self.options, self.custom, self.feedback_note, self.search_query, self.search_button):
             widget.configure(state="disabled" if locked else "normal")
-        self.refresh_button.configure(state="normal" if not locked and self.mode not in ("compose", "compose_work") else "disabled")
-        self.previous_button.configure(state="normal" if not locked and self.mode not in ("compose", "compose_work") and self.offset > 0 else "disabled")
-        self.next_button.configure(state="normal" if not locked and self.mode not in ("compose", "compose_work") and self.next_offset is not None else "disabled")
+        self.refresh_button.configure(state="normal" if not locked and self.mode not in ("compose", "compose_work", "policy") else "disabled")
+        self.previous_button.configure(state="normal" if not locked and self.mode not in ("compose", "compose_work", "policy") and self.offset > 0 else "disabled")
+        self.next_button.configure(state="normal" if not locked and self.mode not in ("compose", "compose_work", "policy") and self.next_offset is not None else "disabled")
         self.discard_answer_draft_button.configure(state="normal" if not locked and self.mode == "drafts" and bool(self.listbox.curselection()) else "disabled")
         self.work_kind_button.configure(state="normal" if not locked and self.mode == "work" else "disabled")
         self.work_submit_button.configure(state="normal" if not locked and self.mode == "work" else "disabled")
+        self.work_policy_button.configure(state="normal" if not locked and self.mode == "work" else "disabled")
+        policy_ready = not locked and self.mode == "policy" and self.policy_current in ("single", "multiple")
+        self.policy_single_button.configure(state="normal" if policy_ready else "disabled")
+        self.policy_multiple_button.configure(state="normal" if policy_ready else "disabled")
+        self.policy_check_button.configure(state="normal" if not self.busy and self.mode == "policy" else "disabled")
+        self.policy_release_button.configure(state="normal" if not self.busy and self.mode == "policy" and self.policy_unknown else "disabled")
         self.work_completed_button.configure(state="normal" if not locked and self.mode == "work" else "disabled")
         work_link = self.work_current.get("pending_decision") if self.work_current else None
         self.work_decision_button.configure(state="normal" if not locked and self.mode == "work" and type(work_link) is int and work_link > 0 else "disabled")
@@ -531,11 +571,20 @@ class OperatorApp:
             self.reply_drafts[(self.message_current.get("kind", "message"), self.message_current["id"])] = self.reply_text.get("1.0", "end-1c")
 
     def set_mode(self, mode):
-        if self.busy or self.unknown_id is not None or self.feedback_retry is not None or self.reply_retry is not None or self.compose_retry is not None or self.claim_retry is not None:
+        if self.busy or self.unknown_id is not None or self.feedback_retry is not None or self.reply_retry is not None or self.compose_retry is not None or self.claim_retry is not None or self.policy_unknown:
             return
         if self.mode != mode:
             self.save_reply_draft()
             self.save_answer_draft()
+        if mode == "policy":
+            self.mode = mode
+            self.current = None
+            self.message_current = None
+            self.policy_current = None
+            self.policy_label.set("Reading claim policy…")
+            self.update_controls()
+            self.read_claim_policy()
+            return
         if mode in ("compose", "compose_work"):
             self.mode = mode
             self.current = None
@@ -608,6 +657,48 @@ class OperatorApp:
         self.claims_work_id = work_id
         self.claims_work_description = self.work_current.get("body") or ""
         self.set_mode("claims")
+
+    def read_claim_policy(self):
+        if self.busy or self.mode != "policy":
+            return
+        self.policy_current = None
+        self.policy_label.set("Reading claim policy…")
+        def loaded(result):
+            policy = result.get("policy")
+            if policy not in ("single", "multiple"):
+                self.policy_label.set("Invalid policy response; unavailable")
+                self.status.set("Could not verify claim policy")
+                return
+            self.policy_current = policy
+            suffix = "; earlier write may still complete" if self.policy_unknown else ""
+            self.policy_label.set(f'Current policy: {policy}{suffix}')
+            self.status.set("Policy is a point-in-time read; existing items keep their policy")
+        self.submit({"op": "get_work_policy"}, loaded, policy_reading=True)
+
+    def set_claim_policy(self, policy):
+        if self.busy or self.policy_unknown or self.mode != "policy" or self.policy_current not in ("single", "multiple") or policy not in ("single", "multiple"):
+            return
+        old = self.policy_current
+        if not messagebox.askyesno("Set claim policy?", f'Set policy to {policy}? This affects new shared work only; existing items retain their policies.', parent=self.root):
+            return
+        if self.busy or self.mode != "policy" or self.policy_unknown or self.policy_current != old:
+            self.status.set("Policy view changed; check again")
+            return
+        def accepted(result):
+            self.policy_current = result["policy"]
+            self.policy_label.set(f'Last acknowledged policy: {self.policy_current}')
+            self.status.set("Policy acknowledged; concurrent changes may occur")
+        self.submit({"op": "set_work_policy", "policy": policy}, accepted, policy_setting=True)
+
+    def release_policy_lock(self):
+        if self.busy or not self.policy_unknown or self.mode != "policy":
+            return
+        if messagebox.askyesno("Release policy lock?", "The earlier policy write may still complete and race a later change. Release the lock?", parent=self.root):
+            self.policy_unknown = False
+            self.policy_current = None
+            self.policy_label.set("Policy unknown; check before changing")
+            self.status.set("Lock released; the earlier policy write may still complete")
+            self.update_controls()
 
     def toggle_work_kind(self):
         if self.busy or self.mode != "work":
@@ -804,11 +895,11 @@ class OperatorApp:
         self.submit({"op": op, "offset": offset}, loaded)
 
     def refresh(self):
-        if self.mode not in ("compose", "compose_work"):
+        if self.mode not in ("compose", "compose_work", "policy"):
             self.load_page(0)
 
     def next(self):
-        if self.mode not in ("compose", "compose_work") and self.next_offset is not None:
+        if self.mode not in ("compose", "compose_work", "policy") and self.next_offset is not None:
             self.load_page(self.next_offset)
 
     def previous(self):

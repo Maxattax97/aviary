@@ -1522,3 +1522,12 @@ its configured claim policy and does not send a group message, and retains an
 unchanged identity and body for uncertain retry or confirmed discard. Its
 unsent draft and retry identity are session-only. Live GUI, no-listener,
 restart, remote and representative acceptance remain open.
+
+For SYS-093 in the graphical reference, claim policy is read before an explicit
+change confirmation. A change affects new shared-work items only. An
+unconfirmed write locks further changes; a later read is a point-in-time
+snapshot and does not prove the earlier write cannot still complete. The
+operator can explicitly release the lock after a race warning, then must read
+again before changing policy. The service does not fence concurrent policy
+changes, and the lock is session-only. Live GUI, remote and representative
+acceptance remain open.

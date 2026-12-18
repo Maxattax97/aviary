@@ -3674,3 +3674,7 @@ replace the pending live terminal and restart checks.
 ### Graphical shared-work submission (SYS-061 / T-061)
 
 `python3 tests/operator_gui_message_search_unit.py` passed 27 display-free mocked checks, including distinct `submit_work` payload, exact retry and isolation from the group-message draft. Python syntax compilation passed. The extended real Tk/service scenario was not run because loopback sockets and configured and virtual displays are unavailable; actual no-listener delivery, restart, claim policy, remote and representative acceptance remain open.
+
+### Graphical claim-policy control (SYS-093 / T-102)
+
+`python3 tests/operator_gui_message_search_unit.py` passed 30 display-free mocked checks, including prerequisite reads, canceled or stale confirmation, mismatched receipts, unconfirmed-write locking and explicit release. Python syntax compilation passed. The extended real Tk/service policy scenario was not run because loopback sockets and configured and virtual displays are unavailable. Live policy changes, existing-item snapshots, concurrent writers, remote and representative acceptance remain open.

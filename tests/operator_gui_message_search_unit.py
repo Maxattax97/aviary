@@ -24,6 +24,9 @@ class MessageSearch(unittest.TestCase):
         app.feedback_retry = None
         app.reply_retry = None
         app.compose_retry = None
+        app.policy_current = None
+        app.policy_unknown = False
+        app.policy_label = Mock()
         app.claim_retry = None
         app.claim_current = None
         app.claims_work_id = None
@@ -139,7 +142,7 @@ class MessageSearch(unittest.TestCase):
                 self.target()
         with patch.object(operator_gui, "Client", return_value=client), patch.object(operator_gui.threading, "Thread", InlineThread):
             app.submit(operation, Mock(), replying=True)
-        _callback, result, error, _answering, _feedback, replying, _sending, _recovering = app.events.get_nowait()
+        _callback, result, error, _answering, _feedback, replying, _sending, _recovering, _policy_setting, _policy_reading = app.events.get_nowait()
         self.assertIsNone(result)
         self.assertIn("invalid reply receipt", error)
         self.assertTrue(replying)
@@ -205,7 +208,7 @@ class MessageSearch(unittest.TestCase):
                 self.target()
         with patch.object(operator_gui, "Client", return_value=client), patch.object(operator_gui.threading, "Thread", InlineThread):
             app.submit(operation, Mock(), sending=True)
-        _callback, result, error, _answering, _feedback, _replying, sending, _recovering = app.events.get_nowait()
+        _callback, result, error, _answering, _feedback, _replying, sending, _recovering, _policy_setting, _policy_reading = app.events.get_nowait()
         self.assertIsNone(result)
         self.assertIn("invalid instruction receipt", error)
         self.assertTrue(sending)
@@ -578,10 +581,77 @@ class MessageSearch(unittest.TestCase):
             def start(self): self.target()
         with patch.object(operator_gui, "Client", return_value=client), patch.object(operator_gui.threading, "Thread", InlineThread):
             app.submit(operation, Mock(), recovering=True)
-        _callback, result, error, _answering, _feedback, _replying, _sending, recovering = app.events.get_nowait()
+        _callback, result, error, _answering, _feedback, _replying, _sending, recovering, _policy_setting, _policy_reading = app.events.get_nowait()
         self.assertIsNone(result)
         self.assertIn("invalid claim recovery receipt", error)
         self.assertTrue(recovering)
+
+    def test_policy_change_requires_read_confirmation_and_stable_view(self):
+        app = self.app()
+        app.mode = "policy"
+        app.root = Mock()
+        calls = []
+        def submit(operation, callback, **flags):
+            calls.append((operation, callback, flags))
+            if operation["op"] == "get_work_policy":
+                callback({"policy": "single"})
+        app.submit = submit
+        app.set_claim_policy("multiple")
+        self.assertEqual(calls, [])
+        app.read_claim_policy()
+        self.assertEqual(app.policy_current, "single")
+        with patch.object(operator_gui.messagebox, "askyesno", return_value=False):
+            app.set_claim_policy("multiple")
+        self.assertEqual(len(calls), 1)
+        def changed(*_args, **_kwargs):
+            app.policy_current = "multiple"
+            return True
+        with patch.object(operator_gui.messagebox, "askyesno", side_effect=changed):
+            app.set_claim_policy("multiple")
+        self.assertEqual(len(calls), 1)
+        app.policy_current = "single"
+        with patch.object(operator_gui.messagebox, "askyesno", return_value=True):
+            app.set_claim_policy("multiple")
+        self.assertEqual(calls[-1][0], {"op": "set_work_policy", "policy": "multiple"})
+        self.assertTrue(calls[-1][2]["policy_setting"])
+        calls[-1][1]({"policy": "multiple"})
+        self.assertEqual(app.policy_current, "multiple")
+
+    def test_unconfirmed_policy_read_does_not_release_lock(self):
+        app = self.app()
+        app.mode = "policy"
+        app.root = Mock()
+        app.policy_unknown = True
+        app.submit = lambda operation, callback, **_flags: callback({"policy": "multiple"})
+        app.read_claim_policy()
+        self.assertTrue(app.policy_unknown)
+        self.assertIn("earlier write may still complete", app.policy_label.set.call_args.args[0])
+        with patch.object(operator_gui.messagebox, "askyesno", return_value=False):
+            app.release_policy_lock()
+        self.assertTrue(app.policy_unknown)
+        with patch.object(operator_gui.messagebox, "askyesno", return_value=True):
+            app.release_policy_lock()
+        self.assertFalse(app.policy_unknown)
+        self.assertIsNone(app.policy_current)
+        self.assertIn("may still complete", app.status.set.call_args.args[0])
+
+    def test_bad_policy_receipt_keeps_outcome_unconfirmed(self):
+        app = self.app()
+        app.mode = "policy"
+        app.root = Mock()
+        app.address = "unused"
+        app.events = queue.Queue()
+        client = Mock()
+        client.call.return_value = {"policy": "single"}
+        class InlineThread:
+            def __init__(self, target, daemon): self.target = target
+            def start(self): self.target()
+        with patch.object(operator_gui, "Client", return_value=client), patch.object(operator_gui.threading, "Thread", InlineThread):
+            app.submit({"op": "set_work_policy", "policy": "multiple"}, Mock(), policy_setting=True)
+        app.process_events()
+        self.assertTrue(app.policy_unknown)
+        self.assertIsNone(app.policy_current)
+        self.assertIn("unconfirmed", app.policy_label.set.call_args.args[0])
 
     def test_wrong_root_is_not_displayed(self):
         app = self.app()

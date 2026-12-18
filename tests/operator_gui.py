@@ -220,7 +220,18 @@ def main():
             app.select()
             assert "Building release" in app.detail.get("1.0", "end")
             assert "not presence or health" in app.agent_age.get()
-            service.call({"op": "set_work_policy", "policy": "multiple"})
+            app.set_mode("work")
+            wait(root, lambda: not app.busy)
+            app.work_policy_button.invoke()
+            wait(root, lambda: not app.busy and app.policy_current == "single")
+            old_confirm = operator_gui.messagebox.askyesno
+            operator_gui.messagebox.askyesno = lambda *args, **kwargs: True
+            try:
+                app.policy_multiple_button.invoke()
+            finally:
+                operator_gui.messagebox.askyesno = old_confirm
+            wait(root, lambda: not app.busy and app.policy_current == "multiple")
+            assert service.call({"op": "get_work_policy"})["policy"] == "multiple"
             shared_id = service.call({"op": "submit_work", "work": {"identity": "gui-shared", "body": "Shared GUI work"}})["id"]
             claim_a = service.call({"op": "claim_work", "id": shared_id, "participant": "a", "identity": "gui-claim-a"})
             claim_b = service.call({"op": "claim_work", "id": shared_id, "participant": "b", "identity": "gui-claim-b"})
