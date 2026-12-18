@@ -98,6 +98,18 @@ def main():
             assert app.unknown_id is None and "earlier submission may still complete" in app.status.get()
             assert service.call({"op": "get", "id": fourth})["answer"] is None
             operator_gui.Client = real_client
+            service.join_all("a")
+            message_id = service.call({"op": "send_message", "message": {"identity": "gui-search-message", "channel": "all", "sender": "a", "target": {"kind": "participant", "name": "operator"}, "body": "Searchable graphical message", "context": "GUI work context"}})["id"]
+            app.set_mode("messages")
+            app.search_query.insert(0, "graphical message")
+            app.search_button.invoke()
+            wait(root, lambda: not app.busy and len(app.items) == 1)
+            assert app.items[0]["id"] == message_id
+            app.listbox.selection_set(0)
+            app.select()
+            wait(root, lambda: not app.busy and "Searchable graphical message" in app.detail.get("1.0", "end"))
+            assert "GUI work context" in app.detail.get("1.0", "end")
+            assert "does not mark it handled" in app.status.get()
         finally:
             root.destroy()
     print("Graphical reference: list, context, explicit answer and refresh passed")

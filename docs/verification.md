@@ -3616,3 +3616,7 @@ replace the pending live terminal and restart checks.
 ### Decision proposal editor (SYS-111 / T-120)
 
 `cargo test --locked --bin aviary -- --test-threads=1` passed 184 tests, including proposal draft validation, full-page review at 40×12 in a test backend, stale-selection gate and unchanged retry. These checks do not exercise a live terminal, external editor, service or recipient; loopback socket creation was denied in this execution. T-120 and representative, remote and OS-crash acceptance remain open.
+
+### Graphical retained-message lookup (SYS-134 / T-143)
+
+`python3 tests/operator_gui_message_search_unit.py` passed two display-free mocked checks for cursor paging, selected full-record retrieval and mismatched-root rejection. Python syntax compilation passed. The added real Tk/service scenario in `tests/operator_gui.py` was not run: loopback socket creation is denied in this execution. GUI presentation, real service interoperability and broader operator and remote acceptance remain open.

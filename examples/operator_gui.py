@@ -35,6 +35,8 @@ class OperatorApp:
         self.waiting_button.pack(side="left")
         self.failures_button = ttk.Button(toolbar, text="Delivery failures", command=lambda: self.set_mode("failures"))
         self.failures_button.pack(side="left")
+        self.messages_button = ttk.Button(toolbar, text="Find messages", command=lambda: self.set_mode("messages"))
+        self.messages_button.pack(side="left")
         self.sources_button = ttk.Button(toolbar, text="Sources", command=lambda: self.set_mode("sources"))
         self.sources_button.pack(side="left")
         self.refresh_button = ttk.Button(toolbar, text="Refresh", command=self.refresh)
@@ -45,6 +47,13 @@ class OperatorApp:
         self.next_button.pack(side="left")
         self.status = tk.StringVar(value="Loading pending decisions")
         ttk.Label(toolbar, textvariable=self.status).pack(side="left", padx=10)
+        self.search_frame = ttk.Frame(outer)
+        ttk.Label(self.search_frame, text="Message text, sender or context:").pack(side="left")
+        self.search_query = ttk.Entry(self.search_frame)
+        self.search_query.pack(side="left", fill="x", expand=True)
+        self.search_button = ttk.Button(self.search_frame, text="Search", command=self.search_messages)
+        self.search_button.pack(side="left")
+        self.message_query = ""
         content = ttk.Panedwindow(outer, orient="horizontal")
         content.pack(fill="both", expand=True, pady=8)
         left = ttk.Frame(content)
@@ -124,13 +133,18 @@ class OperatorApp:
         self.root.after(50, self.process_events)
 
     def update_controls(self):
+        if self.mode == "messages":
+            if not self.search_frame.winfo_ismapped():
+                self.search_frame.pack(fill="x", before=self.detail.master.master)
+        else:
+            self.search_frame.pack_forget()
         if self.mode == "sources":
             if not self.feedback_frame.winfo_ismapped():
                 self.feedback_frame.pack(fill="x")
         else:
             self.feedback_frame.pack_forget()
         locked = self.busy or self.unknown_id is not None or self.feedback_retry is not None
-        for widget in (self.decisions_button, self.waiting_button, self.failures_button, self.sources_button, self.refresh_button, self.listbox, self.options, self.custom, self.feedback_note):
+        for widget in (self.decisions_button, self.waiting_button, self.failures_button, self.messages_button, self.sources_button, self.refresh_button, self.listbox, self.options, self.custom, self.feedback_note, self.search_query, self.search_button):
             widget.configure(state="disabled" if locked else "normal")
         self.previous_button.configure(state="normal" if not locked and self.offset > 0 else "disabled")
         self.next_button.configure(state="normal" if not locked and self.next_offset is not None else "disabled")
@@ -157,17 +171,48 @@ class OperatorApp:
             self.options.delete(0, "end")
             self.custom.delete(0, "end")
             self.show_detail("")
-            self.list_title.set({"decisions": "Pending decisions", "waiting": "Awaiting responses (not delivery failures)", "failures": "Reported delivery failures", "sources": "Source activity"}[mode])
+            self.list_title.set({"decisions": "Pending decisions", "waiting": "Awaiting responses (not delivery failures)", "failures": "Reported delivery failures", "sources": "Source activity", "messages": "Retained messages"}[mode])
             self.update_controls()
+        if mode == "messages":
+            if not self.message_query:
+                self.status.set("Enter a query to search retained messages")
+            else:
+                self.load_page(0)
+        else:
+            self.load_page(0)
+
+    def search_messages(self):
+        query = self.search_query.get()
+        if not query.strip() or len(query) > 256:
+            self.status.set("Enter a nonempty query of at most 256 characters")
+            return
+        self.message_query = query
         self.load_page(0)
 
     def load_page(self, offset):
+        if self.mode == "messages":
+            if not self.message_query:
+                self.status.set("Enter a query to search retained messages")
+                return
+            def loaded_messages(result):
+                self.offset = offset
+                self.next_offset = result["next_after"]
+                self.items = result["messages"]
+                self.current = None
+                self.listbox.delete(0, "end")
+                self.options.delete(0, "end")
+                self.show_detail("")
+                for item in self.items:
+                    self.listbox.insert("end", f'{item["id"]}: {item["sender"]}: {item["body"]}')
+                self.status.set(f'{len(self.items)} messages for {self.message_query!r}; pages can change')
+            self.submit({"op": "search_messages", "query": self.message_query, "after": offset}, loaded_messages)
+            return
         def loaded(result):
             self.offset = offset
             self.next_offset = result["next_offset"]
             field = {"decisions": "requests", "waiting": "messages", "failures": "notices", "sources": "sources"}[self.mode]
             self.items = result[field]
-            self.list_title.set({"decisions": "Pending decisions", "waiting": "Awaiting responses (not delivery failures)", "failures": "Reported delivery failures", "sources": "Source activity"}[self.mode])
+            self.list_title.set({"decisions": "Pending decisions", "waiting": "Awaiting responses (not delivery failures)", "failures": "Reported delivery failures", "sources": "Source activity", "messages": "Retained messages"}[self.mode])
             self.current = None
             self.source_current = None
             self.listbox.delete(0, "end")
@@ -208,7 +253,23 @@ class OperatorApp:
         if self.mode != "decisions":
             self.current = None
             self.options.delete(0, "end")
-            if self.mode == "waiting":
+            if self.mode == "messages":
+                message_id = selected_item["id"]
+                self.show_detail("Loading selected message…")
+                def loaded_message(result):
+                    messages = result.get("messages", [])
+                    if not messages or messages[0].get("id") != message_id:
+                        self.show_detail("")
+                        self.status.set("Selected message was not returned; search again")
+                        return
+                    item = messages[0]
+                    message = item["message"]
+                    target = message["target"]
+                    destination = target.get("name", "(unknown participant)") if target.get("kind") == "participant" else "group (channel members)" if target.get("kind") == "group" else "(unknown target)"
+                    self.show_detail(f'Message #{message_id}\n\nFrom: {message["sender"]}\nTo: {destination}\nChannel: {message["channel"]}\n\nMessage:\n{message["body"]}\n\nContext:\n{message.get("context") or "(none)"}\n\nActivity:\n{message.get("activity") or "(none)"}\n\nSource link: {item.get("source") or "(none or omitted)"}')
+                    self.status.set("Retained message; reading does not mark it handled")
+                self.submit({"op": "history_page", "kind": "message", "id": message_id, "section": "messages", "root_first": True}, loaded_message)
+            elif self.mode == "waiting":
                 message = selected_item["message"]
                 target = message["target"]["name"]
                 self.show_detail(f'Awaiting response (delivery status unknown)\n\nFrom: {message["sender"]}\nTo: {target}\nChannel: {message["channel"]}\n\nMessage:\n{message["body"]}\n\nContext:\n{message.get("context") or "(none)"}')
