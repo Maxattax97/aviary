@@ -220,6 +220,25 @@ def main():
             app.select()
             assert "Building release" in app.detail.get("1.0", "end")
             assert "not presence or health" in app.agent_age.get()
+            shared_id = service.call({"op": "submit_work", "work": {"identity": "gui-shared", "body": "Shared GUI work"}})["id"]
+            work_decision = service.call({"op": "submit", "request": {"identity": "gui-work-decision", "agent": "a", "question": "Unblock work?", "options": ["yes"]}})["id"]
+            service.call({"op": "report_shared_work", "identity": "gui-shared-report", "id": shared_id, "owners": ["a"], "status": "blocked", "update": "Waiting on decision", "decision_id": work_decision})
+            service.call({"op": "report_independent_work", "identity": "gui-independent", "work_key": "gui-task", "description": "Standalone GUI task", "owners": ["a"], "status": "completed", "update": "Artifact: gui.txt"})
+            app.set_mode("work")
+            wait(root, lambda: not app.busy and len(app.items) == 1)
+            app.listbox.selection_set(0)
+            app.select()
+            assert "Waiting on decision" in app.detail.get("1.0", "end")
+            app.work_decision_button.invoke()
+            wait(root, lambda: not app.busy and app.current is not None)
+            assert app.current["id"] == work_decision
+            app.work_kind_button.invoke()
+            wait(root, lambda: not app.busy)
+            app.work_completed_button.invoke()
+            wait(root, lambda: not app.busy and len(app.items) == 1)
+            app.listbox.selection_set(0)
+            app.select()
+            assert "Artifact: gui.txt" in app.detail.get("1.0", "end")
         finally:
             root.destroy()
     print("Graphical reference: list, context, explicit answer and refresh passed")

@@ -1497,3 +1497,11 @@ record includes the full status and report time. Repainting age preserves the
 list selection and scroll position; a report does not prove presence or
 health. Live GUI, cross-platform, remote and representative acceptance remain
 open.
+
+For SYS-098, SYS-099 and SYS-156, the graphical reference shows bounded
+active or completed shared and independent work pages, with owners, status,
+latest update or result and linked pending decisions. It reports selected and
+cached-page freshness from report timestamps, not claim or health inference;
+unknown and unavailable remain explicit. Linked decisions use the same exact-ID
+and pending-status check as project links. Pages are independent snapshots.
+Live GUI, remote and representative acceptance remain open.

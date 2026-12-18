@@ -27,6 +27,13 @@ class MessageSearch(unittest.TestCase):
         app.message_current = None
         app.reply_drafts = {}
         app.project_current = None
+        app.work_current = None
+        app.work_independent = False
+        app.work_completed = False
+        app.work_page_loaded = False
+        app.work_freshness = Mock()
+        app.work_kind_button = Mock()
+        app.work_completed_button = Mock()
         app.agent_current = None
         app.agent_page_loaded = False
         app.agent_age = Mock()
@@ -416,6 +423,45 @@ class MessageSearch(unittest.TestCase):
         self.assertIn("Agent: b", detail)
         self.assertIn("unknown", detail)
         self.assertIn("does not establish connectivity or health", detail)
+
+    def test_work_views_show_reports_results_and_linked_decision(self):
+        app = self.app()
+        app.mode = "work"
+        calls = []
+        def submit(operation, callback):
+            calls.append(operation)
+            if operation["op"] == "history_page":
+                callback({"decisions": [{"id": 7, "answer": None, "request": {"agent": "a", "question": "Proceed?", "options": ["yes"]}}]})
+            elif operation["op"] == "shared_work_reports_page":
+                callback({"items": [{"id": 2, "body": "Shared review", "owners": None, "status": None, "update": None, "reported_at": None, "pending_decision": 7}], "next_offset": 1})
+            elif operation["op"] == "independent_work_page":
+                callback({"items": [{"work_key": "task", "description": "Investigate", "owners": ["a"], "status": "blocked", "update": "Waiting", "reported_at": 100, "pending_decision": None}], "next_offset": None})
+            else:
+                self.assertEqual(operation, {"op": "completed_work_page", "independent": True, "offset": 0})
+                callback({"items": [{"work_key": "task", "description": "Investigate", "status": "completed", "update": "Artifact: done", "reported_at": 100, "pending_decision": None}], "next_offset": None})
+        app.submit = submit
+        app.load_page(0)
+        self.assertEqual(app.next_offset, 1)
+        app.select()
+        self.assertIn("unreported", app.show_detail.call_args.args[0])
+        app.open_work_decision()
+        self.assertEqual(app.current["id"], 7)
+        app.toggle_work_kind()
+        self.assertEqual(calls[-1]["op"], "independent_work_page")
+        app.select()
+        self.assertIn("Waiting", app.show_detail.call_args.args[0])
+        app.toggle_completed_work()
+        app.select()
+        self.assertIn("Artifact: done", app.show_detail.call_args.args[0])
+
+    def test_work_link_does_not_enable_wrong_decision(self):
+        app = self.app()
+        app.mode = "work"
+        app.work_current = {"pending_decision": 7}
+        app.submit = lambda operation, callback: callback({"decisions": [{"id": 8, "answer": None}]})
+        app.open_work_decision()
+        self.assertIsNone(app.current)
+        self.assertIn("unavailable", app.status.set.call_args.args[0])
 
     def test_wrong_root_is_not_displayed(self):
         app = self.app()

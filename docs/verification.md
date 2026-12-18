@@ -3662,3 +3662,7 @@ replace the pending live terminal and restart checks.
 ### Graphical agent reports (SYS-097, SYS-146 / T-106, T-155)
 
 `python3 tests/operator_gui_message_search_unit.py` passed nineteen display-free mocked checks, including status page selection, unknown reports, age boundary and overflow, and preserving list selection, active row and scroll while ages advance. Python syntax compilation passed. The real Tk/service scenario is unrun: loopback sockets and configured and virtual displays are unavailable in this execution. Actual GUI behavior, concurrent updates, remote and representative acceptance remain open.
+
+### Graphical shared and independent work (SYS-098, SYS-099, SYS-156 / T-107, T-108, T-165)
+
+`python3 tests/operator_gui_message_search_unit.py` passed 21 display-free mocked checks, including active shared and independent reports, completed results, paging, unknown data and matching or mismatched linked decision IDs. Python syntax compilation passed. The added Tk/service scenario is unrun because loopback sockets and configured and virtual displays are unavailable; actual presentation, concurrent updates, remote and representative acceptance remain open.

@@ -64,6 +64,21 @@ def project_detail(project):
     ])
 
 
+def work_detail(item, independent):
+    owners = item.get("owners")
+    key = item.get("work_key") if independent else item.get("id")
+    description = item.get("description") if independent else item.get("body")
+    return "\n\n".join([
+        f'{"Independent work" if independent else "Shared work"}: {key}',
+        f'Description: {description if description is not None else "unknown"}',
+        f'Owners: {", ".join(owners) if owners is not None else "unknown"}',
+        f'Status: {item.get("status") if item.get("status") is not None else "unknown"}',
+        f'Latest update or result: {item.get("update") if item.get("update") is not None else "unreported"}',
+        f'Reported time: {report_time(item.get("reported_at"))}',
+        f'Pending decision: {item.get("pending_decision") if item.get("pending_decision") is not None else "none reported"}',
+    ])
+
+
 class OperatorApp:
     def __init__(self, root, address, stale_after=3600):
         self.root, self.address = root, address
@@ -85,6 +100,10 @@ class OperatorApp:
         self.project_current = None
         self.agent_current = None
         self.agent_page_loaded = False
+        self.work_current = None
+        self.work_independent = False
+        self.work_completed = False
+        self.work_page_loaded = False
         self.show_completed_projects = False
         self.project_page_loaded = False
         self.project_query = ""
@@ -107,6 +126,8 @@ class OperatorApp:
         self.drafts_button.pack(side="left")
         self.agents_button = ttk.Button(toolbar, text="Agents", command=lambda: self.set_mode("agents"))
         self.agents_button.pack(side="left")
+        self.work_button = ttk.Button(toolbar, text="Work", command=lambda: self.set_mode("work"))
+        self.work_button.pack(side="left")
         self.projects_button = ttk.Button(toolbar, text="Projects", command=lambda: self.set_mode("projects"))
         self.projects_button.pack(side="left")
         self.compose_button = ttk.Button(toolbar, text="Compose", command=lambda: self.set_mode("compose"))
@@ -130,6 +151,15 @@ class OperatorApp:
         self.search_button = ttk.Button(self.search_frame, text="Search", command=self.search_messages)
         self.search_button.pack(side="left")
         self.message_query = ""
+        self.work_frame = ttk.Frame(outer)
+        self.work_kind_button = ttk.Button(self.work_frame, text="Show independent work", command=self.toggle_work_kind)
+        self.work_kind_button.pack(side="left")
+        self.work_completed_button = ttk.Button(self.work_frame, text="Show completed work", command=self.toggle_completed_work)
+        self.work_completed_button.pack(side="left")
+        self.work_decision_button = ttk.Button(self.work_frame, text="Open linked decision", command=self.open_work_decision)
+        self.work_decision_button.pack(side="left")
+        self.work_freshness = tk.StringVar(value="")
+        self.work_freshness_label = ttk.Label(outer, textvariable=self.work_freshness)
         self.draft_frame = ttk.Frame(outer)
         self.discard_answer_draft_button = ttk.Button(self.draft_frame, text="Discard selected draft", command=self.discard_answer_draft)
         self.discard_answer_draft_button.pack(side="left")
@@ -289,6 +319,14 @@ class OperatorApp:
             self.compose_frame.pack_forget()
             if self.content.winfo_manager() != "pack":
                 self.content.pack(fill="both", expand=True, pady=8)
+        if self.mode == "work":
+            if self.work_frame.winfo_manager() != "pack":
+                self.work_frame.pack(fill="x", before=self.content)
+            if self.work_freshness_label.winfo_manager() != "pack":
+                self.work_freshness_label.pack(fill="x", before=self.content)
+        else:
+            self.work_frame.pack_forget()
+            self.work_freshness_label.pack_forget()
         if self.mode == "drafts":
             if self.draft_frame.winfo_manager() != "pack":
                 self.draft_frame.pack(fill="x", before=self.content)
@@ -326,12 +364,16 @@ class OperatorApp:
         else:
             self.feedback_frame.pack_forget()
         locked = self.busy or self.unknown_id is not None or self.feedback_retry is not None or self.reply_retry is not None or self.compose_retry is not None
-        for widget in (self.decisions_button, self.waiting_button, self.failures_button, self.drafts_button, self.agents_button, self.projects_button, self.compose_button, self.messages_button, self.sources_button, self.listbox, self.options, self.custom, self.feedback_note, self.search_query, self.search_button):
+        for widget in (self.decisions_button, self.waiting_button, self.failures_button, self.drafts_button, self.agents_button, self.work_button, self.projects_button, self.compose_button, self.messages_button, self.sources_button, self.listbox, self.options, self.custom, self.feedback_note, self.search_query, self.search_button):
             widget.configure(state="disabled" if locked else "normal")
         self.refresh_button.configure(state="normal" if not locked and self.mode != "compose" else "disabled")
         self.previous_button.configure(state="normal" if not locked and self.mode != "compose" and self.offset > 0 else "disabled")
         self.next_button.configure(state="normal" if not locked and self.mode != "compose" and self.next_offset is not None else "disabled")
         self.discard_answer_draft_button.configure(state="normal" if not locked and self.mode == "drafts" and bool(self.listbox.curselection()) else "disabled")
+        self.work_kind_button.configure(state="normal" if not locked and self.mode == "work" else "disabled")
+        self.work_completed_button.configure(state="normal" if not locked and self.mode == "work" else "disabled")
+        work_link = self.work_current.get("pending_decision") if self.work_current else None
+        self.work_decision_button.configure(state="normal" if not locked and self.mode == "work" and type(work_link) is int and work_link > 0 else "disabled")
         self.project_toggle.configure(state="normal" if not locked and self.mode == "projects" else "disabled")
         for widget in (self.project_search_entry, self.project_search_button, self.project_clear_button):
             widget.configure(state="normal" if not locked and self.mode == "projects" else "disabled")
@@ -376,6 +418,21 @@ class OperatorApp:
         selected = project_freshness(self.project_current.get("reported_at"), now, self.stale_after) if self.project_current else "no project selected"
         self.project_freshness.set(f'Cached page: {states.count("stale")} stale · {states.count("unknown")} unknown; selected: {selected}. Freshness is report age, not health.')
 
+    def refresh_work_freshness(self):
+        if self.mode != "work":
+            return
+        if not self.work_page_loaded:
+            self.work_freshness.set("Work freshness unavailable until a page loads")
+            return
+        try:
+            clock = time.time()
+            now = int(clock) if clock >= 0 else None
+        except (OSError, OverflowError, ValueError):
+            now = None
+        states = [project_freshness(item.get("reported_at"), now, self.stale_after) for item in self.items]
+        selected = project_freshness(self.work_current.get("reported_at"), now, self.stale_after) if self.work_current else "no work selected"
+        self.work_freshness.set(f'Cached page: {states.count("stale")} stale · {states.count("unknown")} unknown; selected: {selected}. Report age is not health.')
+
     def refresh_agent_ages(self):
         if self.mode != "agents":
             return
@@ -405,6 +462,7 @@ class OperatorApp:
 
     def freshness_tick(self):
         self.refresh_project_freshness()
+        self.refresh_work_freshness()
         if not self.busy:
             self.refresh_agent_ages()
         self.root.after(1000, self.freshness_tick)
@@ -443,13 +501,15 @@ class OperatorApp:
             self.project_current = None
             self.agent_current = None
             self.agent_page_loaded = False
+            self.work_current = None
+            self.work_page_loaded = False
             self.offset = 0
             self.next_offset = None
             self.listbox.delete(0, "end")
             self.options.delete(0, "end")
             self.custom.delete(0, "end")
             self.show_detail("")
-            self.list_title.set({"decisions": "Pending decisions", "waiting": "Awaiting responses (not delivery failures)", "failures": "Reported delivery failures", "sources": "Source activity", "messages": "Retained messages", "projects": "Projects", "drafts": "Unsent decision drafts", "agents": "Agent reports"}[mode])
+            self.list_title.set({"decisions": "Pending decisions", "waiting": "Awaiting responses (not delivery failures)", "failures": "Reported delivery failures", "sources": "Source activity", "messages": "Retained messages", "projects": "Projects", "drafts": "Unsent decision drafts", "agents": "Agent reports", "work": "Work reports"}[mode])
             self.update_controls()
         if mode == "messages":
             if not self.message_query:
@@ -487,6 +547,20 @@ class OperatorApp:
         self.project_toggle.configure(text="Show active projects" if self.show_completed_projects else "Show completed projects")
         self.load_page(0)
 
+    def toggle_work_kind(self):
+        if self.busy or self.mode != "work":
+            return
+        self.work_independent = not self.work_independent
+        self.work_kind_button.configure(text="Show shared work" if self.work_independent else "Show independent work")
+        self.load_page(0)
+
+    def toggle_completed_work(self):
+        if self.busy or self.mode != "work":
+            return
+        self.work_completed = not self.work_completed
+        self.work_completed_button.configure(text="Show active work" if self.work_completed else "Show completed work")
+        self.load_page(0)
+
     def load_page(self, offset):
         self.save_answer_draft()
         if self.mode == "drafts":
@@ -502,6 +576,35 @@ class OperatorApp:
                 self.listbox.insert("end", f'Decision #{item["id"]}: {item["draft"][:100]}')
             self.status.set("Session drafts; select one to inspect or explicitly discard")
             self.update_controls()
+            return
+        if self.mode == "work":
+            self.work_page_loaded = False
+            self.work_current = None
+            self.current = None
+            self.items = []
+            self.next_offset = None
+            self.listbox.delete(0, "end")
+            self.options.delete(0, "end")
+            self.show_detail("")
+            self.refresh_work_freshness()
+            def loaded_work(result):
+                self.offset = offset
+                self.next_offset = result["next_offset"]
+                self.items = result["items"]
+                self.work_page_loaded = True
+                self.list_title.set(("Completed " if self.work_completed else "Active ") + ("independent work" if self.work_independent else "shared work"))
+                for item in self.items:
+                    key = item.get("work_key") if self.work_independent else item.get("id")
+                    description = item.get("description") if self.work_independent else item.get("body")
+                    state = item.get("status") if item.get("status") is not None else "unknown"
+                    self.listbox.insert("end", f'{key}: {description} · {state}')
+                self.refresh_work_freshness()
+                self.status.set(f'{len(self.items)} work records on this page; pages can change')
+            if self.work_completed:
+                operation = {"op": "completed_work_page", "independent": self.work_independent, "offset": offset}
+            else:
+                operation = {"op": "independent_work_page" if self.work_independent else "shared_work_reports_page", "offset": offset}
+            self.submit(operation, loaded_work)
             return
         if self.mode == "agents":
             self.agent_page_loaded = False
@@ -628,7 +731,12 @@ class OperatorApp:
             self.save_answer_draft()
             self.current = None
             self.options.delete(0, "end")
-            if self.mode == "agents":
+            if self.mode == "work":
+                self.work_current = selected_item
+                self.show_detail(work_detail(selected_item, self.work_independent))
+                self.refresh_work_freshness()
+                self.status.set("Work status is reported; claims and reports have separate meanings")
+            elif self.mode == "agents":
                 self.agent_current = selected_item
                 status = selected_item.get("status") if selected_item.get("status") is not None else "unknown"
                 self.show_detail(f'Agent: {selected_item["agent"]}\n\nReported status:\n{status}\n\nReported time: {report_time(selected_item.get("reported_at"))}\n\nSelf-reported status does not establish connectivity or health.')
@@ -741,7 +849,14 @@ class OperatorApp:
     def open_project_decision(self):
         if self.busy or self.mode != "projects" or self.project_current is None:
             return
-        decision_id = self.project_current.get("pending_decision")
+        self.open_linked_decision(self.project_current.get("pending_decision"))
+
+    def open_work_decision(self):
+        if self.busy or self.mode != "work" or self.work_current is None:
+            return
+        self.open_linked_decision(self.work_current.get("pending_decision"))
+
+    def open_linked_decision(self, decision_id):
         if type(decision_id) is not int or decision_id <= 0:
             return
         self.save_answer_draft()
@@ -751,15 +866,15 @@ class OperatorApp:
             decisions = result.get("decisions", [])
             if not decisions or decisions[0].get("id") != decision_id:
                 self.show_detail("")
-                self.status.set("Linked decision unavailable; refresh project")
+                self.status.set("Linked decision unavailable; refresh source")
             elif ("answer" not in decisions[0] or not isinstance(decisions[0].get("request"), dict)
                   or not isinstance(decisions[0]["request"].get("question"), str)
                   or not isinstance(decisions[0]["request"].get("options"), list)):
                 self.show_detail("")
-                self.status.set("Invalid linked decision response; refresh project")
+                self.status.set("Invalid linked decision response; refresh source")
             elif decisions[0]["answer"] is not None:
                 self.show_detail(f"Decision #{decision_id} is no longer pending: {decisions[0]['answer']}")
-                self.status.set("Linked decision already resolved; refresh project")
+                self.status.set("Linked decision already resolved; refresh source")
             else:
                 self.show_decision(decisions[0])
         self.submit({"op": "history_page", "kind": "decision", "id": decision_id, "section": "decisions", "root_first": True}, loaded)
