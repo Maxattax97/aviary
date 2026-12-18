@@ -3630,3 +3630,7 @@ replace the pending live terminal and restart checks.
 ### Graphical instruction composition (SYS-012, SYS-086 / T-012, T-095)
 
 `python3 tests/operator_gui_message_search_unit.py` passed six display-free mocked checks, including default group and named targets, distinct new identities, unchanged retry and malformed receipt handling. Python syntax compilation passed. The extended real Tk/service test was not run because this execution denies loopback socket creation. Actual GUI, audience, dropped-acknowledgment, client restart, operator and remote acceptance remain open.
+
+### Graphical project discovery (SYS-145, SYS-156, SYS-157 / T-154, T-165, T-166)
+
+`python3 tests/operator_gui_message_search_unit.py` passed eight display-free mocked checks, including project result display, linked pending decision selection, and rejection of mismatched, resolved or malformed linked records. Python syntax compilation passed. The extended real Tk/service project scenario was not run because this execution denies loopback socket creation; visual layout, actual service navigation, remote and representative acceptance remain open.

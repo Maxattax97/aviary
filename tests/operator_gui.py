@@ -128,6 +128,29 @@ def main():
             wait(root, lambda: not app.busy and app.compose_retry is None)
             agent_inbox = service.call({"op": "inbox", "participant": "a"})["messages"]
             assert any(item["message"]["body"] == "Graphical direct instruction" and item["message"]["target"] == {"kind": "participant", "name": "a"} for item in agent_inbox)
+            project = {"op": "create_project", "id": "gui-project", "description": "Graphical project", "status": "blocked", "priority": 3}
+            service.call(project)
+            service.call({"op": "report_project_work", "identity": "gui-project-report", "project_id": "gui-project", "owners": ["a"], "author": "a", "update": "Waiting for approval", "result": "Artifact: result.tar"})
+            project_decision = service.call({"op": "submit_project_decision", "project_id": "gui-project", "request": {"identity": "gui-project-decision", "agent": "a", "question": "Approve project?", "options": ["yes"]}})["id"]
+            app.set_mode("projects")
+            wait(root, lambda: not app.busy and len(app.items) == 1)
+            app.listbox.selection_set(0)
+            app.select()
+            assert "Waiting for approval" in app.detail.get("1.0", "end")
+            assert "Artifact: result.tar" in app.detail.get("1.0", "end")
+            app.project_decision_button.invoke()
+            wait(root, lambda: not app.busy and app.current is not None)
+            assert app.current["id"] == project_decision
+            app.options.selection_set(0)
+            app.answer_button.invoke()
+            wait(root, lambda: not app.busy)
+            assert service.call({"op": "get", "id": project_decision})["answer"]["value"] == "yes"
+            service.call(dict(project, op="update_project", status="completed"))
+            app.project_toggle.invoke()
+            wait(root, lambda: not app.busy and len(app.items) == 1)
+            app.listbox.selection_set(0)
+            app.select()
+            assert "Artifact: result.tar" in app.detail.get("1.0", "end")
         finally:
             root.destroy()
     print("Graphical reference: list, context, explicit answer and refresh passed")

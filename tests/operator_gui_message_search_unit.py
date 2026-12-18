@@ -21,6 +21,10 @@ class MessageSearch(unittest.TestCase):
         app.reply_retry = None
         app.compose_retry = None
         app.message_current = None
+        app.project_current = None
+        app.show_completed_projects = False
+        app.list_title = Mock()
+        app.custom = Mock()
         app.reply_target = Mock()
         app.reply_text = Mock()
         app.message_query = "needle"
@@ -131,6 +135,39 @@ class MessageSearch(unittest.TestCase):
         self.assertIsNone(result)
         self.assertIn("invalid instruction receipt", error)
         self.assertTrue(sending)
+
+    def test_project_pages_show_results_and_linked_decision(self):
+        app = self.app()
+        app.mode = "projects"
+        project = {"id": "release", "description": "Ship", "status": "blocked", "priority": 4,
+                   "owners": ["agent"], "latest_update": "Waiting", "reported_at": 10,
+                   "final_result": "Artifact", "result_author": "agent", "decision_count": 1,
+                   "pending_decision": 7}
+        def submit(operation, callback):
+            if operation["op"] == "active_projects_page":
+                callback({"projects": [project], "next_offset": 1})
+            else:
+                self.assertEqual(operation["id"], 7)
+                callback({"decisions": [{"id": 7, "answer": None, "request": {"agent": "agent", "question": "Proceed?", "options": ["yes"]}}]})
+        app.submit = submit
+        app.load_page(0)
+        self.assertEqual(app.next_offset, 1)
+        app.select()
+        self.assertIn("Artifact", app.show_detail.call_args.args[0])
+        app.open_project_decision()
+        self.assertEqual(app.current["id"], 7)
+        self.assertIn("Proceed?", app.show_detail.call_args.args[0])
+
+    def test_resolved_or_wrong_link_never_becomes_answer_target(self):
+        app = self.app()
+        app.mode = "projects"
+        app.project_current = {"pending_decision": 7}
+        for result in ({"decisions": [{"id": 8, "answer": None}]},
+                       {"decisions": [{"id": 7, "answer": {"type": "custom", "value": "done"}, "request": {}}]},
+                       {"decisions": [{"id": 7, "request": {}}]}):
+            app.submit = lambda _op, callback, value=result: callback(value)
+            app.open_project_decision()
+            self.assertIsNone(app.current)
 
     def test_wrong_root_is_not_displayed(self):
         app = self.app()

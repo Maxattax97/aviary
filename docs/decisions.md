@@ -1434,3 +1434,11 @@ receipt locks the submitted fields and identity for unchanged retry or
 confirmed discard; its retry exists only in memory. Navigation preserves an
 unsent draft while the client remains open. These labels route but do not
 authenticate. Live GUI, operator and remote acceptance remain open.
+
+For SYS-145, SYS-156 and SYS-157 in the SYS-134 graphical reference, Projects
+loads bounded active or completed pages and displays the latest report, owners,
+result and linked pending decision. Opening a link reads the exact decision and
+refuses to enable answering when the returned ID differs, the response is
+invalid, or the decision is already answered. A pending read is a snapshot;
+the service remains authoritative at submission. Report times do not establish
+live presence. GUI, remote and representative acceptance remain open.

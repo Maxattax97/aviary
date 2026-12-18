@@ -10,6 +10,22 @@ from tkinter import messagebox, ttk
 from operator_client import Client
 
 
+def project_detail(project):
+    """Describe retained project state without inferring health or delivery."""
+    owners = project.get("owners")
+    return "\n\n".join([
+        f'Project: {project["id"]}', f'Description: {project["description"]}',
+        f'State: {project["status"]} · priority {project["priority"]}',
+        f'Owners: {", ".join(owners) if owners is not None else "unknown"}',
+        f'Latest update: {project.get("latest_update") if project.get("latest_update") is not None else "unreported"}',
+        f'Reported at (Unix seconds): {project.get("reported_at") if project.get("reported_at") is not None else "unknown"}',
+        f'Final result: {project.get("final_result") if project.get("final_result") is not None else "unreported"}',
+        f'Result author: {project.get("result_author") if project.get("result_author") is not None else "unknown"}',
+        f'Pending decision: {project.get("pending_decision") if project.get("pending_decision") is not None else "none reported"}',
+        f'Associated decisions: {project.get("decision_count", "unknown")}',
+    ])
+
+
 class OperatorApp:
     def __init__(self, root, address):
         self.root, self.address = root, address
@@ -25,6 +41,8 @@ class OperatorApp:
         self.reply_retry = None
         self.compose_retry = None
         self.message_current = None
+        self.project_current = None
+        self.show_completed_projects = False
         self.source_current = None
         root.title("Aviary reference operator")
         root.geometry("850x600")
@@ -38,6 +56,8 @@ class OperatorApp:
         self.waiting_button.pack(side="left")
         self.failures_button = ttk.Button(toolbar, text="Delivery failures", command=lambda: self.set_mode("failures"))
         self.failures_button.pack(side="left")
+        self.projects_button = ttk.Button(toolbar, text="Projects", command=lambda: self.set_mode("projects"))
+        self.projects_button.pack(side="left")
         self.compose_button = ttk.Button(toolbar, text="Compose", command=lambda: self.set_mode("compose"))
         self.compose_button.pack(side="left")
         self.messages_button = ttk.Button(toolbar, text="Find messages", command=lambda: self.set_mode("messages"))
@@ -59,6 +79,11 @@ class OperatorApp:
         self.search_button = ttk.Button(self.search_frame, text="Search", command=self.search_messages)
         self.search_button.pack(side="left")
         self.message_query = ""
+        self.project_frame = ttk.Frame(outer)
+        self.project_toggle = ttk.Button(self.project_frame, text="Show completed projects", command=self.toggle_projects)
+        self.project_toggle.pack(side="left")
+        self.project_decision_button = ttk.Button(self.project_frame, text="Open linked decision", command=self.open_project_decision)
+        self.project_decision_button.pack(side="left")
         self.compose_frame = ttk.Frame(outer)
         ttk.Label(self.compose_frame, text="New instruction — operator sender").pack(anchor="w")
         route = ttk.Frame(self.compose_frame)
@@ -184,6 +209,11 @@ class OperatorApp:
             self.compose_frame.pack_forget()
             if self.content.winfo_manager() != "pack":
                 self.content.pack(fill="both", expand=True, pady=8)
+        if self.mode == "projects":
+            if self.project_frame.winfo_manager() != "pack":
+                self.project_frame.pack(fill="x", before=self.content)
+        else:
+            self.project_frame.pack_forget()
         if self.mode == "messages":
             if not self.search_frame.winfo_ismapped():
                 self.search_frame.pack(fill="x", before=self.detail.master.master)
@@ -200,11 +230,14 @@ class OperatorApp:
         else:
             self.feedback_frame.pack_forget()
         locked = self.busy or self.unknown_id is not None or self.feedback_retry is not None or self.reply_retry is not None or self.compose_retry is not None
-        for widget in (self.decisions_button, self.waiting_button, self.failures_button, self.compose_button, self.messages_button, self.sources_button, self.listbox, self.options, self.custom, self.feedback_note, self.search_query, self.search_button):
+        for widget in (self.decisions_button, self.waiting_button, self.failures_button, self.projects_button, self.compose_button, self.messages_button, self.sources_button, self.listbox, self.options, self.custom, self.feedback_note, self.search_query, self.search_button):
             widget.configure(state="disabled" if locked else "normal")
         self.refresh_button.configure(state="normal" if not locked and self.mode != "compose" else "disabled")
         self.previous_button.configure(state="normal" if not locked and self.mode != "compose" and self.offset > 0 else "disabled")
         self.next_button.configure(state="normal" if not locked and self.mode != "compose" and self.next_offset is not None else "disabled")
+        self.project_toggle.configure(state="normal" if not locked and self.mode == "projects" else "disabled")
+        linked = self.project_current.get("pending_decision") if self.project_current else None
+        self.project_decision_button.configure(state="normal" if not locked and self.mode == "projects" and type(linked) is int and linked > 0 else "disabled")
         source_state = "normal" if not locked and self.mode == "sources" and self.source_current is not None else "disabled"
         self.mark_button.configure(state=source_state)
         self.clear_button.configure(state=source_state)
@@ -240,13 +273,14 @@ class OperatorApp:
             self.current = None
             self.source_current = None
             self.message_current = None
+            self.project_current = None
             self.offset = 0
             self.next_offset = None
             self.listbox.delete(0, "end")
             self.options.delete(0, "end")
             self.custom.delete(0, "end")
             self.show_detail("")
-            self.list_title.set({"decisions": "Pending decisions", "waiting": "Awaiting responses (not delivery failures)", "failures": "Reported delivery failures", "sources": "Source activity", "messages": "Retained messages"}[mode])
+            self.list_title.set({"decisions": "Pending decisions", "waiting": "Awaiting responses (not delivery failures)", "failures": "Reported delivery failures", "sources": "Source activity", "messages": "Retained messages", "projects": "Projects"}[mode])
             self.update_controls()
         if mode == "messages":
             if not self.message_query:
@@ -264,7 +298,31 @@ class OperatorApp:
         self.message_query = query
         self.load_page(0)
 
+    def toggle_projects(self):
+        if self.busy or self.mode != "projects":
+            return
+        self.show_completed_projects = not self.show_completed_projects
+        self.project_toggle.configure(text="Show active projects" if self.show_completed_projects else "Show completed projects")
+        self.load_page(0)
+
     def load_page(self, offset):
+        if self.mode == "projects":
+            def loaded_projects(result):
+                self.offset = offset
+                self.next_offset = result["next_offset"]
+                self.items = result["projects"]
+                self.current = None
+                self.project_current = None
+                self.listbox.delete(0, "end")
+                self.options.delete(0, "end")
+                self.show_detail("")
+                self.list_title.set("Completed projects" if self.show_completed_projects else "Active projects")
+                for item in self.items:
+                    self.listbox.insert("end", f'{item["priority"]} · {item["id"]}: {item["description"]} ({item["status"]})')
+                self.status.set(f'{len(self.items)} projects on this page; pages can change')
+            op = "completed_projects_page" if self.show_completed_projects else "active_projects_page"
+            self.submit({"op": op, "offset": offset}, loaded_projects)
+            return
         if self.mode == "messages":
             if not self.message_query:
                 self.status.set("Enter a query to search retained messages")
@@ -330,7 +388,11 @@ class OperatorApp:
         if self.mode != "decisions":
             self.current = None
             self.options.delete(0, "end")
-            if self.mode == "messages":
+            if self.mode == "projects":
+                self.project_current = selected_item
+                self.show_detail(project_detail(selected_item))
+                self.status.set("Project details; timestamps are reports, not live presence")
+            elif self.mode == "messages":
                 message_id = selected_item["id"]
                 self.message_current = None
                 self.show_detail("Loading selected message…")
@@ -375,6 +437,9 @@ class OperatorApp:
                 self.status.set("Notice is a participant report; it is not independently verified")
             self.update_controls()
             return
+        self.show_decision(selected_item)
+
+    def show_decision(self, selected_item):
         if self.current is None or self.current["id"] != selected_item["id"]:
             self.custom.delete(0, "end")
         self.current = selected_item
@@ -390,6 +455,31 @@ class OperatorApp:
             self.options.insert("end", f"{index}: {value}")
         self.status.set(f'Selected decision {self.current["id"]}; review before answering')
         self.update_controls()
+
+    def open_project_decision(self):
+        if self.busy or self.mode != "projects" or self.project_current is None:
+            return
+        decision_id = self.project_current.get("pending_decision")
+        if type(decision_id) is not int or decision_id <= 0:
+            return
+        self.current = None
+        self.show_detail(f"Loading linked decision #{decision_id}…")
+        def loaded(result):
+            decisions = result.get("decisions", [])
+            if not decisions or decisions[0].get("id") != decision_id:
+                self.show_detail("")
+                self.status.set("Linked decision unavailable; refresh project")
+            elif ("answer" not in decisions[0] or not isinstance(decisions[0].get("request"), dict)
+                  or not isinstance(decisions[0]["request"].get("question"), str)
+                  or not isinstance(decisions[0]["request"].get("options"), list)):
+                self.show_detail("")
+                self.status.set("Invalid linked decision response; refresh project")
+            elif decisions[0]["answer"] is not None:
+                self.show_detail(f"Decision #{decision_id} is no longer pending: {decisions[0]['answer']}")
+                self.status.set("Linked decision already resolved; refresh project")
+            else:
+                self.show_decision(decisions[0])
+        self.submit({"op": "history_page", "kind": "decision", "id": decision_id, "section": "decisions", "root_first": True}, loaded)
 
     def answer(self):
         selected = self.options.curselection()
