@@ -19,6 +19,7 @@ class MessageSearch(unittest.TestCase):
         app.unknown_id = None
         app.feedback_retry = None
         app.reply_retry = None
+        app.compose_retry = None
         app.message_current = None
         app.reply_target = Mock()
         app.reply_text = Mock()
@@ -82,10 +83,54 @@ class MessageSearch(unittest.TestCase):
                 self.target()
         with patch.object(operator_gui, "Client", return_value=client), patch.object(operator_gui.threading, "Thread", InlineThread):
             app.submit(operation, Mock(), replying=True)
-        _callback, result, error, _answering, _feedback, replying = app.events.get_nowait()
+        _callback, result, error, _answering, _feedback, replying, _sending = app.events.get_nowait()
         self.assertIsNone(result)
         self.assertIn("invalid reply receipt", error)
         self.assertTrue(replying)
+
+    def test_instruction_destinations_and_unchanged_retry(self):
+        app = self.app()
+        app.mode = "compose"
+        app.compose_channel = Mock()
+        app.compose_channel.get.return_value = "all"
+        app.compose_recipient = Mock()
+        app.compose_recipient.get.return_value = ""
+        app.compose_text = Mock()
+        app.compose_text.get.return_value = "First instruction"
+        calls = []
+        app.submit = lambda operation, callback, **kwargs: calls.append((operation.copy(), callback, kwargs))
+        app.send_instruction()
+        self.assertEqual(calls[0][0]["message"]["target"], {"kind": "group"})
+        self.assertEqual(calls[0][0]["message"]["channel"], "all")
+        app.compose_text.get.return_value = "Changed instruction"
+        app.retry_instruction()
+        self.assertEqual(calls[0][0], calls[1][0])
+        self.assertTrue(calls[1][2]["sending"])
+        calls[1][1]({"id": 10})
+        self.assertIsNone(app.compose_retry)
+        app.compose_recipient.get.return_value = "agent"
+        app.send_instruction()
+        self.assertEqual(calls[-1][0]["message"]["target"], {"kind": "participant", "name": "agent"})
+        self.assertNotEqual(calls[0][0]["message"]["identity"], calls[-1][0]["message"]["identity"])
+
+    def test_invalid_instruction_receipt_remains_unconfirmed(self):
+        app = self.app()
+        app.address = "unused"
+        app.events = queue.Queue()
+        client = Mock()
+        client.call.return_value = {"id": 1, "audience_size": 0}
+        operation = {"op": "send_message", "message": {"identity": "same", "sender": "operator", "channel": "all", "target": {"kind": "group"}, "body": "text"}}
+        class InlineThread:
+            def __init__(self, target, daemon):
+                self.target = target
+            def start(self):
+                self.target()
+        with patch.object(operator_gui, "Client", return_value=client), patch.object(operator_gui.threading, "Thread", InlineThread):
+            app.submit(operation, Mock(), sending=True)
+        _callback, result, error, _answering, _feedback, _replying, sending = app.events.get_nowait()
+        self.assertIsNone(result)
+        self.assertIn("invalid instruction receipt", error)
+        self.assertTrue(sending)
 
     def test_wrong_root_is_not_displayed(self):
         app = self.app()

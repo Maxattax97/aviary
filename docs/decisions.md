@@ -1426,3 +1426,11 @@ For SYS-114 and SYS-111, the optional `clarify` function-key binding replaces
 `C` in the decision view. The queue hint and help show the selected key;
 text editors and other views retain their existing input behavior. Configured
 keys share the existing uniqueness validation.
+
+For SYS-012, SYS-086 and the SYS-134 graphical reference, Compose defaults to
+the `all` channel and group target, with an optional exact participant target
+and editable channel. The send button is explicit. A failed or malformed
+receipt locks the submitted fields and identity for unchanged retry or
+confirmed discard; its retry exists only in memory. Navigation preserves an
+unsent draft while the client remains open. These labels route but do not
+authenticate. Live GUI, operator and remote acceptance remain open.

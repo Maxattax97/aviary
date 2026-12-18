@@ -23,6 +23,7 @@ class OperatorApp:
         self.unknown_id = None
         self.feedback_retry = None
         self.reply_retry = None
+        self.compose_retry = None
         self.message_current = None
         self.source_current = None
         root.title("Aviary reference operator")
@@ -37,6 +38,8 @@ class OperatorApp:
         self.waiting_button.pack(side="left")
         self.failures_button = ttk.Button(toolbar, text="Delivery failures", command=lambda: self.set_mode("failures"))
         self.failures_button.pack(side="left")
+        self.compose_button = ttk.Button(toolbar, text="Compose", command=lambda: self.set_mode("compose"))
+        self.compose_button.pack(side="left")
         self.messages_button = ttk.Button(toolbar, text="Find messages", command=lambda: self.set_mode("messages"))
         self.messages_button.pack(side="left")
         self.sources_button = ttk.Button(toolbar, text="Sources", command=lambda: self.set_mode("sources"))
@@ -48,7 +51,7 @@ class OperatorApp:
         self.next_button = ttk.Button(toolbar, text="Next page", command=self.next)
         self.next_button.pack(side="left")
         self.status = tk.StringVar(value="Loading pending decisions")
-        ttk.Label(toolbar, textvariable=self.status).pack(side="left", padx=10)
+        ttk.Label(outer, textvariable=self.status).pack(fill="x")
         self.search_frame = ttk.Frame(outer)
         ttk.Label(self.search_frame, text="Message text, sender or context:").pack(side="left")
         self.search_query = ttk.Entry(self.search_frame)
@@ -56,7 +59,30 @@ class OperatorApp:
         self.search_button = ttk.Button(self.search_frame, text="Search", command=self.search_messages)
         self.search_button.pack(side="left")
         self.message_query = ""
+        self.compose_frame = ttk.Frame(outer)
+        ttk.Label(self.compose_frame, text="New instruction — operator sender").pack(anchor="w")
+        route = ttk.Frame(self.compose_frame)
+        route.pack(fill="x")
+        ttk.Label(route, text="Channel:").pack(side="left")
+        self.compose_channel = ttk.Entry(route)
+        self.compose_channel.insert(0, "all")
+        self.compose_channel.pack(side="left", fill="x", expand=True)
+        ttk.Label(route, text="Recipient (blank = group):").pack(side="left")
+        self.compose_recipient = ttk.Entry(route)
+        self.compose_recipient.pack(side="left", fill="x", expand=True)
+        ttk.Label(self.compose_frame, text="Message text").pack(anchor="w")
+        self.compose_text = tk.Text(self.compose_frame, height=8, wrap="word")
+        self.compose_text.pack(fill="both", expand=True)
+        compose_actions = ttk.Frame(self.compose_frame)
+        compose_actions.pack(fill="x")
+        self.compose_send_button = ttk.Button(compose_actions, text="Send instruction", command=self.send_instruction)
+        self.compose_send_button.pack(side="left")
+        self.compose_retry_button = ttk.Button(compose_actions, text="Retry unchanged", command=self.retry_instruction)
+        self.compose_retry_button.pack(side="left")
+        self.compose_discard_button = ttk.Button(compose_actions, text="Discard retry", command=self.discard_instruction_retry)
+        self.compose_discard_button.pack(side="left")
         content = ttk.Panedwindow(outer, orient="horizontal")
+        self.content = content
         content.pack(fill="both", expand=True, pady=8)
         left = ttk.Frame(content)
         right = ttk.Frame(content)
@@ -105,7 +131,7 @@ class OperatorApp:
         self.root.after(50, self.process_events)
         self.refresh()
 
-    def submit(self, operation, callback, *, answering=False, feedback=False, replying=False):
+    def submit(self, operation, callback, *, answering=False, feedback=False, replying=False, sending=False):
         if self.busy:
             return
         self.busy = True
@@ -122,9 +148,11 @@ class OperatorApp:
                     raise RuntimeError("invalid feedback receipt")
                 if replying and (type(result.get("id")) is not int or result["id"] <= 0 or (type(result.get("request_id")) is not int or result["request_id"] != operation["reply"]["request_id"])):
                     raise RuntimeError("invalid reply receipt")
-                self.events.put((callback, result, None, answering, feedback, replying))
+                if sending and (type(result.get("id")) is not int or result["id"] <= 0 or ("audience_size" in result and (type(result["audience_size"]) is not int or result["audience_size"] <= 0)) or ("listener_presence" in result and result["listener_presence"] != "unknown")):
+                    raise RuntimeError("invalid instruction receipt")
+                self.events.put((callback, result, None, answering, feedback, replying, sending))
             except Exception as exc:
-                self.events.put((callback, None, str(exc), answering, feedback, replying))
+                self.events.put((callback, None, str(exc), answering, feedback, replying, sending))
             finally:
                 if client is not None:
                     client.close()
@@ -133,13 +161,13 @@ class OperatorApp:
     def process_events(self):
         try:
             while True:
-                callback, result, error, answering, feedback, replying = self.events.get_nowait()
+                callback, result, error, answering, feedback, replying, sending = self.events.get_nowait()
                 self.busy = False
                 self.update_controls()
                 if error:
                     if answering:
                         self.unknown_id = self.current["id"]
-                    self.status.set(("Answer outcome may be unknown; check status before retrying: " if answering else "Feedback outcome may be unknown; retry unchanged: " if feedback else "Reply outcome may be unknown; retry unchanged: " if replying else "Request failed: ") + error)
+                    self.status.set(("Answer outcome may be unknown; check status before retrying: " if answering else "Feedback outcome may be unknown; retry unchanged: " if feedback else "Reply outcome may be unknown; retry unchanged: " if replying else "Instruction outcome may be unknown; retry unchanged: " if sending else "Request failed: ") + error)
                 else:
                     callback(result)
                 self.update_controls()
@@ -148,6 +176,14 @@ class OperatorApp:
         self.root.after(50, self.process_events)
 
     def update_controls(self):
+        if self.mode == "compose":
+            self.content.pack_forget()
+            if self.compose_frame.winfo_manager() != "pack":
+                self.compose_frame.pack(fill="both", expand=True, pady=8)
+        else:
+            self.compose_frame.pack_forget()
+            if self.content.winfo_manager() != "pack":
+                self.content.pack(fill="both", expand=True, pady=8)
         if self.mode == "messages":
             if not self.search_frame.winfo_ismapped():
                 self.search_frame.pack(fill="x", before=self.detail.master.master)
@@ -163,11 +199,12 @@ class OperatorApp:
                 self.feedback_frame.pack(fill="x")
         else:
             self.feedback_frame.pack_forget()
-        locked = self.busy or self.unknown_id is not None or self.feedback_retry is not None or self.reply_retry is not None
-        for widget in (self.decisions_button, self.waiting_button, self.failures_button, self.messages_button, self.sources_button, self.refresh_button, self.listbox, self.options, self.custom, self.feedback_note, self.search_query, self.search_button):
+        locked = self.busy or self.unknown_id is not None or self.feedback_retry is not None or self.reply_retry is not None or self.compose_retry is not None
+        for widget in (self.decisions_button, self.waiting_button, self.failures_button, self.compose_button, self.messages_button, self.sources_button, self.listbox, self.options, self.custom, self.feedback_note, self.search_query, self.search_button):
             widget.configure(state="disabled" if locked else "normal")
-        self.previous_button.configure(state="normal" if not locked and self.offset > 0 else "disabled")
-        self.next_button.configure(state="normal" if not locked and self.next_offset is not None else "disabled")
+        self.refresh_button.configure(state="normal" if not locked and self.mode != "compose" else "disabled")
+        self.previous_button.configure(state="normal" if not locked and self.mode != "compose" and self.offset > 0 else "disabled")
+        self.next_button.configure(state="normal" if not locked and self.mode != "compose" and self.next_offset is not None else "disabled")
         source_state = "normal" if not locked and self.mode == "sources" and self.source_current is not None else "disabled"
         self.mark_button.configure(state=source_state)
         self.clear_button.configure(state=source_state)
@@ -177,13 +214,25 @@ class OperatorApp:
         self.reply_button.configure(state="normal" if reply_ready else "disabled")
         self.retry_reply_button.configure(state="normal" if not self.busy and self.reply_retry is not None else "disabled")
         self.discard_reply_button.configure(state="normal" if not self.busy and self.reply_retry is not None else "disabled")
+        compose_ready = not locked and self.mode == "compose"
+        for widget in (self.compose_channel, self.compose_recipient, self.compose_text, self.compose_send_button):
+            widget.configure(state="normal" if compose_ready else "disabled")
+        self.compose_retry_button.configure(state="normal" if not self.busy and self.compose_retry is not None else "disabled")
+        self.compose_discard_button.configure(state="normal" if not self.busy and self.compose_retry is not None else "disabled")
         self.check_button.configure(state="normal" if not self.busy and self.unknown_id is not None else "disabled")
         state = "normal" if not locked and self.current is not None else "disabled"
         self.answer_button.configure(state=state)
         self.custom_button.configure(state=state)
 
     def set_mode(self, mode):
-        if self.busy or self.unknown_id is not None or self.feedback_retry is not None or self.reply_retry is not None:
+        if self.busy or self.unknown_id is not None or self.feedback_retry is not None or self.reply_retry is not None or self.compose_retry is not None:
+            return
+        if mode == "compose":
+            self.mode = mode
+            self.current = None
+            self.message_current = None
+            self.update_controls()
+            self.status.set("Review channel and destination before sending")
             return
         if self.mode != mode:
             self.mode = mode
@@ -256,10 +305,11 @@ class OperatorApp:
         self.submit({"op": op, "offset": offset}, loaded)
 
     def refresh(self):
-        self.load_page(0)
+        if self.mode != "compose":
+            self.load_page(0)
 
     def next(self):
-        if self.next_offset is not None:
+        if self.mode != "compose" and self.next_offset is not None:
             self.load_page(self.next_offset)
 
     def previous(self):
@@ -354,6 +404,37 @@ class OperatorApp:
             self.status.set("Select a decision and enter a custom answer first")
             return
         self.send_answer({"op": "answer_custom", "id": self.current["id"], "value": value})
+
+    def send_instruction(self):
+        if self.busy or self.compose_retry is not None or self.mode != "compose":
+            return
+        channel, recipient = self.compose_channel.get(), self.compose_recipient.get()
+        body = self.compose_text.get("1.0", "end-1c")
+        if not channel.strip() or not body.strip() or (recipient and not recipient.strip()):
+            self.status.set("Enter a channel, message and valid recipient")
+            return
+        target = {"kind": "participant", "name": recipient} if recipient else {"kind": "group"}
+        self.compose_retry = {"op": "send_message", "message": {"identity": uuid.uuid4().hex,
+                              "channel": channel, "sender": "operator", "target": target, "body": body}}
+        self.retry_instruction()
+
+    def retry_instruction(self):
+        if self.compose_retry is None or self.busy:
+            return
+        def accepted(result):
+            self.compose_retry = None
+            self.compose_text.configure(state="normal")
+            self.compose_text.delete("1.0", "end")
+            self.status.set(f'Instruction {result["id"]} accepted; recipient reading is not confirmed')
+        self.submit(self.compose_retry, accepted, sending=True)
+
+    def discard_instruction_retry(self):
+        if self.busy or self.compose_retry is None:
+            return
+        if messagebox.askyesno("Discard instruction retry?", "The instruction may already have been accepted. Discard the retained retry identity?", parent=self.root):
+            self.compose_retry = None
+            self.status.set("Instruction outcome may still be unknown; inspect history before sending again")
+            self.update_controls()
 
     def send_message_reply(self):
         if self.busy or self.reply_retry is not None or self.message_current is None:

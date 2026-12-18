@@ -3626,3 +3626,7 @@ replace the pending live terminal and restart checks.
 `python3 tests/operator_gui_message_search_unit.py` passed four display-free mocked checks, including unchanged reply identity/body across retry and rejection of a mismatched reply receipt. Python syntax compilation passed. The expanded Tk/service scenario was not run because this execution denies loopback socket creation. Actual GUI behavior, delivery and retry across service or client restart, operator and remote acceptance remain open.
 
 `cargo test --locked proposal_editor_operation_round_trips_through_storage --bin aviary` passed an offline cross-layer workflow: edit and review a proposal in terminal state, submit the generated operation to SQLite storage, inspect the recipient inbox and source link, answer the original, and retry the same proposal. It does not exercise the transport, a real terminal, service restart, an external editor or a representative operator; T-120 remains OPEN.
+
+### Graphical instruction composition (SYS-012, SYS-086 / T-012, T-095)
+
+`python3 tests/operator_gui_message_search_unit.py` passed six display-free mocked checks, including default group and named targets, distinct new identities, unchanged retry and malformed receipt handling. Python syntax compilation passed. The extended real Tk/service test was not run because this execution denies loopback socket creation. Actual GUI, audience, dropped-acknowledgment, client restart, operator and remote acceptance remain open.

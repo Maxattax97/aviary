@@ -116,6 +116,18 @@ def main():
             response = service.call({"op": "get_message_response", "id": message_id})["response"]
             assert response["message"]["body"] == "Graphical response"
             assert "does not mark" in app.status.get()
+            app.set_mode("compose")
+            app.compose_text.insert("1.0", "Graphical group instruction")
+            app.compose_send_button.invoke()
+            wait(root, lambda: not app.busy and app.compose_retry is None)
+            agent_inbox = service.call({"op": "inbox", "participant": "a"})["messages"]
+            assert any(item["message"]["body"] == "Graphical group instruction" and item["message"]["target"]["kind"] == "group" for item in agent_inbox)
+            app.compose_recipient.insert(0, "a")
+            app.compose_text.insert("1.0", "Graphical direct instruction")
+            app.compose_send_button.invoke()
+            wait(root, lambda: not app.busy and app.compose_retry is None)
+            agent_inbox = service.call({"op": "inbox", "participant": "a"})["messages"]
+            assert any(item["message"]["body"] == "Graphical direct instruction" and item["message"]["target"] == {"kind": "participant", "name": "a"} for item in agent_inbox)
         finally:
             root.destroy()
     print("Graphical reference: list, context, explicit answer and refresh passed")
