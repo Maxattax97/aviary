@@ -3708,3 +3708,7 @@ replace the pending live terminal and restart checks.
 ### Graphical message response reconciliation (SYS-132, SYS-151 / T-141, T-160)
 
 `python3 tests/operator_gui_message_search_unit.py` passed 44 display-free mocked checks, including absent and recorded responses, retained original context, mismatched response ID and stale selection. Python syntax compilation passed. The extended Tk/service check before and after a reply remains unrun because displays and loopback sockets are unavailable; live GUI, remote and representative acceptance remain open.
+
+### Recipient proposal inspection (SYS-111 / T-120)
+
+`cargo test --locked --bin aviary proposal::tests -- --test-threads=1` passed two offline checks: malformed or misaddressed proposals and incorrect source links are rejected, while a retained proposal and linked source can be inspected and replied to without answering the original decision. CLI argument parsing is covered by the binary suite. Live transport, terminal end-to-end, remote and representative acceptance remain open because loopback is unavailable in this execution.

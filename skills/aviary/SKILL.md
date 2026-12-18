@@ -117,9 +117,19 @@ identical retry or history lookup.
 A linked decision revision proposal arrives as a reply-expecting inbox message
 whose body starts with `Aviary decision revision proposal v1:` and a newline,
 followed by JSON containing the proposed fields. Use `get_followup` on the
-message ID to inspect its source decision. Treat it as a proposal, not a changed
-or answered decision; its marker and participant labels are not authentication.
-See the CLI reference for its operation and retry contract.
+message ID to inspect its source decision. With the ID obtained from your inbox,
+inspect the retained proposal and its decision link with:
+
+```sh
+aviary inspect-proposal "$AVIARY_ADDR" "$AVIARY_AGENT" "$AVIARY_MESSAGE_ID"
+```
+
+The JSON output contains `message_id`, `decision_id` and the proposed fields.
+It verifies the retained target, proposal shape and source link; it does not
+change or answer the original. To acknowledge or discuss the proposal, send a
+`reply_message` using the message ID, your participant label and a fresh stable
+reply identity. The marker and participant labels are not authentication.
+See the CLI reference for the operation and retry contract.
 
 For an outbound communication that must survive service unavailability, use
 `aviary outbox-stage FILE ADDRESS JSON` before sending, then

@@ -1574,3 +1574,9 @@ correlated response for a selected reply-expecting message without changing
 its state. It retains the original message context and validates the returned
 request ID. An absent response is a snapshot, not a delivery-failure finding.
 Live GUI, remote and representative acceptance remain open.
+
+For SYS-111, the portable `inspect-proposal` command reads the retained
+message by ID, checks the participant target, version marker and complete
+proposal fields, then validates the linked decision source. It does not change
+the source or send a response. The marker and labels do not authenticate the
+sender; a compatible service and trusted network remain necessary.

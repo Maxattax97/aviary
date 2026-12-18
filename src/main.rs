@@ -6,6 +6,7 @@ mod error;
 mod keybindings;
 mod network;
 mod outbox;
+mod proposal;
 mod protocol;
 mod startup;
 mod storage;
@@ -76,6 +77,12 @@ enum Command {
     },
     /// Retry a retained message against its original service.
     OutboxSend { path: std::path::PathBuf },
+    /// Inspect a retained linked revision proposal for a participant.
+    InspectProposal {
+        address: String,
+        participant: String,
+        id: i64,
+    },
     /// Wait for a decision.
     Wait {
         address: String,
@@ -174,6 +181,39 @@ impl Command {
             }
             Self::OutboxSend { path } => {
                 println!("{}", outbox::send(path).await?);
+                Ok(())
+            }
+            Self::InspectProposal {
+                address,
+                participant,
+                id,
+            } => {
+                if id <= 0 {
+                    return Err(AppError::InvalidRequest);
+                }
+                let history = network::call(
+                    &address,
+                    &Operation::HistoryPage {
+                        kind: protocol::HistoryKind::Message,
+                        id,
+                        section: protocol::HistorySection::Messages,
+                        offset: 0,
+                        root_first: true,
+                    },
+                )
+                .await?;
+                let item = history
+                    .get("messages")
+                    .and_then(serde_json::Value::as_array)
+                    .and_then(|messages| messages.first())
+                    .ok_or(AppError::InvalidFrame)?;
+                let item: protocol::InboxItem = serde_json::from_value(item.clone())?;
+                if item.id != id {
+                    return Err(AppError::InvalidFrame);
+                }
+                let (id, proposal) = proposal::parse(item, &participant)?;
+                let source = network::call(&address, &Operation::GetFollowup { id }).await?;
+                println!("{}", proposal::with_source(id, proposal, &source)?);
                 Ok(())
             }
             Self::JoinAll {
@@ -289,6 +329,20 @@ mod tests {
         let cli =
             Cli::try_parse_from(["aviary", "call", DEFAULT_ADDRESS, "-"]).expect("stdin operation");
         assert!(matches!(cli.command, Command::Call { operation, .. } if operation == "-"));
+        let cli =
+            Cli::try_parse_from(["aviary", "inspect-proposal", DEFAULT_ADDRESS, "agent", "7"])
+                .expect("proposal arguments");
+        assert!(
+            matches!(cli.command, Command::InspectProposal { participant, id: 7, .. } if participant == "agent")
+        );
+        assert!(Cli::try_parse_from([
+            "aviary",
+            "inspect-proposal",
+            DEFAULT_ADDRESS,
+            "agent",
+            "bad"
+        ])
+        .is_err());
         assert!(Cli::try_parse_from(["aviary", "wait", DEFAULT_ADDRESS, "bad"]).is_err());
         assert!(Cli::try_parse_from(["aviary", "tui", DEFAULT_ADDRESS, "extra"]).is_err());
         let cli = Cli::try_parse_from(["aviary", "tui"]).expect("automatic local terminal");

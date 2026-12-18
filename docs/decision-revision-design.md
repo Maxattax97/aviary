@@ -1,6 +1,6 @@
 # Pending decision revision proposal (L-02)
 
-Status: service operation and terminal editor implemented provisionally; live
+Status: service operation, terminal editor and recipient inspection command implemented provisionally; live
 acceptance remains open. SYS-111 allows an operator
 to propose a revision linked to a pending decision. Existing clarification is a
 reply-expecting linked message; it does not change the submitted request.
@@ -40,8 +40,9 @@ proposal and its source association.
 The service operation stores a version-marked JSON object in a linked,
 reply-expecting message, using the existing inbox and history links. Older clients
 must continue to see the original request and its existing answer semantics.
-They may not understand proposals, so upgrade order and capability detection
-must make that limitation visible. The design does not authorize direct edits
+They may not understand proposals. The recipient can use `inspect-proposal`
+to validate the retained message target and fields and recover its source link;
+it requires a compatible service and does not authenticate routing labels. The design does not authorize direct edits
 or claim that the recipient read, accepted or acted on a proposal.
 
 ## Verification before integration
