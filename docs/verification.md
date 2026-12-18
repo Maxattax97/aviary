@@ -3678,3 +3678,5 @@ replace the pending live terminal and restart checks.
 ### Graphical claim-policy control (SYS-093 / T-102)
 
 `python3 tests/operator_gui_message_search_unit.py` passed 30 display-free mocked checks, including prerequisite reads, canceled or stale confirmation, mismatched receipts, unconfirmed-write locking and explicit release. Python syntax compilation passed. The extended real Tk/service policy scenario was not run because loopback sockets and configured and virtual displays are unavailable. Live policy changes, existing-item snapshots, concurrent writers, remote and representative acceptance remain open.
+
+`cargo test --locked retained_revision_proposal_recovers_same_message_after_answer_and_reopen --bin aviary` passed an offline outbox/storage check: the proposal file retained its exact structured payload with owner-only permissions, storage returned the same linked message on retry after answer and reopen, and an invalid proposal was not staged. This does not execute network outbox delivery, a live service restart or operator acceptance; T-120 remains OPEN.

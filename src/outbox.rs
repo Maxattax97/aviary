@@ -608,6 +608,72 @@ mod tests {
     use super::*;
 
     #[tokio::test]
+    async fn retained_revision_proposal_recovers_same_message_after_answer_and_reopen(
+    ) -> std::result::Result<(), Box<dyn std::error::Error>> {
+        let directory =
+            std::env::temp_dir().join(format!("aviary-outbox-proposal-{}", std::process::id()));
+        fs::create_dir_all(&directory)?;
+        let path = directory.join("proposal.json");
+        let database_path = directory.join("state.sqlite");
+        let database = database_path.to_str().ok_or("database path")?;
+        let storage = crate::storage::Storage::open(database).await?;
+        storage
+            .handle(serde_json::from_value(
+                json!({"op":"join_all","participant":"agent"}),
+            )?)
+            .await?;
+        let decision = storage.handle(serde_json::from_value(json!({"op":"submit","request":{"identity":"outbox-root","agent":"agent","question":"Original?","options":["yes"]}}))?).await?["id"].as_i64().ok_or("decision id")?;
+        let operation: Operation = serde_json::from_value(
+            json!({"op":"propose_decision_revision","identity":"retained-proposal","decision_id":decision,"recipient":"agent","proposal":{"question":"Revised? 鳥\nNext line","explanation":null,"context":"context","action_detail":null,"options":["yes","no"],"recommendation":1,"reason":"review"}}),
+        )?;
+        let expected = serde_json::to_value(&operation)?;
+        let staged = stage(&path, "127.0.0.1:7432".into(), operation)?;
+        assert_eq!(staged["acceptance"], "unknown");
+        let bytes = fs::read(&path)?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(fs::metadata(&path)?.permissions().mode() & 0o777, 0o600);
+        }
+        let entry: Entry = serde_json::from_slice(&bytes)?;
+        assert_eq!(serde_json::to_value(&entry.operation)?, expected);
+        let first = storage.handle(entry.operation).await?;
+        let id = first["id"].as_i64().ok_or("message id")?;
+        storage
+            .handle(serde_json::from_value(
+                json!({"op":"answer","id":decision,"index":0}),
+            )?)
+            .await?;
+        drop(storage);
+        let reopened = crate::storage::Storage::open(database).await?;
+        let retry: Entry = serde_json::from_slice(&fs::read(&path)?)?;
+        assert_eq!(reopened.handle(retry.operation).await?["id"], id);
+        assert_eq!(
+            reopened
+                .handle(serde_json::from_value(
+                    json!({"op":"get_followup","id":id})
+                )?)
+                .await?["source"]["id"],
+            decision
+        );
+        assert_eq!(fs::read(&path)?, bytes);
+        let mut invalid = expected;
+        invalid["identity"] = json!("invalid-proposal");
+        invalid["proposal"]["recommendation"] = json!(9);
+        let bad_path = directory.join("invalid.json");
+        assert!(stage(
+            &bad_path,
+            "127.0.0.1:7432".into(),
+            serde_json::from_value(invalid)?
+        )
+        .is_err());
+        assert!(!bad_path.exists());
+        drop(reopened);
+        fs::remove_dir_all(directory)?;
+        Ok(())
+    }
+
+    #[tokio::test]
     async fn retained_source_feedback_retry_does_not_replace_newer_feedback(
     ) -> std::result::Result<(), Box<dyn std::error::Error>> {
         let directory =
