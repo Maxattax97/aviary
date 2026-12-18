@@ -111,6 +111,8 @@ class OperatorApp:
         self.project_edit_valid = False
         self.project_update_unknown = False
         self.project_edit_drafts = {}
+        self.project_create_operation = None
+        self.project_create_valid = True
         self.agent_current = None
         self.agent_page_loaded = False
         self.work_current = None
@@ -224,6 +226,8 @@ class OperatorApp:
         self.project_toggle.pack(side="left")
         self.project_decision_button = ttk.Button(self.project_frame, text="Open linked decision", command=self.open_project_decision)
         self.project_decision_button.pack(side="left")
+        self.project_create_button = ttk.Button(self.project_frame, text="New project", command=self.begin_project_create)
+        self.project_create_button.pack(side="left")
         self.project_edit_button = ttk.Button(self.project_frame, text="Edit project", command=self.begin_project_edit)
         self.project_edit_button.pack(side="left")
         self.project_reply_update_button = ttk.Button(self.project_frame, text="Reply to update", command=lambda: self.start_project_reply(False))
@@ -262,6 +266,42 @@ class OperatorApp:
         self.project_reedit_button.pack(side="left")
         self.project_release_button = ttk.Button(project_actions, text="Release uncertain lock", command=self.release_project_update_lock)
         self.project_release_button.pack(side="left")
+        self.project_create_frame = ttk.Frame(outer)
+        ttk.Label(self.project_create_frame, text="New project — choose a stable ID").pack(anchor="w")
+        ttk.Label(self.project_create_frame, text="Project ID (up to 128 UTF-8 bytes)").pack(anchor="w")
+        self.project_create_id = ttk.Entry(self.project_create_frame)
+        self.project_create_id.pack(fill="x")
+        ttk.Label(self.project_create_frame, text="Description").pack(anchor="w")
+        self.project_create_description = tk.Text(self.project_create_frame, height=4, wrap="word")
+        self.project_create_description.pack(fill="x")
+        create_fields = ttk.Frame(self.project_create_frame)
+        create_fields.pack(fill="x")
+        ttk.Label(create_fields, text="Status:").pack(side="left")
+        self.project_create_status = ttk.Combobox(create_fields, values=("in_progress", "blocked", "completed"), state="readonly")
+        self.project_create_status.set("in_progress")
+        self.project_create_status.pack(side="left")
+        ttk.Label(create_fields, text="Priority (0–5):").pack(side="left")
+        self.project_create_priority = ttk.Combobox(create_fields, values=tuple(str(n) for n in range(6)), state="readonly")
+        self.project_create_priority.set("0")
+        self.project_create_priority.pack(side="left")
+        ttk.Label(self.project_create_frame, text="Full project review (scroll before confirming)").pack(anchor="w")
+        create_review = ttk.Frame(self.project_create_frame)
+        create_review.pack(fill="both", expand=True)
+        self.project_create_review = tk.Text(create_review, height=8, wrap="word", state="disabled")
+        create_scroll = ttk.Scrollbar(create_review, orient="vertical", command=self.project_create_review.yview)
+        self.project_create_review.configure(yscrollcommand=create_scroll.set)
+        create_scroll.pack(side="right", fill="y")
+        self.project_create_review.pack(side="left", fill="both", expand=True)
+        create_actions = ttk.Frame(self.project_create_frame)
+        create_actions.pack(fill="x")
+        self.project_create_prepare = ttk.Button(create_actions, text="Review project", command=self.prepare_project_create)
+        self.project_create_prepare.pack(side="left")
+        self.project_create_confirm = ttk.Button(create_actions, text="Create project", command=self.confirm_project_create)
+        self.project_create_confirm.pack(side="left")
+        self.project_create_reedit = ttk.Button(create_actions, text="Edit again", command=self.reedit_project_create)
+        self.project_create_reedit.pack(side="left")
+        self.project_create_release = ttk.Button(create_actions, text="Release uncertain lock", command=self.release_project_create_lock)
+        self.project_create_release.pack(side="left")
         self.compose_frame = ttk.Frame(outer)
         ttk.Label(self.compose_frame, text="New instruction — operator sender").pack(anchor="w")
         route = ttk.Frame(self.compose_frame)
@@ -380,8 +420,11 @@ class OperatorApp:
                     raise RuntimeError("invalid claim recovery receipt")
                 if policy_setting and result.get("policy") != operation["policy"]:
                     raise RuntimeError("invalid policy receipt")
-                if project_updating and (result.get("id") != operation["id"] or result.get("compared") is not True or any(result.get(k) != v or type(result.get(k)) is not type(v) for k, v in operation["replacement"].items())):
-                    raise RuntimeError("invalid project update receipt")
+                if project_updating:
+                    creating = operation["op"] == "create_project"
+                    fields = {key: operation[key] for key in ("id", "description", "status", "priority")} if creating else {"id": operation["id"], **operation["replacement"]}
+                    if (not creating and result.get("compared") is not True) or any(result.get(k) != v or type(result.get(k)) is not type(v) for k, v in fields.items()):
+                        raise RuntimeError("invalid project write receipt")
                 self.events.put((callback, result, None, answering, feedback, replying, sending, recovering, policy_setting, policy_reading, project_updating))
             except Exception as exc:
                 self.events.put((callback, None, str(exc), answering, feedback, replying, sending, recovering, policy_setting, policy_reading, project_updating))
@@ -408,7 +451,7 @@ class OperatorApp:
                         self.policy_label.set("Policy unavailable; check again")
                     if project_updating:
                         self.project_update_unknown = True
-                    self.status.set(("Answer outcome may be unknown; check status before retrying: " if answering else "Feedback outcome may be unknown; retry unchanged: " if feedback else "Reply outcome may be unknown; retry unchanged: " if replying else "Submission outcome may be unknown; retry unchanged: " if sending else "Claim recovery outcome may be unknown; retry unchanged: " if recovering else "Policy write may be unconfirmed; check before acting: " if policy_setting else "Project update may be unconfirmed; inspect before another action: " if project_updating else "Request failed: ") + error)
+                    self.status.set(("Answer outcome may be unknown; check status before retrying: " if answering else "Feedback outcome may be unknown; retry unchanged: " if feedback else "Reply outcome may be unknown; retry unchanged: " if replying else "Submission outcome may be unknown; retry unchanged: " if sending else "Claim recovery outcome may be unknown; retry unchanged: " if recovering else "Policy write may be unconfirmed; check before acting: " if policy_setting else "Project write may be unconfirmed; inspect before another action: " if project_updating else "Request failed: ") + error)
                 else:
                     callback(result)
                 self.update_controls()
@@ -417,9 +460,9 @@ class OperatorApp:
         self.root.after(50, self.process_events)
 
     def update_controls(self):
-        if self.mode in ("compose", "compose_work", "policy", "project_edit"):
+        if self.mode in ("compose", "compose_work", "policy", "project_edit", "project_create"):
             self.content.pack_forget()
-            frames = {"compose": self.compose_frame, "compose_work": self.shared_compose_frame, "policy": self.policy_frame, "project_edit": self.project_edit_frame}
+            frames = {"compose": self.compose_frame, "compose_work": self.shared_compose_frame, "policy": self.policy_frame, "project_edit": self.project_edit_frame, "project_create": self.project_create_frame}
             for name, candidate in frames.items():
                 if name != self.mode:
                     candidate.pack_forget()
@@ -431,6 +474,7 @@ class OperatorApp:
             self.shared_compose_frame.pack_forget()
             self.policy_frame.pack_forget()
             self.project_edit_frame.pack_forget()
+            self.project_create_frame.pack_forget()
             if self.content.winfo_manager() != "pack":
                 self.content.pack(fill="both", expand=True, pady=8)
         if self.mode == "claims":
@@ -485,9 +529,9 @@ class OperatorApp:
         locked = self.busy or self.unknown_id is not None or self.feedback_retry is not None or self.reply_retry is not None or self.compose_retry is not None or self.claim_retry is not None or self.policy_unknown or self.project_update_unknown
         for widget in (self.decisions_button, self.waiting_button, self.failures_button, self.drafts_button, self.agents_button, self.work_button, self.projects_button, self.compose_button, self.messages_button, self.sources_button, self.listbox, self.options, self.custom, self.feedback_note, self.search_query, self.search_button):
             widget.configure(state="disabled" if locked else "normal")
-        self.refresh_button.configure(state="normal" if not locked and self.mode not in ("compose", "compose_work", "policy", "project_edit") else "disabled")
-        self.previous_button.configure(state="normal" if not locked and self.mode not in ("compose", "compose_work", "policy", "project_edit") and self.offset > 0 else "disabled")
-        self.next_button.configure(state="normal" if not locked and self.mode not in ("compose", "compose_work", "policy", "project_edit") and self.next_offset is not None else "disabled")
+        self.refresh_button.configure(state="normal" if not locked and self.mode not in ("compose", "compose_work", "policy", "project_edit", "project_create") else "disabled")
+        self.previous_button.configure(state="normal" if not locked and self.mode not in ("compose", "compose_work", "policy", "project_edit", "project_create") and self.offset > 0 else "disabled")
+        self.next_button.configure(state="normal" if not locked and self.mode not in ("compose", "compose_work", "policy", "project_edit", "project_create") and self.next_offset is not None else "disabled")
         self.discard_answer_draft_button.configure(state="normal" if not locked and self.mode == "drafts" and bool(self.listbox.curselection()) else "disabled")
         self.work_kind_button.configure(state="normal" if not locked and self.mode == "work" else "disabled")
         self.work_submit_button.configure(state="normal" if not locked and self.mode == "work" else "disabled")
@@ -507,6 +551,7 @@ class OperatorApp:
         self.retry_claim_button.configure(state="normal" if not self.busy and self.claim_retry is not None else "disabled")
         self.discard_claim_button.configure(state="normal" if not self.busy and self.claim_retry is not None else "disabled")
         self.project_toggle.configure(state="normal" if not locked and self.mode == "projects" else "disabled")
+        self.project_create_button.configure(state="normal" if not locked and self.mode == "projects" else "disabled")
         self.project_edit_button.configure(state="normal" if not locked and self.mode == "projects" and self.project_current is not None else "disabled")
         editing = not locked and self.mode == "project_edit" and self.project_edit_valid and self.project_edit_operation is None
         self.project_edit_description.configure(state="normal" if editing else "disabled")
@@ -517,6 +562,16 @@ class OperatorApp:
         self.project_confirm_button.configure(state="normal" if prepared else "disabled")
         self.project_reedit_button.configure(state="normal" if prepared else "disabled")
         self.project_release_button.configure(state="normal" if not self.busy and self.mode == "project_edit" and self.project_update_unknown else "disabled")
+        creating = not locked and self.mode == "project_create" and self.project_create_valid and self.project_create_operation is None
+        for widget in (self.project_create_id, self.project_create_description):
+            widget.configure(state="normal" if creating else "disabled")
+        for widget in (self.project_create_status, self.project_create_priority):
+            widget.configure(state="readonly" if creating else "disabled")
+        self.project_create_prepare.configure(state="normal" if creating else "disabled")
+        create_prepared = not locked and self.mode == "project_create" and self.project_create_valid and self.project_create_operation is not None
+        self.project_create_confirm.configure(state="normal" if create_prepared else "disabled")
+        self.project_create_reedit.configure(state="normal" if create_prepared else "disabled")
+        self.project_create_release.configure(state="normal" if not self.busy and self.mode == "project_create" and self.project_update_unknown else "disabled")
         for widget in (self.project_search_entry, self.project_search_button, self.project_clear_button):
             widget.configure(state="normal" if not locked and self.mode == "projects" else "disabled")
         linked = self.project_current.get("pending_decision") if self.project_current else None
@@ -952,11 +1007,11 @@ class OperatorApp:
         self.submit({"op": op, "offset": offset}, loaded)
 
     def refresh(self):
-        if self.mode not in ("compose", "compose_work", "policy", "project_edit"):
+        if self.mode not in ("compose", "compose_work", "policy", "project_edit", "project_create"):
             self.load_page(0)
 
     def next(self):
-        if self.mode not in ("compose", "compose_work", "policy", "project_edit") and self.next_offset is not None:
+        if self.mode not in ("compose", "compose_work", "policy", "project_edit", "project_create") and self.next_offset is not None:
             self.load_page(self.next_offset)
 
     def previous(self):
@@ -1079,6 +1134,77 @@ class OperatorApp:
         if messagebox.askyesno("Discard decision draft?", f"Discard the unsent custom answer for decision #{decision_id}?", parent=self.root):
             self.answer_drafts.pop(decision_id, None)
             self.load_page(0)
+
+    def begin_project_create(self):
+        if self.busy or self.project_update_unknown or self.mode != "projects":
+            return
+        self.save_reply_draft()
+        self.save_answer_draft()
+        self.project_create_valid = True
+        self.project_create_operation = None
+        self.mode = "project_create"
+        self.update_controls()
+        self.status.set("Enter project fields, then review before creating")
+
+    def prepare_project_create(self):
+        if self.busy or self.project_update_unknown or self.mode != "project_create" or not self.project_create_valid or self.project_create_operation is not None:
+            return
+        project_id = self.project_create_id.get()
+        description = self.project_create_description.get("1.0", "end-1c")
+        status, priority = self.project_create_status.get(), self.project_create_priority.get()
+        try:
+            id_size = len(project_id.encode("utf-8"))
+            operation = {"op": "create_project", "id": project_id, "description": description, "status": status, "priority": int(priority)}
+            size = len(json.dumps(operation, ensure_ascii=False).encode("utf-8")) + 128
+        except (UnicodeError, ValueError):
+            self.status.set("Project fields cannot be encoded or have an invalid priority")
+            return
+        if not project_id.strip() or id_size > 128 or status not in ("in_progress", "blocked", "completed") or priority not in tuple(str(n) for n in range(6)):
+            self.status.set("Choose a valid project ID, status and priority")
+            return
+        if size > MAX_REQUEST:
+            self.status.set("Project creation exceeds the request size limit")
+            return
+        self.project_create_operation = operation
+        self.project_create_review.configure(state="normal")
+        self.project_create_review.delete("1.0", "end")
+        self.project_create_review.insert("1.0", json.dumps(operation, ensure_ascii=True, indent=2))
+        self.project_create_review.configure(state="disabled")
+        self.update_controls()
+        self.status.set("Review the full project fields, then explicitly confirm")
+
+    def reedit_project_create(self):
+        if self.busy or self.project_update_unknown or self.mode != "project_create":
+            return
+        self.project_create_operation = None
+        self.update_controls()
+        self.status.set("Project not sent; edit and review again")
+
+    def confirm_project_create(self):
+        if self.busy or self.project_update_unknown or self.mode != "project_create" or not self.project_create_valid or self.project_create_operation is None:
+            return
+        operation = self.project_create_operation
+        def accepted(_result):
+            self.project_create_valid = False
+            self.project_create_operation = None
+            self.project_create_id.configure(state="normal")
+            self.project_create_id.delete(0, "end")
+            self.project_create_description.configure(state="normal")
+            self.project_create_description.delete("1.0", "end")
+            self.status.set("Project creation acknowledged; refresh the project view")
+        self.submit(operation, accepted, project_updating=True)
+
+    def release_project_create_lock(self):
+        if self.busy or not self.project_update_unknown or self.mode != "project_create":
+            return
+        if messagebox.askyesno("Release uncertain project creation?", "The earlier creation may still complete. Release the lock, then inspect the project ID before another attempt?", parent=self.root):
+            if self.busy or self.mode != "project_create" or not self.project_update_unknown:
+                return
+            self.project_update_unknown = False
+            self.project_create_valid = False
+            self.project_create_operation = None
+            self.status.set("Lock released; earlier creation may still complete. Inspect the project ID before another attempt.")
+            self.update_controls()
 
     def save_project_edit_draft(self):
         if self.mode == "project_edit" and self.project_edit_valid and self.project_edit_id is not None:

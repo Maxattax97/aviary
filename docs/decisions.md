@@ -1543,3 +1543,10 @@ The graphical reference uses this operation after a full before/after review.
 It retains unsent drafts during the session and locks an uncertain outcome
 until explicit acknowledgment of the race and a fresh project read. The lock
 does not survive client restart. Live GUI and transport acceptance remain open.
+
+For SYS-072, the graphical project creation form reviews the complete ID and
+fields before sending `create_project`. The ID is unique but is not an
+idempotency identity: an uncertain outcome locks the form until explicit
+release with a warning to inspect the ID, because the request may still
+complete. Draft and lock are session-only. Live GUI, transport and operator
+acceptance remain open.

@@ -165,7 +165,17 @@ def main():
             agent_inbox = service.call({"op": "inbox", "participant": "a"})["messages"]
             assert any(item["message"]["body"] == "Graphical direct instruction" and item["message"]["target"] == {"kind": "participant", "name": "a"} for item in agent_inbox)
             project = {"op": "create_project", "id": "gui-project", "description": "Graphical project", "status": "blocked", "priority": 3}
-            service.call(project)
+            app.set_mode("projects")
+            wait(root, lambda: not app.busy)
+            app.project_create_button.invoke()
+            app.project_create_id.insert(0, project["id"])
+            app.project_create_description.insert("1.0", project["description"])
+            app.project_create_status.set(project["status"])
+            app.project_create_priority.set(str(project["priority"]))
+            app.project_create_prepare.invoke()
+            assert "gui-project" in app.project_create_review.get("1.0", "end")
+            app.project_create_confirm.invoke()
+            wait(root, lambda: not app.busy and not app.project_create_valid)
             report = service.call({"op": "report_project_work", "identity": "gui-project-report", "project_id": "gui-project", "owners": ["a"], "author": "a", "update": "Waiting for approval", "result": "Artifact: result.tar"})
             project_decision = service.call({"op": "submit_project_decision", "project_id": "gui-project", "request": {"identity": "gui-project-decision", "agent": "a", "question": "Approve project?", "options": ["yes"]}})["id"]
             app.set_mode("projects")

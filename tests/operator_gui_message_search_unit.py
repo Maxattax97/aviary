@@ -37,6 +37,8 @@ class MessageSearch(unittest.TestCase):
         app.project_update_unknown = False
         app.project_edit_drafts = {}
         app.project_edit_valid = False
+        app.project_create_valid = True
+        app.project_create_operation = None
         app.project_edit_id = None
         app.work_current = None
         app.work_independent = False
@@ -95,6 +97,86 @@ class MessageSearch(unittest.TestCase):
         app.save_answer_draft = Mock()
         app.root = Mock()
         return app
+
+    def test_project_creation_review_and_uncertain_receipt(self):
+        app = self.project_editor()
+        # Reuse lightweight field doubles; create and edit views have separate widgets.
+        field_type = type(app.project_edit_description)
+        app.project_create_id = field_type()
+        app.project_create_description = field_type()
+        app.project_create_status = field_type()
+        app.project_create_priority = field_type()
+        app.project_create_review = field_type()
+        app.project_create_status.set("in_progress")
+        app.project_create_priority.set("2")
+        app.begin_project_create()
+        app.prepare_project_create()
+        self.assertIsNone(app.project_create_operation)
+        app.project_create_id.set("new-project")
+        app.project_create_description.set("New project description")
+        app.prepare_project_create()
+        operation = app.project_create_operation
+        self.assertEqual(operation["id"], "new-project")
+        self.assertIn("New project description", app.project_create_review.value)
+        app.project_create_description.set("unreviewed mutation")
+        app.address = "unused"
+        app.events = queue.Queue()
+        client = Mock()
+        client.call.return_value = dict(operation, priority=True)
+        class InlineThread:
+            def __init__(self, target, daemon):
+                self.target = target
+            def start(self):
+                self.target()
+        with patch.object(operator_gui, "Client", return_value=client), patch.object(operator_gui.threading, "Thread", InlineThread):
+            app.confirm_project_create()
+        self.assertEqual(client.call.call_args.args[0]["description"], "New project description")
+        app.process_events()
+        self.assertTrue(app.project_update_unknown)
+        with patch.object(operator_gui.messagebox, "askyesno", return_value=False):
+            app.release_project_create_lock()
+        self.assertTrue(app.project_update_unknown)
+        with patch.object(operator_gui.messagebox, "askyesno", return_value=True):
+            app.release_project_create_lock()
+        self.assertFalse(app.project_update_unknown)
+        self.assertFalse(app.project_create_valid)
+        self.assertEqual(app.project_create_id.get(), "new-project")
+
+    def test_project_creation_acknowledgment_clears_draft(self):
+        app = self.project_editor()
+        field_type = type(app.project_edit_description)
+        app.project_create_id = field_type()
+        app.project_create_description = field_type()
+        app.project_create_status = field_type()
+        app.project_create_priority = field_type()
+        app.project_create_review = field_type()
+        app.project_create_id.set("new-project")
+        app.project_create_description.set("New description")
+        app.project_create_status.set("in_progress")
+        app.project_create_priority.set("2")
+        app.begin_project_create()
+        app.prepare_project_create()
+        app.submit = Mock()
+        app.confirm_project_create()
+        app.submit.call_args.args[1]({})
+        self.assertFalse(app.project_create_valid)
+        self.assertEqual(app.project_create_id.get(), "")
+        self.assertEqual(app.project_create_description.get(), "")
+
+    def test_project_creation_rejects_long_utf8_id(self):
+        app = self.project_editor()
+        field_type = type(app.project_edit_description)
+        app.project_create_id = field_type()
+        app.project_create_description = field_type()
+        app.project_create_status = field_type()
+        app.project_create_priority = field_type()
+        app.project_create_review = field_type()
+        app.project_create_id.set("é" * 65)
+        app.project_create_status.set("blocked")
+        app.project_create_priority.set("1")
+        app.begin_project_create()
+        app.prepare_project_create()
+        self.assertIsNone(app.project_create_operation)
 
     def test_project_edit_reviews_and_submits_snapshot(self):
         app = self.project_editor()

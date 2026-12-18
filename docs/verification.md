@@ -3688,3 +3688,7 @@ replace the pending live terminal and restart checks.
 ### Graphical conditional project editing (SYS-072, SYS-074 / T-072, T-074)
 
 `python3 tests/operator_gui_message_search_unit.py` passed 34 display-free mocked checks, including before/after review, stale selection rejection, session draft restoration against a fresh snapshot, malformed receipt handling and explicit release of an uncertain update. Python syntax compilation passed. The extended `tests/operator_gui.py` live Tk/service scenario was not run because displays and loopback sockets are unavailable in this execution. Visual layout, actual transport, restart, remote and representative operator acceptance remain open. Conditional value comparison cannot detect changes reverted to identical values.
+
+### Graphical project creation (SYS-072 / T-072)
+
+`python3 tests/operator_gui_message_search_unit.py` passed 37 display-free mocked checks, including review, UTF-8 ID bounds, malformed receipt locking and explicit release, and draft clearing after acknowledgment. Python syntax compilation passed. The extended real Tk/service scenario is unrun because displays and loopback sockets are unavailable; live behavior, restart, remote and representative acceptance remain open.
