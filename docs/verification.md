@@ -3634,3 +3634,7 @@ replace the pending live terminal and restart checks.
 ### Graphical project discovery (SYS-145, SYS-156, SYS-157 / T-154, T-165, T-166)
 
 `python3 tests/operator_gui_message_search_unit.py` passed eight display-free mocked checks, including project result display, linked pending decision selection, and rejection of mismatched, resolved or malformed linked records. Python syntax compilation passed. The extended real Tk/service project scenario was not run because this execution denies loopback socket creation; visual layout, actual service navigation, remote and representative acceptance remain open.
+
+### Graphical reply draft retention (SYS-056 / T-056)
+
+`python3 tests/operator_gui_message_search_unit.py` passed nine display-free mocked checks, including switching between two messages and restoring each unsent reply without retargeting. Python syntax compilation passed. The real Tk/service navigation scenario was extended but not run because loopback socket creation is denied; GUI and representative operator acceptance remain open.

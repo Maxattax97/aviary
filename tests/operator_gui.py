@@ -116,6 +116,26 @@ def main():
             response = service.call({"op": "get_message_response", "id": message_id})["response"]
             assert response["message"]["body"] == "Graphical response"
             assert "does not mark" in app.status.get()
+            for number in (1, 2):
+                service.call({"op": "send_message", "message": {"identity": f"gui-draft-{number}", "channel": "all", "sender": "a", "target": {"kind": "participant", "name": "operator"}, "body": f"Draft switching request {number}", "expects_reply": True}})
+            app.search_query.delete(0, "end")
+            app.search_query.insert(0, "Draft switching request")
+            app.search_button.invoke()
+            wait(root, lambda: not app.busy and len(app.items) == 2)
+            app.listbox.selection_clear(0, "end")
+            app.listbox.selection_set(0)
+            app.select()
+            wait(root, lambda: not app.busy and app.message_current is not None)
+            app.reply_text.insert("1.0", "Unsent exact reply")
+            app.listbox.selection_clear(0, "end")
+            app.listbox.selection_set(1)
+            app.select()
+            wait(root, lambda: not app.busy and app.message_current is not None)
+            app.listbox.selection_clear(0, "end")
+            app.listbox.selection_set(0)
+            app.select()
+            wait(root, lambda: not app.busy and app.message_current is not None)
+            assert app.reply_text.get("1.0", "end-1c") == "Unsent exact reply"
             app.set_mode("compose")
             app.compose_text.insert("1.0", "Graphical group instruction")
             app.compose_send_button.invoke()

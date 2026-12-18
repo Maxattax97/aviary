@@ -1442,3 +1442,9 @@ refuses to enable answering when the returned ID differs, the response is
 invalid, or the decision is already answered. A pending read is a snapshot;
 the service remains authoritative at submission. Report times do not establish
 live presence. GUI, remote and representative acceptance remain open.
+
+For SYS-056 and SYS-160 in the graphical reference, unsent replies are held
+per source message while navigating or refreshing in the same client session.
+An accepted reply clears that source draft; an uncertain submission retains
+its original retry identity and content. Drafts and retry identities are not
+persisted across client exit. Live GUI and representative acceptance remain open.

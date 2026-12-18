@@ -41,6 +41,7 @@ class OperatorApp:
         self.reply_retry = None
         self.compose_retry = None
         self.message_current = None
+        self.reply_drafts = {}
         self.project_current = None
         self.show_completed_projects = False
         self.source_current = None
@@ -257,9 +258,15 @@ class OperatorApp:
         self.answer_button.configure(state=state)
         self.custom_button.configure(state=state)
 
+    def save_reply_draft(self):
+        if self.message_current is not None and self.reply_retry is None:
+            self.reply_drafts[self.message_current["id"]] = self.reply_text.get("1.0", "end-1c")
+
     def set_mode(self, mode):
         if self.busy or self.unknown_id is not None or self.feedback_retry is not None or self.reply_retry is not None or self.compose_retry is not None:
             return
+        if self.mode == "messages" and mode != "messages":
+            self.save_reply_draft()
         if mode == "compose":
             self.mode = mode
             self.current = None
@@ -327,6 +334,7 @@ class OperatorApp:
             if not self.message_query:
                 self.status.set("Enter a query to search retained messages")
                 return
+            self.save_reply_draft()
             def loaded_messages(result):
                 self.offset = offset
                 self.next_offset = result["next_after"]
@@ -393,6 +401,7 @@ class OperatorApp:
                 self.show_detail(project_detail(selected_item))
                 self.status.set("Project details; timestamps are reports, not live presence")
             elif self.mode == "messages":
+                self.save_reply_draft()
                 message_id = selected_item["id"]
                 self.message_current = None
                 self.show_detail("Loading selected message…")
@@ -412,6 +421,7 @@ class OperatorApp:
                         self.reply_target.set(f'Reply to {message["sender"]} · request #{message_id} (does not mark handled)')
                         self.reply_text.configure(state="normal")
                         self.reply_text.delete("1.0", "end")
+                        self.reply_text.insert("1.0", self.reply_drafts.get(message_id, ""))
                     else:
                         self.reply_target.set("Selected message is not an operator-addressed reply request")
                     self.status.set("Retained message; reading does not mark it handled")
@@ -533,6 +543,7 @@ class OperatorApp:
         if not body.strip():
             self.status.set("Enter a reply before sending")
             return
+        self.reply_drafts[self.message_current["id"]] = body
         self.reply_retry = {"op": "reply_message", "reply": {"identity": uuid.uuid4().hex,
                             "request_id": self.message_current["id"], "sender": "operator", "body": body}}
         self.retry_message_reply()
@@ -541,6 +552,7 @@ class OperatorApp:
         if self.reply_retry is None or self.busy:
             return
         def accepted(result):
+            self.reply_drafts.pop(self.reply_retry["reply"]["request_id"], None)
             self.reply_retry = None
             self.message_current = None
             self.reply_target.set("Reply accepted; select another request")

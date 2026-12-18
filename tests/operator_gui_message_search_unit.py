@@ -21,6 +21,7 @@ class MessageSearch(unittest.TestCase):
         app.reply_retry = None
         app.compose_retry = None
         app.message_current = None
+        app.reply_drafts = {}
         app.project_current = None
         app.show_completed_projects = False
         app.list_title = Mock()
@@ -55,6 +56,36 @@ class MessageSearch(unittest.TestCase):
         self.assertIn("needle full text", rendered)
         self.assertIn("decision", rendered)
         self.assertIn("does not mark it handled", app.status.set.call_args.args[0])
+
+    def test_switching_messages_restores_each_unsent_reply(self):
+        app = self.app()
+        class FakeText:
+            value = ""
+            def configure(self, **_kwargs):
+                pass
+            def get(self, *_args):
+                return self.value
+            def delete(self, *_args):
+                self.value = ""
+            def insert(self, _index, text):
+                self.value = text
+        app.reply_text = FakeText()
+        app.items = [{"id": 7}, {"id": 8}]
+        def submit(operation, callback):
+            mid = operation["id"]
+            callback({"messages": [{"id": mid, "message": {"sender": f"agent-{mid}", "target": {"kind": "participant", "name": "operator"}, "channel": "all", "body": "request", "expects_reply": True}}]})
+        app.submit = submit
+        app.select()
+        app.reply_text.value = "Draft for seven"
+        app.listbox.curselection.return_value = (1,)
+        app.select()
+        self.assertEqual(app.reply_text.value, "")
+        app.reply_text.value = "Draft for eight"
+        app.listbox.curselection.return_value = (0,)
+        app.select()
+        self.assertEqual(app.reply_text.value, "Draft for seven")
+        self.assertEqual(app.message_current["id"], 7)
+        self.assertEqual(app.reply_drafts[8], "Draft for eight")
 
     def test_reply_retry_preserves_exact_identity_and_body(self):
         app = self.app()
