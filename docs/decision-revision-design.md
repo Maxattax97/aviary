@@ -41,8 +41,10 @@ The service operation stores a version-marked JSON object in a linked,
 reply-expecting message, using the existing inbox and history links. Older clients
 must continue to see the original request and its existing answer semantics.
 They may not understand proposals. The recipient can use `inspect-proposal`
-to validate the retained message target and fields and recover its source link;
-it requires a compatible service and does not authenticate routing labels. The design does not authorize direct edits
+to validate the retained message target and fields and recover its source link,
+original request and recorded answer. The reads are separate snapshots; a later
+answer remains possible. It requires a compatible service and does not
+authenticate routing labels. The design does not authorize direct edits
 or claim that the recipient read, accepted or acted on a proposal.
 
 ## Verification before integration

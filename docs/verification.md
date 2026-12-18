@@ -3712,3 +3712,7 @@ replace the pending live terminal and restart checks.
 ### Recipient proposal inspection (SYS-111 / T-120)
 
 `cargo test --locked --bin aviary proposal::tests -- --test-threads=1` passed two offline checks: malformed or misaddressed proposals and incorrect source links are rejected, while a retained proposal and linked source can be inspected and replied to without answering the original decision. CLI argument parsing is covered by the binary suite. Live transport, terminal end-to-end, remote and representative acceptance remain open because loopback is unavailable in this execution.
+
+### Original decision in proposal inspection (SYS-111 / T-120)
+
+The focused locked proposal tests passed against disposable SQLite storage, comparing proposed and original fields and observing both pending and later answered snapshots. They reject a mismatched original ID or requester. This does not exercise transport, a real terminal, remote operation or representative acceptance.

@@ -213,7 +213,26 @@ impl Command {
                 }
                 let (id, proposal) = proposal::parse(item, &participant)?;
                 let source = network::call(&address, &Operation::GetFollowup { id }).await?;
-                println!("{}", proposal::with_source(id, proposal, &source)?);
+                let inspected = proposal::with_source(id, proposal, &source)?;
+                let decision_id = inspected
+                    .get("decision_id")
+                    .and_then(serde_json::Value::as_i64)
+                    .ok_or(AppError::InvalidFrame)?;
+                let original = network::call(
+                    &address,
+                    &Operation::HistoryPage {
+                        kind: protocol::HistoryKind::Decision,
+                        id: decision_id,
+                        section: protocol::HistorySection::Decisions,
+                        offset: 0,
+                        root_first: true,
+                    },
+                )
+                .await?;
+                println!(
+                    "{}",
+                    proposal::with_original(inspected, &participant, &original)?
+                );
                 Ok(())
             }
             Self::JoinAll {

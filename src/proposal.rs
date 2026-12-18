@@ -4,7 +4,7 @@ use serde_json::{json, Value};
 
 use crate::{
     error::{AppError, Result},
-    protocol::{DecisionProposal, InboxItem, Target},
+    protocol::{DecisionProposal, DecisionRequest, InboxItem, Target},
 };
 
 const PREFIX: &str = "Aviary decision revision proposal v1:\n";
@@ -42,6 +42,42 @@ pub(crate) fn with_source(id: i64, proposal: DecisionProposal, source: &Value) -
     Ok(json!({"message_id":id,"decision_id":decision_id,"proposal":proposal}))
 }
 
+pub(crate) fn with_original(
+    mut inspected: Value,
+    participant: &str,
+    history: &Value,
+) -> Result<Value> {
+    let id = inspected
+        .get("decision_id")
+        .and_then(Value::as_i64)
+        .ok_or(AppError::InvalidFrame)?;
+    let original = history
+        .get("decisions")
+        .and_then(Value::as_array)
+        .and_then(|items| items.first())
+        .ok_or(AppError::InvalidFrame)?;
+    if original.get("id").and_then(Value::as_i64) != Some(id)
+        || !original
+            .get("answer")
+            .is_some_and(|answer| answer.is_null() || answer.is_object())
+    {
+        return Err(AppError::InvalidFrame);
+    }
+    let request: DecisionRequest = serde_json::from_value(
+        original
+            .get("request")
+            .cloned()
+            .ok_or(AppError::InvalidFrame)?,
+    )?;
+    request.validate()?;
+    if request.agent != participant {
+        return Err(AppError::InvalidFrame);
+    }
+    let object = inspected.as_object_mut().ok_or(AppError::InvalidFrame)?;
+    object.insert("original".into(), original.clone());
+    Ok(inspected)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -63,6 +99,11 @@ mod tests {
             &json!({"id":7,"source":{"kind":"decision","id":8}}),
         )?;
         assert_eq!(response["decision_id"], 8);
+        let original = json!({"decisions":[{"id":8,"request":{"identity":"i","agent":"agent","question":"Old?","options":["yes"]},"answer":null}]});
+        let inspected = with_original(response.clone(), "agent", &original)?;
+        assert_eq!(inspected["original"]["request"]["question"], "Old?");
+        assert!(with_original(response.clone(), "other", &original).is_err());
+        assert!(with_original(response, "agent", &json!({"decisions":[{"id":9}]})).is_err());
         assert!(parse(item()?, "other").is_err());
         let mut bad = item()?;
         bad.message.expects_reply = false;
@@ -118,8 +159,20 @@ mod tests {
         let (id, proposal) = parse(item, "agent")?;
         let source = storage.handle(Operation::GetFollowup { id }).await?;
         let inspected = with_source(id, proposal, &source)?;
+        let original = storage
+            .handle(Operation::HistoryPage {
+                kind: HistoryKind::Decision,
+                id: root,
+                section: HistorySection::Decisions,
+                offset: 0,
+                root_first: true,
+            })
+            .await?;
+        let inspected = with_original(inspected, "agent", &original)?;
         assert_eq!(inspected["decision_id"], root);
         assert_eq!(inspected["proposal"]["question"], "New?");
+        assert_eq!(inspected["original"]["request"]["question"], "Old?");
+        assert!(inspected["original"]["answer"].is_null());
         assert!(storage
             .handle(serde_json::from_value(json!({"op":"get","id":root}))?)
             .await?["answer"]
@@ -133,6 +186,22 @@ mod tests {
                 .await?["response"]["message"]["body"],
             "Reviewing"
         );
+        storage
+            .handle(serde_json::from_value(
+                json!({"op":"answer","id":root,"index":0}),
+            )?)
+            .await?;
+        let answered = storage
+            .handle(Operation::HistoryPage {
+                kind: HistoryKind::Decision,
+                id: root,
+                section: HistorySection::Decisions,
+                offset: 0,
+                root_first: true,
+            })
+            .await?;
+        let reread = with_original(inspected, "agent", &answered)?;
+        assert_eq!(reread["original"]["answer"]["value"], "yes");
         drop(storage);
         std::fs::remove_dir_all(directory)?;
         Ok(())

@@ -124,9 +124,11 @@ inspect the retained proposal and its decision link with:
 aviary inspect-proposal "$AVIARY_ADDR" "$AVIARY_AGENT" "$AVIARY_MESSAGE_ID"
 ```
 
-The JSON output contains `message_id`, `decision_id` and the proposed fields.
-It verifies the retained target, proposal shape and source link; it does not
-change or answer the original. To acknowledge or discuss the proposal, send a
+The JSON output contains `message_id`, `decision_id`, the proposed fields and
+the original request and recorded answer (or null). Message, link and original
+are separate reads; the answer is a snapshot that may change immediately. It
+verifies the retained target, proposal shape and source link; it does not change
+or answer the original. To acknowledge or discuss the proposal, send a
 `reply_message` using the message ID, your participant label and a fresh stable
 reply identity. The marker and participant labels are not authentication.
 See the CLI reference for the operation and retry contract.

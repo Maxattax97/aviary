@@ -1580,3 +1580,8 @@ message by ID, checks the participant target, version marker and complete
 proposal fields, then validates the linked decision source. It does not change
 the source or send a response. The marker and labels do not authenticate the
 sender; a compatible service and trusted network remain necessary.
+
+The proposal inspector also retrieves the original request and recorded answer
+for comparison. Its message, source and decision reads are separate snapshots;
+a null answer is not a reservation and the decision can change immediately.
+The original requester must match the inspected recipient.
