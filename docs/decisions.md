@@ -1622,3 +1622,10 @@ and supports `u` to select the next unknown-age project alongside `s` for stale
 ones. Missing reports are labeled unreported; a present timestamp that cannot
 be classified is unknown. The cue uses cached project data and the local clock,
 not a health claim. Live terminal and representative acceptance remain open.
+
+For SYS-098 and SYS-099, `attention_work_state_page` filters active shared or
+independent work with blocked or absent reported status before pagination,
+independently of report age. The terminal toggles this view with `B`; selecting
+it clears the age filter and vice versa. Unknown is not a health or presence
+claim. Pages are independent snapshots; live and representative acceptance
+remain open.

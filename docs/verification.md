@@ -3740,3 +3740,7 @@ The focused locked proposal tests passed against disposable SQLite storage, comp
 ### Unknown project-age navigation (SYS-099, SYS-145 / T-108, T-154)
 
 The focused locked terminal test passed with missing and future timestamps, wrapped unknown-age navigation, a distinct future-time label, and the shortcut and counts rendered at 40 by 12. The extended `tests/projects_decisions.py` live scenario was syntax-compiled but not run because loopback is unavailable. Live terminal, remote and representative acceptance remain open.
+
+### Blocked and unknown work status filter (SYS-098, SYS-099 / T-107, T-108)
+
+The focused locked storage test covers blocked and absent statuses after 101 earlier in-progress items, including a recent report with unknown status and latest-report behavior. The terminal test covers filter switching, response validation and 40-by-12 rendering. The extended `tests/shared_work_overview.py` scenario was syntax-compiled but not run because loopback is unavailable. Live terminal, remote and representative acceptance remain open.
