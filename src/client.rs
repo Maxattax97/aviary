@@ -36,8 +36,9 @@ use crate::{
     error::Result,
     network,
     protocol::{
-        HistoryKind, HistorySection, InboxItem, InboxPage, Message, MessageReply, NoticeItem,
-        NoticePage, Operation, PendingRequest, RequestPage, SearchCursor, SharedWork, Target,
+        DecisionProposal, HistoryKind, HistorySection, InboxItem, InboxPage, Message, MessageReply,
+        NoticeItem, NoticePage, Operation, PendingRequest, RequestPage, SearchCursor, SharedWork,
+        Target,
     },
 };
 
@@ -3723,6 +3724,7 @@ struct Composer {
     project_reply: Option<i64>,
     supersede: bool,
     clarification: bool,
+    proposal: Option<ProposalDraft>,
     correction: Option<CorrectionTarget>,
     source_feedback: Option<(String, bool)>,
     shared_work: bool,
@@ -3739,6 +3741,48 @@ struct Composer {
     target_cursor: usize,
     target_selection_anchor: Option<usize>,
     destination_review: Option<usize>,
+}
+
+struct ProposalDraft {
+    fields: [String; 7],
+    stage: usize,
+    review_page: usize,
+    validation_error: Option<String>,
+}
+
+impl ProposalDraft {
+    fn new(request: &crate::protocol::DecisionRequest) -> serde_json::Result<Self> {
+        Ok(Self {
+            fields: [
+                request.question.clone(),
+                serde_json::to_string(&request.explanation)?,
+                serde_json::to_string(&request.context)?,
+                serde_json::to_string(&request.action_detail)?,
+                serde_json::to_string(&request.options)?,
+                serde_json::to_string(&request.recommendation)?,
+                serde_json::to_string(&request.reason)?,
+            ],
+            stage: 0,
+            review_page: 0,
+            validation_error: None,
+        })
+    }
+    fn proposal(&self) -> std::result::Result<DecisionProposal, String> {
+        let parse = |i: usize| {
+            serde_json::from_str::<serde_json::Value>(&self.fields[i]).map_err(|e| e.to_string())
+        };
+        let proposal = DecisionProposal {
+            question: self.fields[0].clone(),
+            explanation: serde_json::from_value(parse(1)?).map_err(|e| e.to_string())?,
+            context: serde_json::from_value(parse(2)?).map_err(|e| e.to_string())?,
+            action_detail: serde_json::from_value(parse(3)?).map_err(|e| e.to_string())?,
+            options: serde_json::from_value(parse(4)?).map_err(|e| e.to_string())?,
+            recommendation: serde_json::from_value(parse(5)?).map_err(|e| e.to_string())?,
+            reason: serde_json::from_value(parse(6)?).map_err(|e| e.to_string())?,
+        };
+        proposal.validate().map_err(|e| e.to_string())?;
+        Ok(proposal)
+    }
 }
 
 struct CorrectionTarget {
@@ -3939,7 +3983,10 @@ impl Composer {
     }
     fn followup_operation(&self) -> Option<Operation> {
         let [identity, _, recipient, body] = &self.fields;
-        if identity.is_empty() || recipient.is_empty() || body.trim().is_empty() {
+        if identity.is_empty()
+            || recipient.is_empty()
+            || (self.proposal.is_none() && body.trim().is_empty())
+        {
             return None;
         }
         if let Some(report_id) = self.project_reply {
@@ -3952,6 +3999,15 @@ impl Composer {
             });
         }
         let (kind, source_id) = self.followup?;
+        if let Some(draft) = &self.proposal {
+            return Some(Operation::ProposeDecisionRevision {
+                identity: identity.clone(),
+                decision_id: source_id,
+                recipient: recipient.clone(),
+                proposal: draft.proposal().ok()?,
+                observe_listener: true,
+            });
+        }
         if self.clarification {
             if kind != HistoryKind::Decision {
                 return None;
@@ -5884,6 +5940,17 @@ impl View {
             {
                 return Action::None;
             }
+            if let Some(draft) = &mut composer.proposal {
+                if draft.stage < 7 {
+                    insert_draft(
+                        &mut draft.fields[draft.stage],
+                        &mut composer.cursor,
+                        &mut composer.selection_anchor,
+                        text,
+                    );
+                }
+                return Action::Redraw;
+            }
             if let Some(target) = &mut composer.target_draft {
                 let filtered: String = text.chars().filter(|c| !c.is_control()).collect();
                 if !filtered.is_empty() {
@@ -6120,6 +6187,10 @@ impl View {
         {
             let composer_body = self.composer.as_ref().is_some_and(|composer| {
                 composer.error.is_none()
+                    && composer
+                        .proposal
+                        .as_ref()
+                        .is_none_or(|draft| draft.stage < 7)
                     && !composer.confirm_discard
                     && composer.target_draft.is_none()
                     && composer.destination_review.is_none()
@@ -6190,7 +6261,18 @@ impl View {
                     matches!(
                         key.code,
                         KeyCode::Char(
-                            'f' | 'C' | 'X' | 'd' | 'p' | 'a' | 'A' | 'U' | 'S' | 'H' | 'G' | 'O'
+                            'f' | 'C'
+                                | 'X'
+                                | 'Z'
+                                | 'd'
+                                | 'p'
+                                | 'a'
+                                | 'A'
+                                | 'U'
+                                | 'S'
+                                | 'H'
+                                | 'G'
+                                | 'O'
                         )
                     ),
                 )
@@ -6335,6 +6417,117 @@ impl View {
             return Action::Redraw;
         }
         if let Some(composer) = &mut self.composer {
+            if let Some(draft) = &mut composer.proposal {
+                if composer.confirm_discard {
+                    if key.code == KeyCode::Char('y') {
+                        self.composer = None;
+                    } else {
+                        composer.confirm_discard = false;
+                    }
+                    return Action::Redraw;
+                }
+                if composer.error.is_some() {
+                    return match key.code {
+                        KeyCode::Esc => {
+                            composer.confirm_discard = true;
+                            Action::Redraw
+                        }
+                        KeyCode::Enter
+                            if !self.connection_unavailable
+                                && !composer
+                                    .error
+                                    .as_deref()
+                                    .is_some_and(|e| e.starts_with("Rejected:")) =>
+                        {
+                            composer
+                                .followup_operation()
+                                .map_or(Action::None, Action::SendFollowup)
+                        }
+                        _ => Action::None,
+                    };
+                }
+                if draft.stage == 7 {
+                    let last = proposal_review_pages(
+                        draft,
+                        &composer.fields,
+                        composer.followup.map(|(_, id)| id),
+                    )
+                    .len()
+                    .saturating_sub(1);
+                    match key.code {
+                        KeyCode::Esc => {
+                            draft.stage = 6;
+                            composer.cursor = draft.fields[6].graphemes(true).count();
+                            composer.selection_anchor = None;
+                        }
+                        KeyCode::Char('p') | KeyCode::Left => {
+                            draft.review_page = draft.review_page.saturating_sub(1)
+                        }
+                        KeyCode::Char('n') | KeyCode::Right | KeyCode::Enter
+                            if draft.review_page < last =>
+                        {
+                            draft.review_page += 1
+                        }
+                        KeyCode::Enter if !self.connection_unavailable => {
+                            return composer
+                                .followup_operation()
+                                .map_or(Action::None, Action::SendFollowup)
+                        }
+                        _ => return Action::None,
+                    }
+                    return Action::Redraw;
+                }
+                match key.code {
+                    KeyCode::Esc if draft.stage == 0 => {
+                        self.composer = None;
+                        return Action::Redraw;
+                    }
+                    KeyCode::Esc => {
+                        draft.stage -= 1;
+                        composer.cursor = draft.fields[draft.stage].graphemes(true).count();
+                        composer.selection_anchor = None;
+                    }
+                    KeyCode::Enter => {
+                        if draft.stage == 6 {
+                            match draft.proposal() {
+                                Ok(proposal) => {
+                                    let operation = Operation::ProposeDecisionRevision {
+                                        identity: composer.fields[0].clone(),
+                                        decision_id: composer
+                                            .followup
+                                            .map(|(_, id)| id)
+                                            .unwrap_or_default(),
+                                        recipient: composer.fields[2].clone(),
+                                        proposal,
+                                        observe_listener: true,
+                                    };
+                                    match serde_json::to_vec(&operation) {
+                                        Ok(bytes) if bytes.len() + 128 <= crate::protocol::MAX_MESSAGE_BYTES as usize => {
+                                            draft.stage = 7;
+                                            draft.review_page = 0;
+                                            draft.validation_error = None;
+                                        }
+                                        _ => draft.validation_error = Some("Proposal exceeds the request size limit; shorten a field".into()),
+                                    }
+                                }
+                                Err(error) => draft.validation_error = Some(error),
+                            }
+                        } else {
+                            draft.stage += 1;
+                            composer.cursor = draft.fields[draft.stage].graphemes(true).count();
+                            composer.selection_anchor = None;
+                            draft.validation_error = None;
+                        }
+                    }
+                    _ => edit_draft_key(
+                        &mut draft.fields[draft.stage],
+                        &mut composer.cursor,
+                        &mut composer.selection_anchor,
+                        key,
+                    ),
+                }
+                return Action::Redraw;
+            }
             if composer.reply_to.is_none() {
                 if key.code == KeyCode::Char('o')
                     && key.modifiers.contains(KeyModifiers::CONTROL)
@@ -8578,9 +8771,9 @@ impl View {
                 return Action::OpenWorkspace(request.request.context.clone().unwrap_or_default());
             }
         }
-        if matches!(key.code, KeyCode::Char('f' | 'X' | 'C'))
+        if matches!(key.code, KeyCode::Char('f' | 'X' | 'C' | 'Z'))
             && self.suspended_instruction.is_none()
-            && (!matches!(key.code, KeyCode::Char('X' | 'C'))
+            && (!matches!(key.code, KeyCode::Char('X' | 'C' | 'Z'))
                 || (self.request_loaded && !self.connection_unavailable))
         {
             if let Some(request) = self.current() {
@@ -8592,6 +8785,18 @@ impl View {
                     Ok(mut composer) => {
                         composer.supersede = key.code == KeyCode::Char('X');
                         composer.clarification = key.code == KeyCode::Char('C');
+                        if key.code == KeyCode::Char('Z') {
+                            match ProposalDraft::new(&request.request) {
+                                Ok(draft) => {
+                                    composer.cursor = draft.fields[0].graphemes(true).count();
+                                    composer.proposal = Some(draft);
+                                }
+                                Err(error) => {
+                                    self.status = Some(format!("Cannot prepare proposal: {error}"));
+                                    return Action::Redraw;
+                                }
+                            }
+                        }
                         self.composer = Some(composer);
                     }
                     Err(error) => {
@@ -9517,8 +9722,8 @@ pub async fn terminal(address: &str, stale_after: u64) -> Result<()> {
                 } else if is_instruction {
                     match result {
                         Ok(response) => {
-                            let label = if view.composer.as_ref().is_some_and(|composer| composer.handle_reply) { "Handling reply" } else if view.composer.as_ref().is_some_and(|composer| composer.source_feedback.is_some()) { "Source feedback" } else if view.composer.as_ref().is_some_and(|composer| composer.correction.is_some()) { "Correction" } else if view.composer.as_ref().is_some_and(|composer| composer.reply_to.is_some()) { "Reply" } else if view.composer.as_ref().is_some_and(|composer| composer.shared_work) { "Shared work" } else if view.composer.as_ref().is_some_and(|composer| composer.supersede) { "Superseding message" } else if view.composer.as_ref().is_some_and(|composer| composer.clarification) { "Clarification request" } else if view.composer.as_ref().is_some_and(|composer| composer.has_followup()) { "Follow-up" } else { "Instruction" };
-                            let feedback = if matches!(label, "Instruction" | "Reply" | "Follow-up" | "Superseding message" | "Clarification request") {
+                            let label = if view.composer.as_ref().is_some_and(|composer| composer.handle_reply) { "Handling reply" } else if view.composer.as_ref().is_some_and(|composer| composer.source_feedback.is_some()) { "Source feedback" } else if view.composer.as_ref().is_some_and(|composer| composer.correction.is_some()) { "Correction" } else if view.composer.as_ref().is_some_and(|composer| composer.reply_to.is_some()) { "Reply" } else if view.composer.as_ref().is_some_and(|composer| composer.shared_work) { "Shared work" } else if view.composer.as_ref().is_some_and(|composer| composer.supersede) { "Superseding message" } else if view.composer.as_ref().is_some_and(|composer| composer.proposal.is_some()) { "Revision proposal" } else if view.composer.as_ref().is_some_and(|composer| composer.clarification) { "Clarification request" } else if view.composer.as_ref().is_some_and(|composer| composer.has_followup()) { "Follow-up" } else { "Instruction" };
+                            let feedback = if matches!(label, "Instruction" | "Reply" | "Follow-up" | "Superseding message" | "Clarification request" | "Revision proposal") {
                                 let audience = response.get("audience_size").and_then(serde_json::Value::as_u64).map_or_else(|| "unknown".to_owned(), |n| n.to_string());
                                 let named = label != "Instruction" || view.composer.as_ref().is_some_and(|composer| composer.fields.get(2).is_some_and(|recipient| !recipient.is_empty()));
                                 let count = response.get("listener_observed_recipients").and_then(serde_json::Value::as_u64);
@@ -9651,7 +9856,7 @@ pub async fn terminal(address: &str, stale_after: u64) -> Result<()> {
                             }
                             Ok(text) => {
                                 let current_len = if let Some(composer) = &view.composer {
-                                    composer.fields[if composer.reply_to.is_some() { 1 } else { 3 }].len()
+                                    if let Some(draft) = &composer.proposal { draft.fields[draft.stage].len() } else { composer.fields[if composer.reply_to.is_some() { 1 } else { 3 }].len() }
                                 } else { view.custom.len() };
                                 if current_len.saturating_add(text.len()) as u64 > crate::protocol::MAX_MESSAGE_BYTES {
                                     view.status = Some("Transcription did not update draft: draft exceeds 1 MiB".into());
@@ -9667,8 +9872,7 @@ pub async fn terminal(address: &str, stale_after: u64) -> Result<()> {
                     },
                     Action::ExternalEditor => {
                         let draft = if let Some(composer) = &view.composer {
-                            let field = if composer.reply_to.is_some() { 1 } else { 3 };
-                            composer.fields[field].clone()
+                            if let Some(proposal) = &composer.proposal { proposal.fields[proposal.stage].clone() } else { let field = if composer.reply_to.is_some() { 1 } else { 3 }; composer.fields[field].clone() }
                         } else { view.custom.clone() };
                         if let Some(input) = guard.input.take() { input.abort(); let _ = input.await; }
                         while receiver.try_recv().is_ok() {}
@@ -9683,9 +9887,14 @@ pub async fn terminal(address: &str, stale_after: u64) -> Result<()> {
                         match edited {
                             Ok(text) => {
                                 if let Some(composer) = &mut view.composer {
-                                    let field = if composer.reply_to.is_some() { 1 } else { 3 };
-                                    composer.fields[field] = text;
-                                    composer.cursor = composer.fields[field].graphemes(true).count();
+                                    if let Some(proposal) = &mut composer.proposal {
+                                        proposal.fields[proposal.stage] = text;
+                                        composer.cursor = proposal.fields[proposal.stage].graphemes(true).count();
+                                    } else {
+                                        let field = if composer.reply_to.is_some() { 1 } else { 3 };
+                                        composer.fields[field] = text;
+                                        composer.cursor = composer.fields[field].graphemes(true).count();
+                                    }
                                     composer.selection_anchor = None;
                                 } else {
                                     view.custom = text;
@@ -10595,6 +10804,31 @@ fn text_pages(text: &str) -> Vec<String> {
         .map(|part| part.iter().collect())
         .collect()
 }
+fn proposal_review_pages(
+    draft: &ProposalDraft,
+    fields: &[String; 4],
+    source: Option<i64>,
+) -> Vec<String> {
+    let content = format!("Proposal (does not answer or change decision)\nDecision: #{}\nIdentity: {}\nRecipient: {}\nQuestion: {}\nExplanation JSON: {}\nContext JSON: {}\nAction detail JSON: {}\nOptions JSON: {}\nRecommendation JSON: {}\nReason JSON: {}", source.unwrap_or_default(), serde_json::json!(fields[0]), serde_json::json!(fields[2]), serde_json::json!(draft.fields[0]), draft.fields[1], draft.fields[2], draft.fields[3], draft.fields[4], draft.fields[5], draft.fields[6]);
+    let mut pages = Vec::new();
+    let mut page = String::new();
+    for ch in content.chars() {
+        let token = if !ch.is_ascii() {
+            ch.escape_unicode().to_string()
+        } else {
+            ch.escape_debug().to_string()
+        };
+        if page.len() + token.len() > 96 {
+            pages.push(std::mem::take(&mut page));
+        }
+        page.push_str(&token);
+    }
+    if !page.is_empty() {
+        pages.push(page);
+    }
+    pages
+}
+
 fn composer_pages(composer: &Composer) -> Vec<String> {
     let [identity, channel, target, body] = &composer.fields;
     if let Some(request_id) = composer.reply_to {
@@ -10692,7 +10926,7 @@ fn display<B: Backend>(screen: &mut Terminal<B>, view: &mut View) -> Result<()> 
     }
     if view.help {
         let help = format!("Mouse: drag across text; release copies the selection
-Decisions: h/l request; j/k or 1-9 choose; Enter confirms; {} Reply; {} clarify; X supersede; {} workspace
+Decisions: h/l request; j/k or 1-9 choose; Enter confirms; {} Reply; {} clarify; Z propose revision; X supersede; {} workspace
 {} filter decisions by maximum importance; 0-5 applies, a clears
 G inspect grouped requesters; each answer targets only the displayed request
 {} defer; U retry unconfirmed deferral; p importance; c context; o answer detail
@@ -10844,6 +11078,77 @@ Custom: Enter submits; Ctrl-X editor; Ctrl-W transcribe; Shift-arrows select; Ct
             "Instruction draft suspended; {} resumes from decisions.\r",
             view.keybindings.label("compose")
         );
+    }
+    if let Some(composer) = &view.composer {
+        if let Some(draft) = &composer.proposal {
+            if composer.confirm_discard {
+                println!(
+                    "Discard proposal draft? Outcome may be unknown. Y discards · N/Esc keeps."
+                );
+                return render(screen, view, &output);
+            }
+            if draft.stage < 7 {
+                let label = [
+                    "Question",
+                    "Explanation (JSON string or null)",
+                    "Context (JSON string or null)",
+                    "Action detail (JSON string or null)",
+                    "Options (JSON string array)",
+                    "Recommendation (zero-based index or null)",
+                    "Reason (JSON string or null)",
+                ][draft.stage];
+                let (visible, column, selected) = draft_preview(
+                    &draft.fields[draft.stage],
+                    composer.cursor,
+                    composer.selection_anchor,
+                    screen.size()?.width,
+                );
+                let row = output.lines().count() + 2;
+                println!(
+                    "Propose revision · linked decision #{}\r\n{}\r\n{}\r\nEnter next · Ctrl-X editor · Esc back",
+                    composer.followup.map(|(_, id)| id).unwrap_or_default(),
+                    label,
+                    visible
+                );
+                if let Some(error) = &draft.validation_error {
+                    println!("Invalid proposal: {}", safe(error));
+                }
+                return render_with_cursor(
+                    screen,
+                    view,
+                    &output,
+                    Some((row, column)),
+                    selected.map(|(lo, hi)| (row, lo, hi)),
+                );
+            }
+            let pages =
+                proposal_review_pages(draft, &composer.fields, composer.followup.map(|(_, id)| id));
+            let page = draft.review_page.min(pages.len().saturating_sub(1));
+            println!(
+                "Review proposal {}/{}\r\n{}",
+                page + 1,
+                pages.len(),
+                pages[page]
+            );
+            if view.busy {
+                println!("Sending; outcome unconfirmed.");
+            } else if let Some(error) = &composer.error {
+                println!(
+                    "{}\r\n{}",
+                    safe(error),
+                    if error.starts_with("Rejected:") {
+                        "Esc discards rejected proposal"
+                    } else {
+                        "Enter retries unchanged · Esc discards"
+                    }
+                );
+            } else if page + 1 < pages.len() {
+                println!("Enter/n next · p previous · Esc edit");
+            } else {
+                println!("Enter sends proposal · p previous · Esc edit");
+            }
+            return render(screen, view, &output);
+        }
     }
     if let Some(composer) = &view.composer {
         if composer.reply_to.is_none() {
@@ -12927,7 +13232,7 @@ fn display_queue_at<B: Backend>(
             } else {
                 if view.current().is_some() && view.suspended_instruction.is_none() {
                     format!(
-                        "{} Reply · {} clarify · X supersede · Tab · Enter · ?",
+                        "{} Reply · {} clarify · Z propose · X supersede · Tab · Enter · ?",
                         view.keybindings.label("linked_reply"),
                         view.keybindings.label("clarify")
                     )
@@ -14482,6 +14787,126 @@ mod tests {
             .as_ref()
             .is_some_and(|c| c.reply_to == Some(9)));
         assert_eq!(view.keybindings.label("linked_reply"), "F10");
+        Ok(())
+    }
+
+    #[test]
+    fn proposal_editor_requires_full_review_and_retries_unchanged() -> Result<()> {
+        let mut view = View::new();
+        let original = request(None, 2);
+        let id = original.id;
+        view.update_request_page(RequestPage {
+            requests: vec![original],
+            next_offset: None,
+            newest_id: None,
+        });
+        view.request_review_required = true;
+        view.key(key(KeyCode::Char('Z')));
+        assert!(view.composer.is_none());
+        view.key(key(KeyCode::Enter));
+        view.key(key(KeyCode::Char('Z')));
+        assert!(view.composer.as_ref().is_some_and(|c| c.proposal.is_some()));
+        for _ in 0..7 {
+            assert!(matches!(view.key(key(KeyCode::Enter)), Action::Redraw));
+        }
+        let composer = view.composer.as_ref().expect("proposal draft");
+        let draft = composer.proposal.as_ref().expect("proposal state");
+        assert_eq!(draft.stage, 7);
+        let pages = proposal_review_pages(draft, &composer.fields, Some(id));
+        assert!(pages.concat().contains(&format!("Decision: #{id}")));
+        assert!(pages.concat().contains("option 0"));
+        let mut screen = ratatui::Terminal::new(ratatui::backend::TestBackend::new(40, 12))?;
+        for index in 0..pages.len() {
+            view.composer
+                .as_mut()
+                .expect("composer")
+                .proposal
+                .as_mut()
+                .expect("proposal")
+                .review_page = index;
+            display(&mut screen, &mut view)?;
+            let screen_text: String = screen
+                .backend()
+                .buffer()
+                .content
+                .iter()
+                .map(|cell| cell.symbol())
+                .collect();
+            let compact_screen: String =
+                screen_text.chars().filter(|c| !c.is_whitespace()).collect();
+            let compact_page: String = pages[index]
+                .chars()
+                .filter(|c| !c.is_whitespace())
+                .collect();
+            assert!(
+                compact_screen.contains(&compact_page),
+                "review page {index} must fit the narrow screen"
+            );
+            assert!(screen_text.contains("Enter"));
+        }
+        view.composer
+            .as_mut()
+            .expect("composer")
+            .proposal
+            .as_mut()
+            .expect("proposal")
+            .review_page = 0;
+        for _ in 1..pages.len() {
+            assert!(matches!(view.key(key(KeyCode::Enter)), Action::Redraw));
+        }
+        let sent = match view.key(key(KeyCode::Enter)) {
+            Action::SendFollowup(op) => serde_json::to_value(op)?,
+            _ => panic!("final confirmation must submit"),
+        };
+        assert_eq!(sent["op"], "propose_decision_revision");
+        assert_eq!(sent["decision_id"], id);
+        assert_eq!(
+            sent["proposal"]["options"],
+            serde_json::json!(["option 0", "option 1"])
+        );
+        view.composer.as_mut().expect("proposal draft").error = Some("unconfirmed".into());
+        view.paste("changed");
+        let retry = match view.key(key(KeyCode::Enter)) {
+            Action::SendFollowup(op) => serde_json::to_value(op)?,
+            _ => panic!("retry must submit"),
+        };
+        assert_eq!(sent, retry);
+        view.composer.as_mut().expect("proposal draft").error =
+            Some("Rejected: request already answered".into());
+        assert!(matches!(view.key(key(KeyCode::Enter)), Action::None));
+        Ok(())
+    }
+
+    #[test]
+    fn proposal_editor_rejects_invalid_fields_without_losing_draft() -> Result<()> {
+        let mut view = View::new();
+        view.update_request_page(RequestPage {
+            requests: vec![request(None, 1)],
+            next_offset: None,
+            newest_id: None,
+        });
+        view.key(key(KeyCode::Char('Z')));
+        let draft = view
+            .composer
+            .as_mut()
+            .expect("composer")
+            .proposal
+            .as_mut()
+            .expect("proposal");
+        draft.fields[4] = "not an array".into();
+        for _ in 0..7 {
+            view.key(key(KeyCode::Enter));
+        }
+        let draft = view
+            .composer
+            .as_ref()
+            .expect("composer")
+            .proposal
+            .as_ref()
+            .expect("proposal");
+        assert_eq!(draft.stage, 6);
+        assert!(draft.validation_error.is_some());
+        assert_eq!(draft.fields[4], "not an array");
         Ok(())
     }
 

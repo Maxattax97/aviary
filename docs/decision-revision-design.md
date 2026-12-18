@@ -1,7 +1,7 @@
 # Pending decision revision proposal (L-02)
 
-Status: service operation implemented provisionally; terminal editor and live
-acceptance remain open. SYS-111 allows an operator
+Status: service operation and terminal editor implemented provisionally; live
+acceptance remains open. SYS-111 allows an operator
 to propose a revision linked to a pending decision. Existing clarification is a
 reply-expecting linked message; it does not change the submitted request.
 

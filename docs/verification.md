@@ -3612,3 +3612,7 @@ replace the pending live terminal and restart checks.
 ### Linked decision proposal service increment (SYS-111 / T-120)
 
 `cargo test --locked revision_proposal_retains_content_and_retry_after_answer --bin aviary` passed storage checks for complete structured content, inbox and source link, unchanged original, wrong-kind and changed-content identity conflicts, retry after answer, late rejection, eight answer races, injected link-write rollback and reopening. This is not a network or terminal test. The editor, live service and recipient workflow, broader interleavings, remote, operator and OS-crash acceptance remain open.
+
+### Decision proposal editor (SYS-111 / T-120)
+
+`cargo test --locked --bin aviary -- --test-threads=1` passed 184 tests, including proposal draft validation, full-page review at 40×12 in a test backend, stale-selection gate and unchanged retry. These checks do not exercise a live terminal, external editor, service or recipient; loopback socket creation was denied in this execution. T-120 and representative, remote and OS-crash acceptance remain open.
