@@ -3620,3 +3620,7 @@ replace the pending live terminal and restart checks.
 ### Graphical retained-message lookup (SYS-134 / T-143)
 
 `python3 tests/operator_gui_message_search_unit.py` passed two display-free mocked checks for cursor paging, selected full-record retrieval and mismatched-root rejection. Python syntax compilation passed. The added real Tk/service scenario in `tests/operator_gui.py` was not run: loopback socket creation is denied in this execution. GUI presentation, real service interoperability and broader operator and remote acceptance remain open.
+
+### Graphical retained-message reply (SYS-160 / T-169, SYS-134)
+
+`python3 tests/operator_gui_message_search_unit.py` passed four display-free mocked checks, including unchanged reply identity/body across retry and rejection of a mismatched reply receipt. Python syntax compilation passed. The expanded Tk/service scenario was not run because this execution denies loopback socket creation. Actual GUI behavior, delivery and retry across service or client restart, operator and remote acceptance remain open.

@@ -5,7 +5,7 @@ import queue
 import threading
 import tkinter as tk
 import uuid
-from tkinter import ttk
+from tkinter import messagebox, ttk
 
 from operator_client import Client
 
@@ -22,6 +22,8 @@ class OperatorApp:
         self.busy = False
         self.unknown_id = None
         self.feedback_retry = None
+        self.reply_retry = None
+        self.message_current = None
         self.source_current = None
         root.title("Aviary reference operator")
         root.geometry("850x600")
@@ -80,6 +82,17 @@ class OperatorApp:
         self.custom_button.pack(anchor="w", pady=4)
         self.check_button = ttk.Button(right, text="Check answer status", command=self.check_answer)
         self.check_button.pack(anchor="w", pady=4)
+        self.reply_frame = ttk.Frame(right)
+        self.reply_target = tk.StringVar(value="Select an operator-addressed request")
+        ttk.Label(self.reply_frame, textvariable=self.reply_target).pack(anchor="w")
+        self.reply_text = tk.Text(self.reply_frame, height=4, wrap="word")
+        self.reply_text.pack(fill="x")
+        self.reply_button = ttk.Button(self.reply_frame, text="Send reply", command=self.send_message_reply)
+        self.reply_button.pack(side="left")
+        self.retry_reply_button = ttk.Button(self.reply_frame, text="Retry unchanged", command=self.retry_message_reply)
+        self.retry_reply_button.pack(side="left")
+        self.discard_reply_button = ttk.Button(self.reply_frame, text="Discard retry", command=self.discard_message_reply)
+        self.discard_reply_button.pack(side="left")
         self.feedback_frame = ttk.Frame(right)
         self.feedback_note = ttk.Entry(self.feedback_frame)
         self.feedback_note.pack(fill="x")
@@ -92,7 +105,7 @@ class OperatorApp:
         self.root.after(50, self.process_events)
         self.refresh()
 
-    def submit(self, operation, callback, *, answering=False, feedback=False):
+    def submit(self, operation, callback, *, answering=False, feedback=False, replying=False):
         if self.busy:
             return
         self.busy = True
@@ -107,9 +120,11 @@ class OperatorApp:
                     raise RuntimeError("invalid answer receipt")
                 if feedback and (type(result.get("id")) is not int or result["id"] <= 0 or any(result.get(key) != operation[key] for key in ("source", "unhelpful", "note"))):
                     raise RuntimeError("invalid feedback receipt")
-                self.events.put((callback, result, None, answering, feedback))
+                if replying and (type(result.get("id")) is not int or result["id"] <= 0 or (type(result.get("request_id")) is not int or result["request_id"] != operation["reply"]["request_id"])):
+                    raise RuntimeError("invalid reply receipt")
+                self.events.put((callback, result, None, answering, feedback, replying))
             except Exception as exc:
-                self.events.put((callback, None, str(exc), answering, feedback))
+                self.events.put((callback, None, str(exc), answering, feedback, replying))
             finally:
                 if client is not None:
                     client.close()
@@ -118,13 +133,13 @@ class OperatorApp:
     def process_events(self):
         try:
             while True:
-                callback, result, error, answering, feedback = self.events.get_nowait()
+                callback, result, error, answering, feedback, replying = self.events.get_nowait()
                 self.busy = False
                 self.update_controls()
                 if error:
                     if answering:
                         self.unknown_id = self.current["id"]
-                    self.status.set(("Answer outcome may be unknown; check status before retrying: " if answering else "Feedback outcome may be unknown; retry unchanged: " if feedback else "Request failed: ") + error)
+                    self.status.set(("Answer outcome may be unknown; check status before retrying: " if answering else "Feedback outcome may be unknown; retry unchanged: " if feedback else "Reply outcome may be unknown; retry unchanged: " if replying else "Request failed: ") + error)
                 else:
                     callback(result)
                 self.update_controls()
@@ -138,12 +153,17 @@ class OperatorApp:
                 self.search_frame.pack(fill="x", before=self.detail.master.master)
         else:
             self.search_frame.pack_forget()
+        if self.mode == "messages":
+            if not self.reply_frame.winfo_ismapped():
+                self.reply_frame.pack(fill="x", before=self.options)
+        else:
+            self.reply_frame.pack_forget()
         if self.mode == "sources":
             if not self.feedback_frame.winfo_ismapped():
                 self.feedback_frame.pack(fill="x")
         else:
             self.feedback_frame.pack_forget()
-        locked = self.busy or self.unknown_id is not None or self.feedback_retry is not None
+        locked = self.busy or self.unknown_id is not None or self.feedback_retry is not None or self.reply_retry is not None
         for widget in (self.decisions_button, self.waiting_button, self.failures_button, self.messages_button, self.sources_button, self.refresh_button, self.listbox, self.options, self.custom, self.feedback_note, self.search_query, self.search_button):
             widget.configure(state="disabled" if locked else "normal")
         self.previous_button.configure(state="normal" if not locked and self.offset > 0 else "disabled")
@@ -152,19 +172,25 @@ class OperatorApp:
         self.mark_button.configure(state=source_state)
         self.clear_button.configure(state=source_state)
         self.retry_feedback_button.configure(state="normal" if not self.busy and self.feedback_retry is not None else "disabled")
+        reply_ready = not locked and self.mode == "messages" and self.message_current is not None
+        self.reply_text.configure(state="normal" if reply_ready else "disabled")
+        self.reply_button.configure(state="normal" if reply_ready else "disabled")
+        self.retry_reply_button.configure(state="normal" if not self.busy and self.reply_retry is not None else "disabled")
+        self.discard_reply_button.configure(state="normal" if not self.busy and self.reply_retry is not None else "disabled")
         self.check_button.configure(state="normal" if not self.busy and self.unknown_id is not None else "disabled")
         state = "normal" if not locked and self.current is not None else "disabled"
         self.answer_button.configure(state=state)
         self.custom_button.configure(state=state)
 
     def set_mode(self, mode):
-        if self.busy or self.unknown_id is not None or self.feedback_retry is not None:
+        if self.busy or self.unknown_id is not None or self.feedback_retry is not None or self.reply_retry is not None:
             return
         if self.mode != mode:
             self.mode = mode
             self.items = []
             self.current = None
             self.source_current = None
+            self.message_current = None
             self.offset = 0
             self.next_offset = None
             self.listbox.delete(0, "end")
@@ -199,6 +225,7 @@ class OperatorApp:
                 self.next_offset = result["next_after"]
                 self.items = result["messages"]
                 self.current = None
+                self.message_current = None
                 self.listbox.delete(0, "end")
                 self.options.delete(0, "end")
                 self.show_detail("")
@@ -247,7 +274,7 @@ class OperatorApp:
 
     def select(self, _event=None):
         selection = self.listbox.curselection()
-        if self.busy or self.unknown_id is not None or self.feedback_retry is not None or not selection:
+        if self.busy or self.unknown_id is not None or self.feedback_retry is not None or self.reply_retry is not None or not selection:
             return
         selected_item = self.items[selection[0]]
         if self.mode != "decisions":
@@ -255,6 +282,7 @@ class OperatorApp:
             self.options.delete(0, "end")
             if self.mode == "messages":
                 message_id = selected_item["id"]
+                self.message_current = None
                 self.show_detail("Loading selected message…")
                 def loaded_message(result):
                     messages = result.get("messages", [])
@@ -267,6 +295,13 @@ class OperatorApp:
                     target = message["target"]
                     destination = target.get("name", "(unknown participant)") if target.get("kind") == "participant" else "group (channel members)" if target.get("kind") == "group" else "(unknown target)"
                     self.show_detail(f'Message #{message_id}\n\nFrom: {message["sender"]}\nTo: {destination}\nChannel: {message["channel"]}\n\nMessage:\n{message["body"]}\n\nContext:\n{message.get("context") or "(none)"}\n\nActivity:\n{message.get("activity") or "(none)"}\n\nSource link: {item.get("source") or "(none or omitted)"}')
+                    if target.get("kind") == "participant" and target.get("name") == "operator" and message.get("expects_reply") is True:
+                        self.message_current = {"id": message_id, "sender": message["sender"]}
+                        self.reply_target.set(f'Reply to {message["sender"]} · request #{message_id} (does not mark handled)')
+                        self.reply_text.configure(state="normal")
+                        self.reply_text.delete("1.0", "end")
+                    else:
+                        self.reply_target.set("Selected message is not an operator-addressed reply request")
                     self.status.set("Retained message; reading does not mark it handled")
                 self.submit({"op": "history_page", "kind": "message", "id": message_id, "section": "messages", "root_first": True}, loaded_message)
             elif self.mode == "waiting":
@@ -319,6 +354,37 @@ class OperatorApp:
             self.status.set("Select a decision and enter a custom answer first")
             return
         self.send_answer({"op": "answer_custom", "id": self.current["id"], "value": value})
+
+    def send_message_reply(self):
+        if self.busy or self.reply_retry is not None or self.message_current is None:
+            return
+        body = self.reply_text.get("1.0", "end-1c")
+        if not body.strip():
+            self.status.set("Enter a reply before sending")
+            return
+        self.reply_retry = {"op": "reply_message", "reply": {"identity": uuid.uuid4().hex,
+                            "request_id": self.message_current["id"], "sender": "operator", "body": body}}
+        self.retry_message_reply()
+
+    def retry_message_reply(self):
+        if self.reply_retry is None or self.busy:
+            return
+        def accepted(result):
+            self.reply_retry = None
+            self.message_current = None
+            self.reply_target.set("Reply accepted; select another request")
+            self.status.set(f'Reply {result["id"]} accepted; it does not mark the request handled')
+        self.submit(self.reply_retry, accepted, replying=True)
+
+    def discard_message_reply(self):
+        if self.busy or self.reply_retry is None:
+            return
+        if messagebox.askyesno("Discard reply retry?", "The reply may already have been accepted. Discard the retained retry identity?", parent=self.root):
+            self.reply_retry = None
+            self.message_current = None
+            self.reply_target.set("Retry discarded; inspect the request before sending again")
+            self.status.set("Reply outcome may still be unknown")
+            self.update_controls()
 
     def send_feedback(self, unhelpful):
         if self.busy or self.feedback_retry is not None or self.source_current is None:

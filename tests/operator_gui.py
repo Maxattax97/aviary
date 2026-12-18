@@ -99,7 +99,7 @@ def main():
             assert service.call({"op": "get", "id": fourth})["answer"] is None
             operator_gui.Client = real_client
             service.join_all("a")
-            message_id = service.call({"op": "send_message", "message": {"identity": "gui-search-message", "channel": "all", "sender": "a", "target": {"kind": "participant", "name": "operator"}, "body": "Searchable graphical message", "context": "GUI work context"}})["id"]
+            message_id = service.call({"op": "send_message", "message": {"identity": "gui-search-message", "channel": "all", "sender": "a", "target": {"kind": "participant", "name": "operator"}, "body": "Searchable graphical message", "context": "GUI work context", "expects_reply": True}})["id"]
             app.set_mode("messages")
             app.search_query.insert(0, "graphical message")
             app.search_button.invoke()
@@ -110,6 +110,12 @@ def main():
             wait(root, lambda: not app.busy and "Searchable graphical message" in app.detail.get("1.0", "end"))
             assert "GUI work context" in app.detail.get("1.0", "end")
             assert "does not mark it handled" in app.status.get()
+            app.reply_text.insert("1.0", "Graphical response")
+            app.reply_button.invoke()
+            wait(root, lambda: not app.busy and app.reply_retry is None)
+            response = service.call({"op": "get_message_response", "id": message_id})["response"]
+            assert response["message"]["body"] == "Graphical response"
+            assert "does not mark" in app.status.get()
         finally:
             root.destroy()
     print("Graphical reference: list, context, explicit answer and refresh passed")
