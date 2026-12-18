@@ -104,6 +104,8 @@ class OperatorApp:
         self.policy_unknown = False
         self.message_current = None
         self.inspected_message_id = None
+        self.inspected_message_expects_reply = False
+        self.inspected_message_detail = ""
         self.receipts_message_id = None
         self.reply_drafts = {}
         self.project_current = None
@@ -163,6 +165,8 @@ class OperatorApp:
         self.previous_button.pack(side="left")
         self.next_button = ttk.Button(secondary_toolbar, text="Next page", command=self.next)
         self.next_button.pack(side="left")
+        self.message_response_button = ttk.Button(secondary_toolbar, text="Check message response", command=self.check_message_response)
+        self.message_response_button.pack(side="left")
         self.receipts_button = ttk.Button(secondary_toolbar, text="Inspect message recipients", command=self.open_message_receipts)
         self.receipts_button.pack(side="left")
         self.status = tk.StringVar(value="Loading pending decisions")
@@ -567,6 +571,7 @@ class OperatorApp:
         locked = self.busy or self.unknown_id is not None or self.feedback_retry is not None or self.reply_retry is not None or self.compose_retry is not None or self.claim_retry is not None or self.policy_unknown or self.project_update_unknown
         for widget in (self.decisions_button, self.waiting_button, self.failures_button, self.drafts_button, self.agents_button, self.work_button, self.projects_button, self.compose_button, self.messages_button, self.sources_button, self.listbox, self.options, self.custom, self.feedback_note, self.search_query, self.search_button):
             widget.configure(state="disabled" if locked else "normal")
+        self.message_response_button.configure(state="normal" if not locked and self.mode in ("messages", "waiting") and self.inspected_message_id is not None and self.inspected_message_expects_reply else "disabled")
         self.receipts_button.configure(state="normal" if not locked and self.mode in ("messages", "waiting") and self.inspected_message_id is not None else "disabled")
         self.refresh_button.configure(state="normal" if not locked and self.mode not in ("compose", "compose_work", "policy", "project_edit", "project_create", "association") else "disabled")
         self.previous_button.configure(state="normal" if not locked and self.mode not in ("compose", "compose_work", "policy", "project_edit", "project_create", "association") and self.offset > 0 else "disabled")
@@ -1118,6 +1123,8 @@ class OperatorApp:
         selected_item = self.items[selection[0]]
         if self.mode in ("messages", "waiting"):
             self.inspected_message_id = None
+            self.inspected_message_expects_reply = False
+            self.inspected_message_detail = ""
         if self.mode != "decisions":
             self.save_answer_draft()
             self.current = None
@@ -1163,7 +1170,9 @@ class OperatorApp:
                     message = item["message"]
                     target = message["target"]
                     destination = target.get("name", "(unknown participant)") if target.get("kind") == "participant" else "group (channel members)" if target.get("kind") == "group" else "(unknown target)"
-                    self.show_detail(f'Message #{message_id}\n\nFrom: {message["sender"]}\nTo: {destination}\nChannel: {message["channel"]}\n\nMessage:\n{message["body"]}\n\nContext:\n{message.get("context") or "(none)"}\n\nActivity:\n{message.get("activity") or "(none)"}\n\nSource link: {item.get("source") or "(none or omitted)"}')
+                    self.inspected_message_expects_reply = message.get("expects_reply") is True
+                    self.inspected_message_detail = f'Message #{message_id}\n\nFrom: {message["sender"]}\nTo: {destination}\nChannel: {message["channel"]}\n\nMessage:\n{message["body"]}\n\nContext:\n{message.get("context") or "(none)"}\n\nActivity:\n{message.get("activity") or "(none)"}\n\nSource link: {item.get("source") or "(none or omitted)"}'
+                    self.show_detail(self.inspected_message_detail)
                     if target.get("kind") == "participant" and target.get("name") == "operator" and message.get("expects_reply") is True:
                         self.message_current = {"id": message_id, "sender": message["sender"]}
                         self.reply_target.set(f'Reply to {message["sender"]} · request #{message_id} (does not mark handled)')
@@ -1178,7 +1187,9 @@ class OperatorApp:
                 self.inspected_message_id = selected_item["id"]
                 message = selected_item["message"]
                 target = message["target"]["name"]
-                self.show_detail(f'Awaiting response (delivery status unknown)\n\nFrom: {message["sender"]}\nTo: {target}\nChannel: {message["channel"]}\n\nMessage:\n{message["body"]}\n\nContext:\n{message.get("context") or "(none)"}')
+                self.inspected_message_expects_reply = True
+                self.inspected_message_detail = f'Message #{selected_item["id"]} · awaiting response (delivery status unknown)\n\nFrom: {message["sender"]}\nTo: {target}\nChannel: {message["channel"]}\n\nMessage:\n{message["body"]}\n\nContext:\n{message.get("context") or "(none)"}'
+                self.show_detail(self.inspected_message_detail)
                 self.status.set("No response is recorded; this does not establish a delivery failure")
             elif self.mode == "receipts":
                 self.show_detail(f'Recipient: {selected_item["participant"]!r}\n\nRecorded state: {selected_item["state"]}\n\nUnacknowledged means no state was recorded; it is not evidence of a delivery failure or absence. This page is a snapshot.')
@@ -1232,6 +1243,35 @@ class OperatorApp:
         if messagebox.askyesno("Discard decision draft?", f"Discard the unsent custom answer for decision #{decision_id}?", parent=self.root):
             self.answer_drafts.pop(decision_id, None)
             self.load_page(0)
+
+    def check_message_response(self):
+        selection = self.listbox.curselection()
+        if (self.busy or self.mode not in ("messages", "waiting") or self.inspected_message_id is None
+                or not self.inspected_message_expects_reply or not selection or selection[0] >= len(self.items)
+                or self.items[selection[0]].get("id") != self.inspected_message_id):
+            self.status.set("Select and inspect a reply-expecting message first")
+            return
+        message_id = self.inspected_message_id
+        original = self.inspected_message_detail
+        def loaded(result):
+            response = result.get("response")
+            if type(result.get("id")) is not int or result["id"] != message_id or "response" not in result:
+                self.status.set("Invalid response lookup; refresh before relying on it")
+                return
+            if response is None:
+                self.show_detail(original + "\n\nNo response recorded at this snapshot. This does not establish a delivery failure or absence.")
+                self.status.set("No response recorded; delivery status remains unknown")
+                return
+            if (not isinstance(response, dict) or type(response.get("id")) is not int or response["id"] <= 0
+                    or not isinstance(response.get("message"), dict)
+                    or not isinstance(response["message"].get("sender"), str)
+                    or not isinstance(response["message"].get("body"), str)):
+                self.status.set("Invalid response lookup; refresh before relying on it")
+                return
+            message = response["message"]
+            self.show_detail(original + f'\n\nRecorded response #{response["id"]} from {message["sender"]}:\n{message["body"]}\n\nResponse context:\n{message.get("context") or "(none)"}')
+            self.status.set("Recorded response shown; refresh to reconcile later changes")
+        self.submit({"op": "get_message_response", "id": message_id}, loaded)
 
     def open_message_receipts(self):
         selection = self.listbox.curselection()

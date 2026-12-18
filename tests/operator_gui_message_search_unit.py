@@ -33,6 +33,8 @@ class MessageSearch(unittest.TestCase):
         app.claims_work_description = ""
         app.message_current = None
         app.inspected_message_id = None
+        app.inspected_message_expects_reply = False
+        app.inspected_message_detail = ""
         app.receipts_message_id = None
         app.reply_drafts = {}
         app.project_current = None
@@ -326,6 +328,41 @@ class MessageSearch(unittest.TestCase):
         self.assertFalse(app.project_update_unknown)
         self.assertFalse(app.project_edit_valid)
         self.assertEqual(app.project_edit_drafts["alpha"]["description"], "Draft")
+
+    def test_message_response_reconciliation_preserves_original(self):
+        app = self.app()
+        app.mode = "waiting"
+        app.items = [{"id": 9, "message": {"sender": "a", "target": {"kind": "participant", "name": "b"}, "channel": "all", "body": "Original request"}}]
+        responses = [{"id": 9, "response": None}, {"id": 9, "response": {"id": 10, "message": {"sender": "b", "body": "Completed work", "context": "artifact"}}}]
+        calls = []
+        def submit(operation, callback):
+            calls.append(operation)
+            callback(responses.pop(0))
+        app.submit = submit
+        app.select()
+        app.check_message_response()
+        self.assertIn("Original request", app.show_detail.call_args.args[0])
+        self.assertIn("does not establish a delivery failure", app.show_detail.call_args.args[0])
+        app.check_message_response()
+        self.assertIn("Original request", app.show_detail.call_args.args[0])
+        self.assertIn("Completed work", app.show_detail.call_args.args[0])
+        self.assertIn("artifact", app.show_detail.call_args.args[0])
+        self.assertEqual(calls, [{"op": "get_message_response", "id": 9}] * 2)
+
+    def test_message_response_rejects_stale_selection_and_mismatched_receipt(self):
+        app = self.app()
+        app.mode = "waiting"
+        app.items = [{"id": 9}, {"id": 10}]
+        app.inspected_message_id = 9
+        app.inspected_message_expects_reply = True
+        app.listbox.curselection.return_value = (1,)
+        app.submit = Mock()
+        app.check_message_response()
+        app.submit.assert_not_called()
+        app.listbox.curselection.return_value = (0,)
+        app.submit = lambda operation, callback: callback({"id": 10, "response": None})
+        app.check_message_response()
+        self.assertIn("Invalid response lookup", app.status.set.call_args.args[0])
 
     def test_recipient_pages_preserve_selected_message_and_distinguish_states(self):
         app = self.app()

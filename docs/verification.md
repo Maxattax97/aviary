@@ -3704,3 +3704,7 @@ replace the pending live terminal and restart checks.
 ### Graphical recipient states (SYS-123, SYS-132 / T-132, T-141)
 
 `python3 tests/operator_gui_message_search_unit.py` passed 42 display-free mocked checks, including read, handled and unacknowledged states, bounded paging, stale selection and mismatched message ID. Python syntax compilation passed. The extended Tk/service state-refresh scenario is unrun because displays and loopback sockets are unavailable. Real GUI, remote and representative acceptance remain open.
+
+### Graphical message response reconciliation (SYS-132, SYS-151 / T-141, T-160)
+
+`python3 tests/operator_gui_message_search_unit.py` passed 44 display-free mocked checks, including absent and recorded responses, retained original context, mismatched response ID and stale selection. Python syntax compilation passed. The extended Tk/service check before and after a reply remains unrun because displays and loopback sockets are unavailable; live GUI, remote and representative acceptance remain open.

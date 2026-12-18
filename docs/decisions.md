@@ -1568,3 +1568,9 @@ message ID and page structure, labels absent recorded state as unacknowledged,
 and does not infer delivery failure or presence. The audience is retained at
 acceptance; pages are separate snapshots. Live GUI, remote and representative
 acceptance remain open.
+
+For SYS-132 and SYS-151, the graphical reference can explicitly check the
+correlated response for a selected reply-expecting message without changing
+its state. It retains the original message context and validates the returned
+request ID. An absent response is a snapshot, not a delivery-failure finding.
+Live GUI, remote and representative acceptance remain open.

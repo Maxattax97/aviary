@@ -126,6 +126,8 @@ def main():
             wait(root, lambda: not app.busy and "Searchable graphical message" in app.detail.get("1.0", "end"))
             assert "GUI work context" in app.detail.get("1.0", "end")
             assert "does not mark it handled" in app.status.get()
+            app.message_response_button.invoke()
+            wait(root, lambda: not app.busy and "No response recorded" in app.detail.get("1.0", "end"))
             app.reply_text.insert("1.0", "Graphical response")
             app.reply_button.invoke()
             wait(root, lambda: not app.busy and app.reply_retry is None)
@@ -135,6 +137,8 @@ def main():
             app.listbox.selection_set(0)
             app.select()
             wait(root, lambda: not app.busy and app.inspected_message_id == message_id)
+            app.message_response_button.invoke()
+            wait(root, lambda: not app.busy and "Graphical response" in app.detail.get("1.0", "end"))
             app.receipts_button.invoke()
             wait(root, lambda: not app.busy and len(app.items) == 1)
             assert app.items[0] == {"participant": "operator", "state": "unacknowledged"}
