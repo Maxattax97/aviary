@@ -3603,3 +3603,8 @@ checks, including the configured clarification hint, action, old-key suppression
 other-view isolation and preservation of an open draft. Live terminal and
 configuration restart checks for this addition remain unverified: socket creation
 failed with EPERM in this execution. T-123 remains OPEN.
+
+A subsequent `cargo build --locked --bin aviary` passed. Starting the built
+binary with `clarify` and `history` both set to F1 rejected the configuration
+before terminal setup with the expected conflict diagnostic. This does not
+replace the pending live terminal and restart checks.
