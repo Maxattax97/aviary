@@ -32,6 +32,8 @@ class MessageSearch(unittest.TestCase):
         app.claims_work_id = None
         app.claims_work_description = ""
         app.message_current = None
+        app.inspected_message_id = None
+        app.receipts_message_id = None
         app.reply_drafts = {}
         app.project_current = None
         app.project_update_unknown = False
@@ -324,6 +326,44 @@ class MessageSearch(unittest.TestCase):
         self.assertFalse(app.project_update_unknown)
         self.assertFalse(app.project_edit_valid)
         self.assertEqual(app.project_edit_drafts["alpha"]["description"], "Draft")
+
+    def test_recipient_pages_preserve_selected_message_and_distinguish_states(self):
+        app = self.app()
+        app.mode = "waiting"
+        app.items = [{"id": 9, "message": {"sender": "a", "target": {"kind": "participant", "name": "b"}, "channel": "all", "body": "request"}}]
+        calls = []
+        def submit(operation, callback):
+            calls.append(operation)
+            offset = operation["offset"]
+            recipients = ([{"participant": "a", "state": "read"}, {"participant": "b", "state": "handled"}] if offset == 0
+                          else [{"participant": "c", "state": "unacknowledged"}])
+            callback({"id": 9, "audience_size": 3, "recipients": recipients, "next_offset": 2 if offset == 0 else None})
+        app.submit = submit
+        app.select()
+        app.open_message_receipts()
+        self.assertEqual(calls[0], {"op": "message_receipts_page", "id": 9, "offset": 0})
+        self.assertEqual([item["state"] for item in app.items], ["read", "handled"])
+        self.assertIn("does not establish a delivery failure", app.show_detail.call_args.args[0])
+        app.next()
+        self.assertEqual(calls[1]["offset"], 2)
+        self.assertEqual(app.items[0]["state"], "unacknowledged")
+        app.select()
+        self.assertIn("not evidence of a delivery failure", app.show_detail.call_args.args[0])
+
+    def test_recipient_page_rejects_mismatched_message_and_stale_selection(self):
+        app = self.app()
+        app.mode = "waiting"
+        app.items = [{"id": 9}, {"id": 10}]
+        app.inspected_message_id = 9
+        app.listbox.curselection.return_value = (1,)
+        app.submit = Mock()
+        app.open_message_receipts()
+        app.submit.assert_not_called()
+        app.listbox.curselection.return_value = (0,)
+        app.submit = lambda operation, callback: callback({"id": 10, "audience_size": 1, "recipients": [{"participant": "b", "state": "read"}], "next_offset": None})
+        app.open_message_receipts()
+        self.assertEqual(app.items, [])
+        self.assertIn("Invalid recipient page", app.status.set.call_args.args[0])
 
     def test_search_paging_and_full_message_lookup(self):
         app = self.app()

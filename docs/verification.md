@@ -3700,3 +3700,7 @@ replace the pending live terminal and restart checks.
 ### Graphical decision-project association (SYS-073 / T-073)
 
 `python3 tests/operator_gui_message_search_unit.py` passed 40 display-free mocked checks, including known selected snapshots, decision ID, question and association review, unchanged confirmed target, and missing null receipt locking with explicit release. Python syntax compilation passed. The extended real Tk/service association and disassociation scenario is unrun because display and loopback access are unavailable. Live transport, remote and representative operator acceptance remain open.
+
+### Graphical recipient states (SYS-123, SYS-132 / T-132, T-141)
+
+`python3 tests/operator_gui_message_search_unit.py` passed 42 display-free mocked checks, including read, handled and unacknowledged states, bounded paging, stale selection and mismatched message ID. Python syntax compilation passed. The extended Tk/service state-refresh scenario is unrun because displays and loopback sockets are unavailable. Real GUI, remote and representative acceptance remain open.

@@ -103,6 +103,8 @@ class OperatorApp:
         self.policy_current = None
         self.policy_unknown = False
         self.message_current = None
+        self.inspected_message_id = None
+        self.receipts_message_id = None
         self.reply_drafts = {}
         self.project_current = None
         self.project_edit_id = None
@@ -161,6 +163,8 @@ class OperatorApp:
         self.previous_button.pack(side="left")
         self.next_button = ttk.Button(secondary_toolbar, text="Next page", command=self.next)
         self.next_button.pack(side="left")
+        self.receipts_button = ttk.Button(secondary_toolbar, text="Inspect message recipients", command=self.open_message_receipts)
+        self.receipts_button.pack(side="left")
         self.status = tk.StringVar(value="Loading pending decisions")
         ttk.Label(outer, textvariable=self.status).pack(fill="x")
         self.search_frame = ttk.Frame(outer)
@@ -563,6 +567,7 @@ class OperatorApp:
         locked = self.busy or self.unknown_id is not None or self.feedback_retry is not None or self.reply_retry is not None or self.compose_retry is not None or self.claim_retry is not None or self.policy_unknown or self.project_update_unknown
         for widget in (self.decisions_button, self.waiting_button, self.failures_button, self.drafts_button, self.agents_button, self.work_button, self.projects_button, self.compose_button, self.messages_button, self.sources_button, self.listbox, self.options, self.custom, self.feedback_note, self.search_query, self.search_button):
             widget.configure(state="disabled" if locked else "normal")
+        self.receipts_button.configure(state="normal" if not locked and self.mode in ("messages", "waiting") and self.inspected_message_id is not None else "disabled")
         self.refresh_button.configure(state="normal" if not locked and self.mode not in ("compose", "compose_work", "policy", "project_edit", "project_create", "association") else "disabled")
         self.previous_button.configure(state="normal" if not locked and self.mode not in ("compose", "compose_work", "policy", "project_edit", "project_create", "association") and self.offset > 0 else "disabled")
         self.next_button.configure(state="normal" if not locked and self.mode not in ("compose", "compose_work", "policy", "project_edit", "project_create", "association") and self.next_offset is not None else "disabled")
@@ -753,6 +758,7 @@ class OperatorApp:
             self.source_current = None
             self.message_current = None
             self.project_current = None
+            self.inspected_message_id = None
             self.agent_current = None
             self.agent_page_loaded = False
             self.work_current = None
@@ -870,6 +876,8 @@ class OperatorApp:
 
     def load_page(self, offset):
         self.save_answer_draft()
+        if self.mode in ("messages", "waiting"):
+            self.inspected_message_id = None
         if self.mode == "drafts":
             self.current = None
             self.project_current = None
@@ -883,6 +891,42 @@ class OperatorApp:
                 self.listbox.insert("end", f'Decision #{item["id"]}: {item["draft"][:100]}')
             self.status.set("Session drafts; select one to inspect or explicitly discard")
             self.update_controls()
+            return
+        if self.mode == "receipts":
+            message_id = self.receipts_message_id
+            if type(message_id) is not int or message_id <= 0:
+                self.status.set("No message selected")
+                return
+            self.items = []
+            self.next_offset = None
+            self.listbox.delete(0, "end")
+            self.show_detail("")
+            def loaded_receipts(result):
+                recipients = result.get("recipients")
+                audience = result.get("audience_size")
+                next_offset = result.get("next_offset")
+                valid = (type(result.get("id")) is int and result["id"] == message_id
+                         and type(audience) is int and audience >= 0
+                         and isinstance(recipients, list) and len(recipients) <= 100
+                         and all(isinstance(item, dict) and isinstance(item.get("participant"), str)
+                                 and bool(item["participant"]) and item.get("state") in ("read", "handled", "unacknowledged") for item in recipients)
+                         and all(a["participant"] < b["participant"] for a, b in zip(recipients, recipients[1:]))
+                         and "next_offset" in result and (next_offset is None or
+                              (bool(recipients) and type(next_offset) is int and next_offset == offset + len(recipients)))
+                         and offset + len(recipients) <= audience
+                         and (next_offset is None or next_offset < audience))
+                if not valid:
+                    self.status.set("Invalid recipient page; refresh before relying on it")
+                    return
+                self.offset = offset
+                self.next_offset = next_offset
+                self.items = recipients
+                self.list_title.set(f'Recipients for message #{message_id}')
+                for item in recipients:
+                    self.listbox.insert("end", f'{item["participant"]!r} · {item["state"]}')
+                self.show_detail(f'Message #{message_id}\n\nRetained audience: {audience}\n\nRead and handled are recorded recipient states. Unacknowledged means no state was recorded; it does not establish a delivery failure, absence or neglect.\n\nPages are independent snapshots.')
+                self.status.set(f'{len(recipients)} recipients on this page; follow all pages')
+            self.submit({"op": "message_receipts_page", "id": message_id, "offset": offset}, loaded_receipts)
             return
         if self.mode == "claims":
             work_id = self.claims_work_id
@@ -1019,6 +1063,7 @@ class OperatorApp:
                 self.items = result["messages"]
                 self.current = None
                 self.message_current = None
+                self.inspected_message_id = None
                 self.listbox.delete(0, "end")
                 self.options.delete(0, "end")
                 self.show_detail("")
@@ -1071,6 +1116,8 @@ class OperatorApp:
         if self.busy or self.unknown_id is not None or self.feedback_retry is not None or self.reply_retry is not None or self.claim_retry is not None or not selection:
             return
         selected_item = self.items[selection[0]]
+        if self.mode in ("messages", "waiting"):
+            self.inspected_message_id = None
         if self.mode != "decisions":
             self.save_answer_draft()
             self.current = None
@@ -1112,6 +1159,7 @@ class OperatorApp:
                         self.status.set("Selected message was not returned; search again")
                         return
                     item = messages[0]
+                    self.inspected_message_id = message_id
                     message = item["message"]
                     target = message["target"]
                     destination = target.get("name", "(unknown participant)") if target.get("kind") == "participant" else "group (channel members)" if target.get("kind") == "group" else "(unknown target)"
@@ -1127,10 +1175,14 @@ class OperatorApp:
                     self.status.set("Retained message; reading does not mark it handled")
                 self.submit({"op": "history_page", "kind": "message", "id": message_id, "section": "messages", "root_first": True}, loaded_message)
             elif self.mode == "waiting":
+                self.inspected_message_id = selected_item["id"]
                 message = selected_item["message"]
                 target = message["target"]["name"]
                 self.show_detail(f'Awaiting response (delivery status unknown)\n\nFrom: {message["sender"]}\nTo: {target}\nChannel: {message["channel"]}\n\nMessage:\n{message["body"]}\n\nContext:\n{message.get("context") or "(none)"}')
                 self.status.set("No response is recorded; this does not establish a delivery failure")
+            elif self.mode == "receipts":
+                self.show_detail(f'Recipient: {selected_item["participant"]!r}\n\nRecorded state: {selected_item["state"]}\n\nUnacknowledged means no state was recorded; it is not evidence of a delivery failure or absence. This page is a snapshot.')
+                self.status.set("Recipient state is reported independently for each intended recipient")
             elif self.mode == "sources":
                 self.source_current = selected_item["source"]
                 self.feedback_note.delete(0, "end")
@@ -1180,6 +1232,22 @@ class OperatorApp:
         if messagebox.askyesno("Discard decision draft?", f"Discard the unsent custom answer for decision #{decision_id}?", parent=self.root):
             self.answer_drafts.pop(decision_id, None)
             self.load_page(0)
+
+    def open_message_receipts(self):
+        selection = self.listbox.curselection()
+        if (self.busy or self.mode not in ("messages", "waiting") or self.inspected_message_id is None
+                or not selection or selection[0] >= len(self.items)
+                or self.items[selection[0]].get("id") != self.inspected_message_id):
+            self.status.set("Select and inspect a message first")
+            return
+        self.save_reply_draft()
+        self.receipts_message_id = self.inspected_message_id
+        self.inspected_message_id = None
+        self.mode = "receipts"
+        self.message_current = None
+        self.current = None
+        self.load_page(0)
+        self.update_controls()
 
     def begin_association(self):
         selection = self.listbox.curselection()

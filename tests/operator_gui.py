@@ -132,6 +132,18 @@ def main():
             response = service.call({"op": "get_message_response", "id": message_id})["response"]
             assert response["message"]["body"] == "Graphical response"
             assert "does not mark" in app.status.get()
+            app.listbox.selection_set(0)
+            app.select()
+            wait(root, lambda: not app.busy and app.inspected_message_id == message_id)
+            app.receipts_button.invoke()
+            wait(root, lambda: not app.busy and len(app.items) == 1)
+            assert app.items[0] == {"participant": "operator", "state": "unacknowledged"}
+            assert "does not establish a delivery failure" in app.detail.get("1.0", "end")
+            service.call({"op": "set_message_state", "id": message_id, "participant": "operator", "state": "handled"})
+            app.refresh()
+            wait(root, lambda: not app.busy and app.items and app.items[0]["state"] == "handled")
+            app.set_mode("messages")
+            wait(root, lambda: not app.busy)
             for number in (1, 2):
                 service.call({"op": "send_message", "message": {"identity": f"gui-draft-{number}", "channel": "all", "sender": "a", "target": {"kind": "participant", "name": "operator"}, "body": f"Draft switching request {number}", "expects_reply": True}})
             app.search_query.delete(0, "end")

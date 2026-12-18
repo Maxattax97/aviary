@@ -1561,3 +1561,10 @@ a snapshot and an earlier request may still complete. The graphical decision
 view reviews the decision ID, question and association change before confirmation,
 and locks uncertain outcomes until explicit release after a race warning. The
 lock is session-only. Live, remote and representative acceptance remain open.
+
+For SYS-123 and SYS-132, the graphical reference can inspect bounded retained
+recipient states for a selected searched or unanswered message. It validates the
+message ID and page structure, labels absent recorded state as unacknowledged,
+and does not infer delivery failure or presence. The audience is retained at
+acceptance; pages are separate snapshots. Live GUI, remote and representative
+acceptance remain open.
