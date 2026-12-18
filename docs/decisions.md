@@ -1642,3 +1642,10 @@ ID/description query. The graphical reference offers the filter independently
 of freshness; the Decisions project pane uses `b` to select the next blocked
 project in its cached list. Pages are independent snapshots. Live, remote and
 representative acceptance remain open.
+
+For the existing trusted-network transport, the vendored ZeroMQ greeting
+exchange rejects a peer whose mechanism differs from the locally advertised
+`NULL` mechanism, a nonzero NULL server role, and malformed mechanism padding.
+This follows the mechanism agreement and NULL-role rules in [ZMTP 23](https://rfc.zeromq.org/spec/23/). It prevents proceeding under inconsistent
+mechanism expectations; it does not provide authentication, authorization or
+confidentiality. The V3 security design and its acceptance gates remain open.

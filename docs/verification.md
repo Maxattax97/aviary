@@ -3752,3 +3752,14 @@ The focused locked storage test covers blocked and absent statuses after 101 ear
 ### Blocked-project discovery (SYS-098, SYS-099, SYS-145 / T-107, T-108, T-154)
 
 The focused locked storage test covers blocked filtering before pagination past 101 higher-priority in-progress projects, query, and completed exclusion. The terminal renderer/navigation check covers the `b` shortcut at 40 columns. The graphical mock suite covers pagination, selection of the blocked filter and response validation. Extended live Tk and terminal scenarios were syntax-compiled but not run because display and loopback access are unavailable. Remote and representative acceptance remain open.
+
+### ZMTP mechanism mismatch rejection (ZM-01, L-13)
+
+The locked Aviary binary suite passed 196 tests with the patched vendored
+transport. In a disposable copy of the vendored crate with unused development
+dependencies removed for offline execution, five version/mechanism negotiation
+unit tests, one malformed greeting test, and an in-memory framed greeting
+exchange test passed. The exchange accepts matching NULL and rejects PLAIN and
+CURVE greetings. Real sockets, peer interoperability, remote security and
+representative acceptance were not exercised because loopback access is denied;
+this is not authentication or encryption evidence.

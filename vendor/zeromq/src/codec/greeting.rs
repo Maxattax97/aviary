@@ -28,7 +28,7 @@ impl TryFrom<Bytes> for ZmqGreeting {
     type Error = CodecError;
 
     fn try_from(value: Bytes) -> Result<Self, Self::Error> {
-        if value.len() != 64 || !(value[0] == 0xff && value[9] == 0x7f) {
+        if value.len() != 64 || !(value[0] == 0xff && value[9] == 0x7f) || value[32] > 1 {
             return Err(CodecError::Greeting("Failed to parse greeting"));
         }
         Ok(ZmqGreeting {
@@ -52,5 +52,22 @@ impl From<ZmqGreeting> for BytesMut {
         let mut bytes = BytesMut::with_capacity(64);
         bytes.extend_from_slice(&data);
         bytes
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn greeting_rejects_nonzero_mechanism_padding_and_invalid_role() {
+        let valid: BytesMut = ZmqGreeting::default().into();
+        assert!(ZmqGreeting::try_from(valid.clone().freeze()).is_ok());
+        let mut bad_padding = valid.clone();
+        bad_padding[17] = b'X';
+        assert!(ZmqGreeting::try_from(bad_padding.freeze()).is_err());
+        let mut bad_role = valid;
+        bad_role[32] = 2;
+        assert!(ZmqGreeting::try_from(bad_role.freeze()).is_err());
     }
 }

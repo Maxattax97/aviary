@@ -106,10 +106,17 @@ pub(crate) struct Peer {
 /// ZMTP protocol that should be used for communication with the peer according
 /// to [ZeroMQ RFC 23](https://rfc.zeromq.org/spec/23/#version-negotiation).
 fn negotiate_version(greeting: Message) -> ZmqResult<ZmtpVersion> {
-    let my_version = ZmqGreeting::default().version;
+    let ours = ZmqGreeting::default();
+    let my_version = ours.version;
 
     match greeting {
         Message::Greeting(peer) => {
+            if peer.mechanism != ours.mechanism {
+                return Err(ZmqError::Other("Incompatible security mechanism"));
+            }
+            if peer.mechanism == crate::codec::mechanism::ZmqMechanism::NULL && peer.as_server {
+                return Err(ZmqError::Other("Invalid NULL server role"));
+            }
             if peer.version >= my_version {
                 // A peer MUST accept higher protocol versions as valid. That is,
                 // a ZMTP peer MUST accept protocol versions greater or equal to 3.0.
@@ -325,9 +332,47 @@ pub(crate) mod tests {
     fn new_greeting(version: ZmtpVersion) -> Message {
         Message::Greeting(ZmqGreeting {
             version,
-            mechanism: ZmqMechanism::PLAIN,
+            mechanism: ZmqMechanism::NULL,
             as_server: false,
         })
+    }
+
+    #[test]
+    fn negotiate_version_rejects_unsupported_security_and_null_server_role() {
+        for mechanism in [ZmqMechanism::PLAIN, ZmqMechanism::CURVE] {
+            let peer = Message::Greeting(ZmqGreeting {
+                version: (3, 0),
+                mechanism,
+                as_server: false,
+            });
+            assert!(negotiate_version(peer).is_err());
+        }
+        let peer = Message::Greeting(ZmqGreeting {
+            version: (3, 0),
+            mechanism: ZmqMechanism::NULL,
+            as_server: true,
+        });
+        assert!(negotiate_version(peer).is_err());
+        assert!(negotiate_version(new_greeting((3, 0))).is_ok());
+    }
+
+    #[crate::async_rt::test]
+    async fn greeting_exchange_rejects_mismatched_wire_mechanisms() {
+        for mechanism in [ZmqMechanism::NULL, ZmqMechanism::PLAIN, ZmqMechanism::CURVE] {
+            let greeting = ZmqGreeting {
+                version: (3, 0),
+                mechanism,
+                as_server: false,
+            };
+            let bytes: bytes::BytesMut = greeting.into();
+            let mut framed = FramedIo::new(
+                Box::new(futures::io::Cursor::new(bytes.to_vec())),
+                Box::new(futures::io::sink()),
+                Arc::new(SocketOptions::default()),
+            );
+            let result = greet_exchange(&mut framed).await;
+            assert_eq!(result.is_ok(), mechanism == ZmqMechanism::NULL);
+        }
     }
 
     #[test]

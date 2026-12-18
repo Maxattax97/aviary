@@ -4,7 +4,7 @@ use std::convert::TryFrom;
 use std::fmt::Display;
 
 #[allow(clippy::upper_case_acronyms)]
-#[derive(Debug, Copy, Clone, Default)]
+#[derive(Debug, Copy, Clone, Default, PartialEq, Eq)]
 pub enum ZmqMechanism {
     #[default]
     NULL,
@@ -32,7 +32,14 @@ impl TryFrom<&[u8]> for ZmqMechanism {
     type Error = CodecError;
 
     fn try_from(value: &[u8]) -> Result<Self, Self::Error> {
-        let mech = value.split(|x| *x == 0x0).next().unwrap_or_default();
+        let end = value
+            .iter()
+            .position(|byte| *byte == 0)
+            .unwrap_or(value.len());
+        if value[end..].iter().any(|byte| *byte != 0) {
+            return Err(CodecError::Mechanism("Nonzero mechanism padding"));
+        }
+        let mech = &value[..end];
         // mechanism-char = "A"-"Z" | DIGIT
         //                  | "-" | "_" | "." | "+" | %x0
         // according to https://rfc.zeromq.org/spec:23/ZMTP/

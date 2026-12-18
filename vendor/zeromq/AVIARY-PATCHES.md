@@ -13,6 +13,11 @@ aggregate-message, multipart-frame-count, or peer-send-queue limits.
   and treats a lost reply as an unknown outcome; change hints can coalesce.
 - Unit tests cover oversized frame headers, multipart recovery, and a full peer queue retaining hints while another peer progresses.
 
+- The greeting exchange requires the peer to use the same `NULL` mechanism and
+  a zero NULL server-role byte. It rejects nonzero mechanism padding and invalid
+  role bytes. Recognizing a `PLAIN` or `CURVE` name does not implement those
+  mechanisms; mismatched peers are rejected before the READY exchange.
+
 These are Aviary-specific changes, not claims about upstream support. Review
 them against upstream changes when updating this copy. The license is in
 `LICENSE.md`.
