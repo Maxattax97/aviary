@@ -49,6 +49,8 @@ class MessageSearch(unittest.TestCase):
         app.work_independent = False
         app.work_completed = False
         app.attention_work = False
+        app.attention_work_state = False
+        app.work_state_button = Mock()
         app.attention_work_as_of = None
         app.work_attention_button = Mock()
         app.work_page_loaded = False
@@ -883,6 +885,48 @@ class MessageSearch(unittest.TestCase):
         self.assertIn("Agent: b", detail)
         self.assertIn("unknown", detail)
         self.assertIn("does not establish connectivity or health", detail)
+
+    def test_work_state_filter_handles_both_kinds_and_switches_modes(self):
+        app = self.app()
+        app.mode = "work"
+        calls = []
+        def submit(operation, callback):
+            calls.append(operation)
+            item = {"work_key": "task", "description": "work", "status": None, "reported_at": 99} if operation.get("independent", True) else {"id": 7, "body": "work", "status": "blocked", "reported_at": 99}
+            callback({"independent": operation.get("independent", True), "items": [item], "next_offset": None})
+        app.submit = submit
+        app.toggle_work_state()
+        self.assertEqual(calls[-1], {"op": "attention_work_state_page", "independent": False, "offset": 0})
+        self.assertTrue(app.attention_work_state)
+        app.toggle_work_kind()
+        self.assertTrue(calls[-1]["independent"])
+        self.assertIsNone(app.items[0]["status"])
+        app.toggle_work_state()
+        self.assertFalse(app.attention_work_state)
+        self.assertEqual(calls[-1]["op"], "independent_work_page")
+
+    def test_work_age_and_state_filters_are_mutually_exclusive(self):
+        app = self.app()
+        app.mode = "work"
+        app.load_page = Mock()
+        app.attention_work = True
+        app.toggle_work_state()
+        self.assertTrue(app.attention_work_state)
+        self.assertFalse(app.attention_work)
+        app.toggle_attention_work()
+        self.assertTrue(app.attention_work)
+        self.assertFalse(app.attention_work_state)
+        self.assertEqual(app.load_page.call_count, 2)
+
+    def test_work_state_filter_rejects_missing_or_nonmatching_state(self):
+        app = self.app()
+        app.mode = "work"
+        app.attention_work_state = True
+        for bad in ({"id": 7}, {"id": 7, "status": "in_progress"}):
+            app.submit = lambda operation, callback, item=bad: callback({"independent": False, "items": [item], "next_offset": None})
+            app.load_page(0)
+            self.assertFalse(app.work_page_loaded)
+            self.assertIn("Invalid work status", app.status.set.call_args.args[0])
 
     def test_attention_work_pages_keep_clock_and_kind(self):
         app = self.app()

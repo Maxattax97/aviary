@@ -3744,3 +3744,7 @@ The focused locked terminal test passed with missing and future timestamps, wrap
 ### Blocked and unknown work status filter (SYS-098, SYS-099 / T-107, T-108)
 
 The focused locked storage test covers blocked and absent statuses after 101 earlier in-progress items, including a recent report with unknown status and latest-report behavior. The terminal test covers filter switching, response validation and 40-by-12 rendering. The extended `tests/shared_work_overview.py` scenario was syntax-compiled but not run because loopback is unavailable. Live terminal, remote and representative acceptance remain open.
+
+### Graphical work status filter (SYS-098, SYS-099 / T-107, T-108)
+
+`python3 tests/operator_gui_message_search_unit.py` passed 53 display-free mocked checks, including shared and independent work, mutually exclusive filters and rejection of missing or nonmatching status. Python syntax compilation passed. The extended live Tk/service scenario remains unrun because display and loopback are unavailable. Remote and representative acceptance remain open.

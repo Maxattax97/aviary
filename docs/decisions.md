@@ -1629,3 +1629,9 @@ independently of report age. The terminal toggles this view with `B`; selecting
 it clears the age filter and vice versa. Unknown is not a health or presence
 claim. Pages are independent snapshots; live and representative acceptance
 remain open.
+
+The graphical Work view also exposes the blocked-or-unknown status filter. It
+validates the work kind, state and page before showing results, and selecting
+this filter clears the age filter and vice versa. Missing status is shown as
+unknown rather than interpreted as a healthy or unhealthy state. Live GUI and
+representative acceptance remain open.

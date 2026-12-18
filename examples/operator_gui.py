@@ -128,6 +128,7 @@ class OperatorApp:
         self.work_independent = False
         self.work_completed = False
         self.attention_work = False
+        self.attention_work_state = False
         self.attention_work_as_of = None
         self.work_page_loaded = False
         self.show_completed_projects = False
@@ -194,6 +195,8 @@ class OperatorApp:
         self.work_completed_button.pack(side="left")
         self.work_attention_button = ttk.Button(work_modes, text="Stale/unknown age", command=self.toggle_attention_work)
         self.work_attention_button.pack(side="left")
+        self.work_state_button = ttk.Button(work_modes, text="Blocked/unknown state", command=self.toggle_work_state)
+        self.work_state_button.pack(side="left")
         self.work_decision_button = ttk.Button(work_actions, text="Open linked decision", command=self.open_work_decision)
         self.work_decision_button.pack(side="left")
         self.work_claims_button = ttk.Button(work_actions, text="Inspect claims", command=self.open_work_claims)
@@ -618,6 +621,7 @@ class OperatorApp:
         self.policy_release_button.configure(state="normal" if not self.busy and self.mode == "policy" and self.policy_unknown else "disabled")
         self.work_completed_button.configure(state="normal" if not locked and self.mode == "work" else "disabled")
         self.work_attention_button.configure(state="normal" if not locked and self.mode == "work" and not self.work_completed else "disabled")
+        self.work_state_button.configure(state="normal" if not locked and self.mode == "work" and not self.work_completed else "disabled")
         work_link = self.work_current.get("pending_decision") if self.work_current else None
         self.work_decision_button.configure(state="normal" if not locked and self.mode == "work" and type(work_link) is int and work_link > 0 else "disabled")
         work_id = self.work_current.get("id") if self.work_current else None
@@ -933,8 +937,10 @@ class OperatorApp:
         self.work_completed = not self.work_completed
         if self.work_completed:
             self.attention_work = False
+            self.attention_work_state = False
             self.attention_work_as_of = None
             self.work_attention_button.configure(text="Stale/unknown age")
+            self.work_state_button.configure(text="Blocked/unknown state")
         self.work_completed_button.configure(text="Show active work" if self.work_completed else "Show completed work")
         self.load_page(0)
 
@@ -942,8 +948,20 @@ class OperatorApp:
         if self.busy or self.mode != "work" or self.work_completed:
             return
         self.attention_work = not self.attention_work
+        self.attention_work_state = False
+        self.work_state_button.configure(text="Blocked/unknown state")
         self.attention_work_as_of = None
         self.work_attention_button.configure(text="Show all active" if self.attention_work else "Stale/unknown age")
+        self.load_page(0)
+
+    def toggle_work_state(self):
+        if self.busy or self.mode != "work" or self.work_completed:
+            return
+        self.attention_work_state = not self.attention_work_state
+        self.attention_work = False
+        self.attention_work_as_of = None
+        self.work_attention_button.configure(text="Stale/unknown age")
+        self.work_state_button.configure(text="Show all active" if self.attention_work_state else "Blocked/unknown state")
         self.load_page(0)
 
     def load_page(self, offset):
@@ -1062,6 +1080,16 @@ class OperatorApp:
                     self.update_controls()
                     return
             def loaded_work(result):
+                if self.attention_work_state:
+                    items, next_offset = result.get("items"), result.get("next_offset")
+                    valid = (result.get("independent") is self.work_independent
+                             and isinstance(items, list) and len(items) <= 100 and "next_offset" in result
+                             and all(isinstance(item, dict) and (isinstance(item.get("work_key"), str) and bool(item["work_key"]) if self.work_independent else type(item.get("id")) is int and item["id"] > 0)
+                                     and "status" in item and item["status"] in (None, "blocked") for item in items)
+                             and (next_offset is None or (bool(items) and type(next_offset) is int and next_offset == offset + len(items))))
+                    if not valid:
+                        self.status.set("Invalid work status page; refresh before relying on it")
+                        return
                 if self.attention_work:
                     items, next_offset = result.get("items"), result.get("next_offset")
                     valid = (result.get("independent") is self.work_independent
@@ -1079,7 +1107,7 @@ class OperatorApp:
                 self.next_offset = result["next_offset"]
                 self.items = result["items"]
                 self.work_page_loaded = True
-                self.list_title.set(("Stale/unknown age active " if self.attention_work else "Completed " if self.work_completed else "Active ") + ("independent work" if self.work_independent else "shared work"))
+                self.list_title.set(("Blocked/unknown state active " if self.attention_work_state else "Stale/unknown age active " if self.attention_work else "Completed " if self.work_completed else "Active ") + ("independent work" if self.work_independent else "shared work"))
                 for item in self.items:
                     key = item.get("work_key") if self.work_independent else item.get("id")
                     description = item.get("description") if self.work_independent else item.get("body")
@@ -1087,7 +1115,9 @@ class OperatorApp:
                     self.listbox.insert("end", f'{key}: {description} · {state}')
                 self.refresh_work_freshness()
                 self.status.set(f'{len(self.items)} work records on this page; pages can change' + (f'; filter uses clock snapshot {self.attention_work_as_of}, refresh for newly stale work' if self.attention_work else ''))
-            if self.attention_work:
+            if self.attention_work_state:
+                operation = {"op": "attention_work_state_page", "independent": self.work_independent, "offset": offset}
+            elif self.attention_work:
                 operation = {"op": "attention_work_page", "independent": self.work_independent, "as_of": self.attention_work_as_of, "stale_after": self.stale_after, "offset": offset}
             elif self.work_completed:
                 operation = {"op": "completed_work_page", "independent": self.work_independent, "offset": offset}
