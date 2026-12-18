@@ -1515,3 +1515,10 @@ and requires a fresh read. Recovery can resolve a multiple-claim item if its
 completion condition is met. Single-claim history may be incomplete; pages are
 independent snapshots. Live GUI, concurrency, remote and representative
 acceptance remain open.
+
+For SYS-061 and SYS-045, the graphical reference offers a separate shared-work
+submission form. It calls `submit_work`, explains that the service snapshots
+its configured claim policy and does not send a group message, and retains an
+unchanged identity and body for uncertain retry or confirmed discard. Its
+unsent draft and retry identity are session-only. Live GUI, no-listener,
+restart, remote and representative acceptance remain open.

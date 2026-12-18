@@ -3670,3 +3670,7 @@ replace the pending live terminal and restart checks.
 ### Graphical shared-claim recovery (SYS-094–096 / T-103–105)
 
 `python3 tests/operator_gui_message_search_unit.py` passed 26 display-free mocked checks, including exact participant/generation targeting, canceled confirmation, selection changes during confirmation, unchanged retry, inactive-claim rejection, paged claim validation and malformed receipt handling. Python syntax compilation passed. The extended real Tk/service multi-claim scenario was not run because loopback sockets and configured and virtual displays are unavailable; live concurrency, recovery/replacement, remote and representative acceptance remain open.
+
+### Graphical shared-work submission (SYS-061 / T-061)
+
+`python3 tests/operator_gui_message_search_unit.py` passed 27 display-free mocked checks, including distinct `submit_work` payload, exact retry and isolation from the group-message draft. Python syntax compilation passed. The extended real Tk/service scenario was not run because loopback sockets and configured and virtual displays are unavailable; actual no-listener delivery, restart, claim policy, remote and representative acceptance remain open.

@@ -169,6 +169,28 @@ class MessageSearch(unittest.TestCase):
         self.assertEqual(calls[-1][0]["message"]["target"], {"kind": "participant", "name": "agent"})
         self.assertNotEqual(calls[0][0]["message"]["identity"], calls[-1][0]["message"]["identity"])
 
+    def test_shared_work_is_separate_and_retries_the_same_submission(self):
+        app = self.app()
+        app.mode = "compose_work"
+        app.shared_compose_text = Mock()
+        app.shared_compose_text.get.return_value = "Investigate build"
+        app.compose_text = Mock()
+        calls = []
+        app.submit = lambda operation, callback, **kwargs: calls.append((operation.copy(), callback, kwargs))
+        app.send_shared_work()
+        action = calls[0][0]
+        self.assertEqual(action["op"], "submit_work")
+        self.assertEqual(action["work"]["body"], "Investigate build")
+        self.assertNotIn("target", action["work"])
+        app.shared_compose_text.get.return_value = "Changed"
+        app.retry_instruction()
+        self.assertEqual(calls[1][0], action)
+        calls[1][1]({"id": 55})
+        self.assertIsNone(app.compose_retry)
+        app.shared_compose_text.delete.assert_called_once_with("1.0", "end")
+        app.compose_text.delete.assert_not_called()
+        self.assertIn("no claim is implied", app.status.set.call_args.args[0])
+
     def test_invalid_instruction_receipt_remains_unconfirmed(self):
         app = self.app()
         app.address = "unused"

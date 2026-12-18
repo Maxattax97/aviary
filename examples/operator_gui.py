@@ -164,6 +164,8 @@ class OperatorApp:
         self.work_decision_button.pack(side="left")
         self.work_claims_button = ttk.Button(self.work_frame, text="Inspect claims", command=self.open_work_claims)
         self.work_claims_button.pack(side="left")
+        self.work_submit_button = ttk.Button(self.work_frame, text="Submit shared work", command=lambda: self.set_mode("compose_work"))
+        self.work_submit_button.pack(side="left")
         self.claim_frame = ttk.Frame(outer)
         self.recover_claim_button = ttk.Button(self.claim_frame, text="Recover selected claim", command=self.recover_selected_claim)
         self.recover_claim_button.pack(side="left")
@@ -219,6 +221,19 @@ class OperatorApp:
         self.compose_retry_button.pack(side="left")
         self.compose_discard_button = ttk.Button(compose_actions, text="Discard retry", command=self.discard_instruction_retry)
         self.compose_discard_button.pack(side="left")
+        self.shared_compose_frame = ttk.Frame(outer)
+        ttk.Label(self.shared_compose_frame, text="New shared work — queued for claim; does not send a group message").pack(anchor="w")
+        ttk.Label(self.shared_compose_frame, text="The service applies its configured claim policy to this new item.").pack(anchor="w")
+        self.shared_compose_text = tk.Text(self.shared_compose_frame, height=8, wrap="word")
+        self.shared_compose_text.pack(fill="both", expand=True)
+        shared_actions = ttk.Frame(self.shared_compose_frame)
+        shared_actions.pack(fill="x")
+        self.shared_submit_button = ttk.Button(shared_actions, text="Submit shared work", command=self.send_shared_work)
+        self.shared_submit_button.pack(side="left")
+        self.shared_retry_button = ttk.Button(shared_actions, text="Retry unchanged", command=self.retry_instruction)
+        self.shared_retry_button.pack(side="left")
+        self.shared_discard_button = ttk.Button(shared_actions, text="Discard retry", command=self.discard_instruction_retry)
+        self.shared_discard_button.pack(side="left")
         content = ttk.Panedwindow(outer, orient="horizontal")
         self.content = content
         content.pack(fill="both", expand=True, pady=8)
@@ -317,7 +332,7 @@ class OperatorApp:
                 if error:
                     if answering:
                         self.unknown_id = self.current["id"]
-                    self.status.set(("Answer outcome may be unknown; check status before retrying: " if answering else "Feedback outcome may be unknown; retry unchanged: " if feedback else "Reply outcome may be unknown; retry unchanged: " if replying else "Instruction outcome may be unknown; retry unchanged: " if sending else "Claim recovery outcome may be unknown; retry unchanged: " if recovering else "Request failed: ") + error)
+                    self.status.set(("Answer outcome may be unknown; check status before retrying: " if answering else "Feedback outcome may be unknown; retry unchanged: " if feedback else "Reply outcome may be unknown; retry unchanged: " if replying else "Submission outcome may be unknown; retry unchanged: " if sending else "Claim recovery outcome may be unknown; retry unchanged: " if recovering else "Request failed: ") + error)
                 else:
                     callback(result)
                 self.update_controls()
@@ -326,12 +341,16 @@ class OperatorApp:
         self.root.after(50, self.process_events)
 
     def update_controls(self):
-        if self.mode == "compose":
+        if self.mode in ("compose", "compose_work"):
             self.content.pack_forget()
-            if self.compose_frame.winfo_manager() != "pack":
-                self.compose_frame.pack(fill="both", expand=True, pady=8)
+            frame = self.compose_frame if self.mode == "compose" else self.shared_compose_frame
+            other = self.shared_compose_frame if self.mode == "compose" else self.compose_frame
+            other.pack_forget()
+            if frame.winfo_manager() != "pack":
+                frame.pack(fill="both", expand=True, pady=8)
         else:
             self.compose_frame.pack_forget()
+            self.shared_compose_frame.pack_forget()
             if self.content.winfo_manager() != "pack":
                 self.content.pack(fill="both", expand=True, pady=8)
         if self.mode == "claims":
@@ -386,11 +405,12 @@ class OperatorApp:
         locked = self.busy or self.unknown_id is not None or self.feedback_retry is not None or self.reply_retry is not None or self.compose_retry is not None or self.claim_retry is not None
         for widget in (self.decisions_button, self.waiting_button, self.failures_button, self.drafts_button, self.agents_button, self.work_button, self.projects_button, self.compose_button, self.messages_button, self.sources_button, self.listbox, self.options, self.custom, self.feedback_note, self.search_query, self.search_button):
             widget.configure(state="disabled" if locked else "normal")
-        self.refresh_button.configure(state="normal" if not locked and self.mode != "compose" else "disabled")
-        self.previous_button.configure(state="normal" if not locked and self.mode != "compose" and self.offset > 0 else "disabled")
-        self.next_button.configure(state="normal" if not locked and self.mode != "compose" and self.next_offset is not None else "disabled")
+        self.refresh_button.configure(state="normal" if not locked and self.mode not in ("compose", "compose_work") else "disabled")
+        self.previous_button.configure(state="normal" if not locked and self.mode not in ("compose", "compose_work") and self.offset > 0 else "disabled")
+        self.next_button.configure(state="normal" if not locked and self.mode not in ("compose", "compose_work") and self.next_offset is not None else "disabled")
         self.discard_answer_draft_button.configure(state="normal" if not locked and self.mode == "drafts" and bool(self.listbox.curselection()) else "disabled")
         self.work_kind_button.configure(state="normal" if not locked and self.mode == "work" else "disabled")
+        self.work_submit_button.configure(state="normal" if not locked and self.mode == "work" else "disabled")
         self.work_completed_button.configure(state="normal" if not locked and self.mode == "work" else "disabled")
         work_link = self.work_current.get("pending_decision") if self.work_current else None
         self.work_decision_button.configure(state="normal" if not locked and self.mode == "work" and type(work_link) is int and work_link > 0 else "disabled")
@@ -421,6 +441,11 @@ class OperatorApp:
         compose_ready = not locked and self.mode == "compose"
         for widget in (self.compose_channel, self.compose_recipient, self.compose_text, self.compose_send_button):
             widget.configure(state="normal" if compose_ready else "disabled")
+        shared_ready = not locked and self.mode == "compose_work"
+        self.shared_compose_text.configure(state="normal" if shared_ready else "disabled")
+        self.shared_submit_button.configure(state="normal" if shared_ready else "disabled")
+        self.shared_retry_button.configure(state="normal" if not self.busy and self.compose_retry is not None and self.mode == "compose_work" else "disabled")
+        self.shared_discard_button.configure(state="normal" if not self.busy and self.compose_retry is not None and self.mode == "compose_work" else "disabled")
         self.compose_retry_button.configure(state="normal" if not self.busy and self.compose_retry is not None else "disabled")
         self.compose_discard_button.configure(state="normal" if not self.busy and self.compose_retry is not None else "disabled")
         self.check_button.configure(state="normal" if not self.busy and self.unknown_id is not None else "disabled")
@@ -511,12 +536,12 @@ class OperatorApp:
         if self.mode != mode:
             self.save_reply_draft()
             self.save_answer_draft()
-        if mode == "compose":
+        if mode in ("compose", "compose_work"):
             self.mode = mode
             self.current = None
             self.message_current = None
             self.update_controls()
-            self.status.set("Review channel and destination before sending")
+            self.status.set("Review shared work before submission" if mode == "compose_work" else "Review channel and destination before sending")
             return
         if self.mode != mode:
             self.mode = mode
@@ -779,11 +804,11 @@ class OperatorApp:
         self.submit({"op": op, "offset": offset}, loaded)
 
     def refresh(self):
-        if self.mode != "compose":
+        if self.mode not in ("compose", "compose_work"):
             self.load_page(0)
 
     def next(self):
-        if self.mode != "compose" and self.next_offset is not None:
+        if self.mode not in ("compose", "compose_work") and self.next_offset is not None:
             self.load_page(self.next_offset)
 
     def previous(self):
@@ -1034,22 +1059,34 @@ class OperatorApp:
                               "channel": channel, "sender": "operator", "target": target, "body": body}}
         self.retry_instruction()
 
+    def send_shared_work(self):
+        if self.busy or self.compose_retry is not None or self.mode != "compose_work":
+            return
+        body = self.shared_compose_text.get("1.0", "end-1c")
+        if not body.strip():
+            self.status.set("Enter shared work before submitting")
+            return
+        self.compose_retry = {"op": "submit_work", "work": {"identity": uuid.uuid4().hex, "body": body}}
+        self.retry_instruction()
+
     def retry_instruction(self):
         if self.compose_retry is None or self.busy:
             return
         def accepted(result):
+            shared = self.compose_retry["op"] == "submit_work"
             self.compose_retry = None
-            self.compose_text.configure(state="normal")
-            self.compose_text.delete("1.0", "end")
-            self.status.set(f'Instruction {result["id"]} accepted; recipient reading is not confirmed')
+            draft = self.shared_compose_text if shared else self.compose_text
+            draft.configure(state="normal")
+            draft.delete("1.0", "end")
+            self.status.set(f'Shared work {result["id"]} accepted; no claim is implied' if shared else f'Instruction {result["id"]} accepted; recipient reading is not confirmed')
         self.submit(self.compose_retry, accepted, sending=True)
 
     def discard_instruction_retry(self):
         if self.busy or self.compose_retry is None:
             return
-        if messagebox.askyesno("Discard instruction retry?", "The instruction may already have been accepted. Discard the retained retry identity?", parent=self.root):
+        if messagebox.askyesno("Discard submission retry?", "The submission may already have been accepted. Discard the retained retry identity?", parent=self.root):
             self.compose_retry = None
-            self.status.set("Instruction outcome may still be unknown; inspect history before sending again")
+            self.status.set("Submission outcome may still be unknown; inspect the relevant records before sending again")
             self.update_controls()
 
     def send_message_reply(self):

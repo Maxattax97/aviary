@@ -261,6 +261,16 @@ def main():
             app.listbox.selection_set(0)
             app.select()
             assert "Artifact: gui.txt" in app.detail.get("1.0", "end")
+            before = service.call({"op": "inbox", "participant": "a"})["messages"]
+            app.work_submit_button.invoke()
+            assert app.mode == "compose_work"
+            app.shared_compose_text.insert("1.0", "Graphical shared submission")
+            app.shared_submit_button.invoke()
+            wait(root, lambda: not app.busy and app.compose_retry is None)
+            queue = service.call({"op": "work_page"})["items"]
+            assert any(item["preview"] == "Graphical shared submission" for item in queue)
+            after = service.call({"op": "inbox", "participant": "a"})["messages"]
+            assert len(after) == len(before)
         finally:
             root.destroy()
     print("Graphical reference: list, context, explicit answer and refresh passed")
