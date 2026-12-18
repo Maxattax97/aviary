@@ -1585,3 +1585,10 @@ The proposal inspector also retrieves the original request and recorded answer
 for comparison. Its message, source and decision reads are separate snapshots;
 a null answer is not a reservation and the decision can change immediately.
 The original requester must match the inspected recipient.
+
+For SYS-151, the graphical decision view offers a linked reply with full
+decision question, destination and body review before confirmation. It uses
+`send_followup` and keeps the source pending; an unconfirmed reply retains its
+identity and exact fields for retry during the session. Drafts are kept per
+source in memory. Live GUI, restart, remote and representative acceptance
+remain open.

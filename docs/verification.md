@@ -3720,3 +3720,7 @@ The focused locked proposal tests passed against disposable SQLite storage, comp
 ### Portable skill example alignment (SYS-024, SYS-089, SYS-111 / T-024, T-098, T-120)
 
 `tests/skill_smoke.py` now includes the proposal-inspection block and the single-pass restart-recovery block and uses the current seven example indexes. Python syntax compilation, static block-to-operation mapping and `sh -n` for all seven snippets passed. The live smoke test remains unrun because loopback socket creation is unavailable in this execution; these offline checks do not establish service interoperability.
+
+### Graphical linked decision replies (SYS-151 / T-160)
+
+`python3 tests/operator_gui_message_search_unit.py` passed 46 display-free mocked checks, including exact source and destination review, unchanged retry, stale-selection rejection and preserving the draft on refresh. Python syntax compilation passed. The extended Tk/service scenario for linked delivery and an independently pending decision was not run because displays and loopback sockets are unavailable. Live GUI, restart, remote and representative acceptance remain open.

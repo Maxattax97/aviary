@@ -23,6 +23,7 @@ def wait(root, predicate):
 
 def main():
     with Service() as service:
+        service.join_all("a")
         request_id = service.call({"op": "submit", "request": {"identity": "gui-request", "agent": "a", "question": "Proceed?", "context": "Review complete", "options": ["Wait", "Proceed"]}})["id"]
         root = tk.Tk()
         try:
@@ -32,6 +33,21 @@ def main():
             root.update()
             app.select()
             assert "Review complete" in app.detail.get("1.0", "end")
+            app.decision_reply_button.invoke()
+            app.reply_text.insert("1.0", "Please clarify this decision")
+            app.reply_button.invoke()
+            assert "Proceed?" in app.decision_reply_review.get("1.0", "end")
+            assert "Please clarify this decision" in app.decision_reply_review.get("1.0", "end")
+            app.decision_reply_confirm.invoke()
+            wait(root, lambda: not app.busy and app.reply_retry is None)
+            replies = service.call({"op": "inbox", "participant": "a"})["messages"]
+            linked = next(item for item in replies if item["message"]["body"] == "Please clarify this decision")
+            assert service.call({"op": "get_followup", "id": linked["id"]})["source"]["id"] == request_id
+            assert service.call({"op": "get", "id": request_id})["answer"] is None
+            app.set_mode("decisions")
+            wait(root, lambda: not app.busy and len(app.items) == 1)
+            app.listbox.selection_set(0)
+            app.select()
             app.answer()
             assert service.call({"op": "get", "id": request_id})["answer"] is None
             app.custom.insert(0, "Unsent alternative for later review")

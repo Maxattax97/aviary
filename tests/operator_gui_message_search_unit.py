@@ -37,6 +37,7 @@ class MessageSearch(unittest.TestCase):
         app.inspected_message_detail = ""
         app.receipts_message_id = None
         app.reply_drafts = {}
+        app.decision_reply_operation = None
         app.project_current = None
         app.project_update_unknown = False
         app.project_edit_drafts = {}
@@ -605,6 +606,57 @@ class MessageSearch(unittest.TestCase):
             app.submit = lambda _op, callback, value=result: callback(value)
             app.open_project_decision()
             self.assertIsNone(app.current)
+
+    def test_decision_reply_reviews_exact_target_and_retries_unchanged(self):
+        app = self.project_editor()
+        field_type = type(app.project_edit_description)
+        app.reply_text = field_type()
+        app.decision_reply_review = field_type()
+        app.mode = "decisions"
+        decision = {"id": 7, "request": {"agent": "agent-a", "question": "Full source question?", "options": []}}
+        app.current = decision
+        app.items = [decision]
+        app.save_reply_draft = OperatorApp.save_reply_draft.__get__(app)
+        app.start_decision_reply()
+        app.reply_text.value = "Please clarify"
+        app.send_message_reply()
+        operation = app.decision_reply_operation.copy()
+        self.assertEqual(operation["recipient"], "agent-a")
+        self.assertEqual(operation["source_id"], 7)
+        self.assertIn("Full source question?", app.decision_reply_review.value)
+        self.assertIn("Please clarify", app.decision_reply_review.value)
+        self.assertEqual(app.mode, "decision_reply_review")
+        app.submit = Mock()
+        app.confirm_decision_reply()
+        app.retry_message_reply()
+        self.assertEqual(app.submit.call_args_list[0].args[0], operation)
+        self.assertEqual(app.submit.call_args_list[1].args[0], operation)
+        self.assertEqual(app.reply_drafts[("decision", 7)], "Please clarify")
+        app.submit.call_args.args[1]({"id": 55})
+        self.assertNotIn(("decision", 7), app.reply_drafts)
+        self.assertIsNone(app.reply_retry)
+        self.assertIn("does not resolve", app.status.set.call_args.args[0])
+
+    def test_decision_reply_rejects_stale_selection_and_retains_draft_on_refresh(self):
+        app = self.project_editor()
+        field_type = type(app.project_edit_description)
+        app.reply_text = field_type()
+        app.decision_reply_review = field_type()
+        app.mode = "decisions"
+        decision = {"id": 7, "request": {"agent": "agent-a", "question": "Question?", "options": []}}
+        app.current = decision
+        app.items = [decision]
+        app.save_reply_draft = OperatorApp.save_reply_draft.__get__(app)
+        app.start_decision_reply()
+        app.reply_text.value = "Unsent draft"
+        app.items = [dict(decision)]
+        app.send_message_reply()
+        self.assertIsNone(app.decision_reply_operation)
+        self.assertIn("selection changed", app.status.set.call_args.args[0])
+        app.submit = Mock()
+        app.load_page(0)
+        self.assertEqual(app.reply_drafts[("decision", 7)], "Unsent draft")
+        self.assertIsNone(app.message_current)
 
     def test_project_report_reply_uses_exact_author_and_separate_drafts(self):
         app = self.app()

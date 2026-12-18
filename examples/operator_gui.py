@@ -108,6 +108,7 @@ class OperatorApp:
         self.inspected_message_detail = ""
         self.receipts_message_id = None
         self.reply_drafts = {}
+        self.decision_reply_operation = None
         self.project_current = None
         self.project_edit_id = None
         self.project_edit_expected = None
@@ -338,6 +339,25 @@ class OperatorApp:
         self.association_reedit.pack(side="left")
         self.association_release = ttk.Button(association_actions, text="Release uncertain lock", command=self.release_association_lock)
         self.association_release.pack(side="left")
+        self.decision_reply_review_frame = ttk.Frame(outer)
+        ttk.Label(self.decision_reply_review_frame, text="Review linked decision reply; sending does not resolve the decision").pack(anchor="w")
+        review_area = ttk.Frame(self.decision_reply_review_frame)
+        review_area.pack(fill="both", expand=True)
+        self.decision_reply_review = tk.Text(review_area, height=12, wrap="word", state="disabled")
+        review_scroll = ttk.Scrollbar(review_area, orient="vertical", command=self.decision_reply_review.yview)
+        self.decision_reply_review.configure(yscrollcommand=review_scroll.set)
+        review_scroll.pack(side="right", fill="y")
+        self.decision_reply_review.pack(side="left", fill="both", expand=True)
+        review_actions = ttk.Frame(self.decision_reply_review_frame)
+        review_actions.pack(fill="x")
+        self.decision_reply_confirm = ttk.Button(review_actions, text="Confirm reply", command=self.confirm_decision_reply)
+        self.decision_reply_confirm.pack(side="left")
+        self.decision_reply_edit = ttk.Button(review_actions, text="Edit again", command=self.reedit_decision_reply)
+        self.decision_reply_edit.pack(side="left")
+        self.decision_reply_retry_button = ttk.Button(review_actions, text="Retry unchanged", command=self.retry_message_reply)
+        self.decision_reply_retry_button.pack(side="left")
+        self.decision_reply_discard_button = ttk.Button(review_actions, text="Discard retry", command=self.discard_message_reply)
+        self.decision_reply_discard_button.pack(side="left")
         self.compose_frame = ttk.Frame(outer)
         ttk.Label(self.compose_frame, text="New instruction — operator sender").pack(anchor="w")
         route = ttk.Frame(self.compose_frame)
@@ -388,6 +408,8 @@ class OperatorApp:
         ttk.Label(right, text="Decision and context").pack(anchor="w")
         self.detail = tk.Text(right, wrap="word", height=12, state="disabled")
         self.detail.pack(fill="both", expand=True)
+        self.decision_reply_button = ttk.Button(right, text="Reply to decision", command=self.start_decision_reply)
+        self.decision_reply_button.pack(anchor="w")
         self.association_button = ttk.Button(right, text="Change project association", command=self.begin_association)
         self.association_button.pack(anchor="w")
         ttk.Label(right, text="Select an option before answering").pack(anchor="w", pady=(8, 0))
@@ -501,9 +523,9 @@ class OperatorApp:
         self.root.after(50, self.process_events)
 
     def update_controls(self):
-        if self.mode in ("compose", "compose_work", "policy", "project_edit", "project_create", "association"):
+        if self.mode in ("compose", "compose_work", "policy", "project_edit", "project_create", "association", "decision_reply_review"):
             self.content.pack_forget()
-            frames = {"compose": self.compose_frame, "compose_work": self.shared_compose_frame, "policy": self.policy_frame, "project_edit": self.project_edit_frame, "project_create": self.project_create_frame, "association": self.association_frame}
+            frames = {"compose": self.compose_frame, "compose_work": self.shared_compose_frame, "policy": self.policy_frame, "project_edit": self.project_edit_frame, "project_create": self.project_create_frame, "association": self.association_frame, "decision_reply_review": self.decision_reply_review_frame}
             for name, candidate in frames.items():
                 if name != self.mode:
                     candidate.pack_forget()
@@ -517,6 +539,7 @@ class OperatorApp:
             self.project_edit_frame.pack_forget()
             self.project_create_frame.pack_forget()
             self.association_frame.pack_forget()
+            self.decision_reply_review_frame.pack_forget()
             if self.content.winfo_manager() != "pack":
                 self.content.pack(fill="both", expand=True, pady=8)
         if self.mode == "claims":
@@ -558,7 +581,7 @@ class OperatorApp:
                 self.search_frame.pack(fill="x", before=self.detail.master.master)
         else:
             self.search_frame.pack_forget()
-        if self.mode in ("messages", "projects"):
+        if self.mode in ("messages", "projects") or (self.mode == "decisions" and self.message_current is not None and self.message_current.get("kind") == "decision"):
             if not self.reply_frame.winfo_ismapped():
                 self.reply_frame.pack(fill="x", before=self.options)
         else:
@@ -573,9 +596,9 @@ class OperatorApp:
             widget.configure(state="disabled" if locked else "normal")
         self.message_response_button.configure(state="normal" if not locked and self.mode in ("messages", "waiting") and self.inspected_message_id is not None and self.inspected_message_expects_reply else "disabled")
         self.receipts_button.configure(state="normal" if not locked and self.mode in ("messages", "waiting") and self.inspected_message_id is not None else "disabled")
-        self.refresh_button.configure(state="normal" if not locked and self.mode not in ("compose", "compose_work", "policy", "project_edit", "project_create", "association") else "disabled")
-        self.previous_button.configure(state="normal" if not locked and self.mode not in ("compose", "compose_work", "policy", "project_edit", "project_create", "association") and self.offset > 0 else "disabled")
-        self.next_button.configure(state="normal" if not locked and self.mode not in ("compose", "compose_work", "policy", "project_edit", "project_create", "association") and self.next_offset is not None else "disabled")
+        self.refresh_button.configure(state="normal" if not locked and self.mode not in ("compose", "compose_work", "policy", "project_edit", "project_create", "association", "decision_reply_review") else "disabled")
+        self.previous_button.configure(state="normal" if not locked and self.mode not in ("compose", "compose_work", "policy", "project_edit", "project_create", "association", "decision_reply_review") and self.offset > 0 else "disabled")
+        self.next_button.configure(state="normal" if not locked and self.mode not in ("compose", "compose_work", "policy", "project_edit", "project_create", "association", "decision_reply_review") and self.next_offset is not None else "disabled")
         self.discard_answer_draft_button.configure(state="normal" if not locked and self.mode == "drafts" and bool(self.listbox.curselection()) else "disabled")
         self.work_kind_button.configure(state="normal" if not locked and self.mode == "work" else "disabled")
         self.work_submit_button.configure(state="normal" if not locked and self.mode == "work" else "disabled")
@@ -595,6 +618,15 @@ class OperatorApp:
         self.retry_claim_button.configure(state="normal" if not self.busy and self.claim_retry is not None else "disabled")
         self.discard_claim_button.configure(state="normal" if not self.busy and self.claim_retry is not None else "disabled")
         self.project_toggle.configure(state="normal" if not locked and self.mode == "projects" else "disabled")
+        decision = self.current or {}
+        requester = decision.get("request", {}).get("agent") if isinstance(decision.get("request"), dict) else None
+        self.decision_reply_button.configure(state="normal" if not locked and self.mode == "decisions" and type(decision.get("id")) is int and decision["id"] > 0 and isinstance(requester, str) and bool(requester.strip()) else "disabled")
+        review_ready = not locked and self.mode == "decision_reply_review" and self.decision_reply_operation is not None
+        self.decision_reply_confirm.configure(state="normal" if review_ready else "disabled")
+        self.decision_reply_edit.configure(state="normal" if review_ready else "disabled")
+        review_retry = not self.busy and self.mode == "decision_reply_review" and self.reply_retry is not None
+        self.decision_reply_retry_button.configure(state="normal" if review_retry else "disabled")
+        self.decision_reply_discard_button.configure(state="normal" if review_retry else "disabled")
         self.association_button.configure(state="normal" if not locked and self.mode == "decisions" and self.current is not None and "project_id" in self.current else "disabled")
         associating = not locked and self.mode == "association" and self.association_valid and self.association_operation is None
         self.association_target.configure(state="normal" if associating else "disabled")
@@ -636,9 +668,10 @@ class OperatorApp:
         self.mark_button.configure(state=source_state)
         self.clear_button.configure(state=source_state)
         self.retry_feedback_button.configure(state="normal" if not self.busy and self.feedback_retry is not None else "disabled")
-        reply_ready = not locked and self.mode in ("messages", "projects") and self.message_current is not None
+        reply_ready = not locked and self.mode in ("messages", "projects", "decisions") and self.message_current is not None
         self.reply_text.configure(state="normal" if reply_ready else "disabled")
-        self.reply_button.configure(state="normal" if reply_ready else "disabled")
+        self.reply_button.configure(state="normal" if reply_ready else "disabled",
+                                    text="Review reply" if self.mode == "decisions" else "Send reply")
         self.retry_reply_button.configure(state="normal" if not self.busy and self.reply_retry is not None else "disabled")
         self.discard_reply_button.configure(state="normal" if not self.busy and self.reply_retry is not None else "disabled")
         compose_ready = not locked and self.mode == "compose"
@@ -881,6 +914,9 @@ class OperatorApp:
 
     def load_page(self, offset):
         self.save_answer_draft()
+        if self.mode == "decisions":
+            self.save_reply_draft()
+            self.message_current = None
         if self.mode in ("messages", "waiting"):
             self.inspected_message_id = None
         if self.mode == "drafts":
@@ -1099,11 +1135,11 @@ class OperatorApp:
         self.submit({"op": op, "offset": offset}, loaded)
 
     def refresh(self):
-        if self.mode not in ("compose", "compose_work", "policy", "project_edit", "project_create", "association"):
+        if self.mode not in ("compose", "compose_work", "policy", "project_edit", "project_create", "association", "decision_reply_review"):
             self.load_page(0)
 
     def next(self):
-        if self.mode not in ("compose", "compose_work", "policy", "project_edit", "project_create", "association") and self.next_offset is not None:
+        if self.mode not in ("compose", "compose_work", "policy", "project_edit", "project_create", "association", "decision_reply_review") and self.next_offset is not None:
             self.load_page(self.next_offset)
 
     def previous(self):
@@ -1214,6 +1250,8 @@ class OperatorApp:
 
     def show_decision(self, selected_item):
         if self.current is None or self.current["id"] != selected_item["id"]:
+            self.save_reply_draft()
+            self.message_current = None
             self.save_answer_draft()
             self.custom.delete(0, "end")
             self.custom.insert(0, self.answer_drafts.get(selected_item["id"], ""))
@@ -1544,6 +1582,71 @@ class OperatorApp:
             self.status.set("Lock released; earlier update may still complete. Refresh the project before another update.")
             self.update_controls()
 
+    def start_decision_reply(self):
+        selection = self.listbox.curselection()
+        if (self.busy or self.reply_retry is not None or self.mode != "decisions" or self.current is None
+                or not selection or selection[0] >= len(self.items) or self.items[selection[0]] is not self.current):
+            self.status.set("Select and inspect a decision before replying")
+            return
+        decision = self.current
+        request = decision.get("request")
+        if (type(decision.get("id")) is not int or decision["id"] <= 0 or not isinstance(request, dict)
+                or not isinstance(request.get("agent"), str) or not request["agent"].strip()
+                or not isinstance(request.get("question"), str)):
+            self.status.set("Decision requester or source is unavailable")
+            return
+        self.save_reply_draft()
+        self.message_current = {"kind": "decision", "id": decision["id"], "sender": request["agent"], "question": request["question"]}
+        self.reply_target.set(f'Reply to {request["agent"]} · decision #{decision["id"]} (does not resolve it)')
+        self.reply_text.configure(state="normal")
+        self.reply_text.delete("1.0", "end")
+        self.reply_text.insert("1.0", self.reply_drafts.get(("decision", decision["id"]), ""))
+        self.update_controls()
+        self.status.set("Write a linked reply, then review source and destination")
+
+    def review_decision_reply(self, body):
+        source = self.message_current
+        selection = self.listbox.curselection()
+        if (self.mode != "decisions" or self.current is None or not selection or selection[0] >= len(self.items)
+                or self.items[selection[0]] is not self.current or self.current.get("id") != source["id"]
+                or self.current.get("request", {}).get("agent") != source["sender"]):
+            self.status.set("Decision selection changed; inspect the source again")
+            return
+        operation = {"op": "send_followup", "identity": uuid.uuid4().hex,
+                     "kind": "decision", "source_id": source["id"],
+                     "recipient": source["sender"], "body": body}
+        try:
+            size = len(json.dumps(operation, ensure_ascii=False).encode("utf-8")) + 128
+        except (UnicodeError, ValueError):
+            self.status.set("Reply cannot be encoded")
+            return
+        if size > MAX_REQUEST:
+            self.status.set("Reply exceeds the request size limit")
+            return
+        self.decision_reply_operation = operation
+        self.decision_reply_review.configure(state="normal")
+        self.decision_reply_review.delete("1.0", "end")
+        self.decision_reply_review.insert("1.0", json.dumps({"decision_id": source["id"], "question": source["question"],
+                                       "recipient": source["sender"], "reply": body}, ensure_ascii=True, indent=2))
+        self.decision_reply_review.configure(state="disabled")
+        self.mode = "decision_reply_review"
+        self.update_controls()
+        self.status.set("Review the complete source, destination and reply before confirming")
+
+    def confirm_decision_reply(self):
+        if self.busy or self.mode != "decision_reply_review" or self.reply_retry is not None or self.decision_reply_operation is None:
+            return
+        self.reply_retry = self.decision_reply_operation
+        self.retry_message_reply()
+
+    def reedit_decision_reply(self):
+        if self.busy or self.mode != "decision_reply_review" or self.reply_retry is not None:
+            return
+        self.decision_reply_operation = None
+        self.mode = "decisions"
+        self.update_controls()
+        self.status.set("Reply not sent; edit and review again")
+
     def start_project_reply(self, result):
         if self.busy or self.reply_retry is not None or self.mode != "projects" or self.project_current is None:
             return
@@ -1710,6 +1813,9 @@ class OperatorApp:
             return
         kind, source_id = self.message_current.get("kind", "message"), self.message_current["id"]
         self.reply_drafts[(kind, source_id)] = body
+        if kind == "decision":
+            self.review_decision_reply(body)
+            return
         if kind == "project_report":
             self.reply_retry = {"op": "reply_project_report", "identity": uuid.uuid4().hex,
                                 "report_id": source_id, "recipient": self.message_current["sender"], "body": body}
@@ -1722,7 +1828,11 @@ class OperatorApp:
         if self.reply_retry is None or self.busy:
             return
         def accepted(result):
-            if self.reply_retry["op"] == "reply_project_report":
+            if self.reply_retry["op"] == "send_followup":
+                key = ("decision", self.reply_retry["source_id"])
+                effect = "it does not resolve the decision"
+                self.decision_reply_operation = None
+            elif self.reply_retry["op"] == "reply_project_report":
                 key = ("project_report", self.reply_retry["report_id"])
                 effect = "it does not change project state"
             else:
@@ -1740,6 +1850,7 @@ class OperatorApp:
             return
         if messagebox.askyesno("Discard reply retry?", "The reply may already have been accepted. Discard the retained retry identity?", parent=self.root):
             self.reply_retry = None
+            self.decision_reply_operation = None
             self.message_current = None
             self.reply_target.set("Retry discarded; inspect the request before sending again")
             self.status.set("Reply outcome may still be unknown")
