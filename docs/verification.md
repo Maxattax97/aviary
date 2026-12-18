@@ -3680,3 +3680,7 @@ replace the pending live terminal and restart checks.
 `python3 tests/operator_gui_message_search_unit.py` passed 30 display-free mocked checks, including prerequisite reads, canceled or stale confirmation, mismatched receipts, unconfirmed-write locking and explicit release. Python syntax compilation passed. The extended real Tk/service policy scenario was not run because loopback sockets and configured and virtual displays are unavailable. Live policy changes, existing-item snapshots, concurrent writers, remote and representative acceptance remain open.
 
 `cargo test --locked retained_revision_proposal_recovers_same_message_after_answer_and_reopen --bin aviary` passed an offline outbox/storage check: the proposal file retained its exact structured payload with owner-only permissions, storage returned the same linked message on retry after answer and reopen, and an invalid proposal was not staged. This does not execute network outbox delivery, a live service restart or operator acceptance; T-120 remains OPEN.
+
+### Conditional project update (SYS-072, SYS-074 / T-072, T-074)
+
+`cargo test --locked --bin aviary -- --test-threads=1` passed 188 tests, including two concurrent updates against one snapshot with exactly one winner, stale and no-op rejection, queue-version update and injected rollback. This does not establish transport behavior, GUI editing, ABA detection, remote or representative acceptance; those remain open.

@@ -1531,3 +1531,13 @@ operator can explicitly release the lock after a race warning, then must read
 again before changing policy. The service does not fence concurrent policy
 changes, and the lock is session-only. Live GUI, remote and representative
 acceptance remain open.
+
+For SYS-072 and SYS-074, the additive `update_project_if` operation compares
+the full previously observed project fields before changing them and invalidates
+linked queue positions in the same transaction. It rejects a no-op and a stale
+comparison. This is value comparison, not a revision: a change reverted to
+identical values is indistinguishable, and legacy unconditional writers remain
+available. There is no submission identity; after an uncertain outcome, read
+current state without assuming a pending earlier request cannot still commit.
+The operation is intended to support explicit operator editing; the graphical
+editor and live transport acceptance remain open.

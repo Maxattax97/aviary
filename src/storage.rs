@@ -839,6 +839,11 @@ impl Storage {
                 self.save_project(id, description, status, priority, false)
                     .await
             }
+            Operation::UpdateProjectIf {
+                id,
+                expected,
+                replacement,
+            } => self.update_project_if(id, expected, replacement).await,
             Operation::ListProjects => self.list_projects().await,
             Operation::ActiveProjectsPage { offset } => {
                 self.project_page(offset, false, None).await
@@ -1408,6 +1413,45 @@ impl Storage {
             .bind(&id).execute(&mut *tx).await?;
         tx.commit().await?;
         Ok(json!({"id":id,"description":description,"status":status,"priority":priority}))
+    }
+
+    async fn update_project_if(
+        &self,
+        id: String,
+        expected: crate::protocol::ProjectFields,
+        replacement: crate::protocol::ProjectFields,
+    ) -> Result<Value> {
+        if id.trim().is_empty() || id.len() > 128 {
+            return Err(AppError::InvalidRequest);
+        }
+        expected.validate()?;
+        replacement.validate()?;
+        if expected == replacement {
+            return Err(AppError::InvalidRequest);
+        }
+        let mut tx = self.pool.begin().await?;
+        let changed = sqlx::query("UPDATE projects SET description=?,status=?,priority=?,updated_at=unixepoch() WHERE id=? AND description=? AND status=? AND priority=?")
+            .bind(&replacement.description).bind(&replacement.status).bind(replacement.priority)
+            .bind(&id).bind(&expected.description).bind(&expected.status).bind(expected.priority)
+            .execute(&mut *tx).await?.rows_affected();
+        if changed == 0 {
+            let exists: bool =
+                sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM projects WHERE id=?)")
+                    .bind(&id)
+                    .fetch_one(&mut *tx)
+                    .await?;
+            return Err(if exists {
+                AppError::StaleProject
+            } else {
+                AppError::RequestNotFound
+            });
+        }
+        sqlx::query("UPDATE decision_queue_positions SET version=version+1 WHERE request_id IN (SELECT request_id FROM decision_projects WHERE project_id=?)")
+            .bind(&id).execute(&mut *tx).await?;
+        tx.commit().await?;
+        Ok(
+            json!({"id":id,"description":replacement.description,"status":replacement.status,"priority":replacement.priority,"compared":true}),
+        )
     }
 
     async fn list_projects(&self) -> Result<Value> {
@@ -3415,6 +3459,68 @@ impl Storage {
 mod tests {
     use super::*;
     use crate::protocol::Operation;
+
+    #[tokio::test]
+    async fn conditional_project_updates_reject_stale_and_roll_back_atomically(
+    ) -> std::result::Result<(), Box<dyn std::error::Error>> {
+        let directory =
+            std::env::temp_dir().join(format!("aviary-project-conditional-{}", std::process::id()));
+        std::fs::create_dir_all(&directory)?;
+        let path = directory.join("state.sqlite");
+        let storage = Storage::open(path.to_str().ok_or("invalid path")?).await?;
+        storage.handle(serde_json::from_value(json!({"op":"create_project","id":"p","description":"before","status":"in_progress","priority":1}))?).await?;
+        let id = storage.handle(serde_json::from_value(json!({"op":"submit","request":{"identity":"conditional-decision","agent":"agent","question":"Proceed?","options":[]}}))?).await?["id"].as_i64().ok_or("decision id")?;
+        storage.associate_decision(id, Some("p".into())).await?;
+        let before: i64 =
+            sqlx::query_scalar("SELECT version FROM decision_queue_positions WHERE request_id=?")
+                .bind(id)
+                .fetch_one(&storage.pool)
+                .await?;
+        let expected = json!({"description":"before","status":"in_progress","priority":1});
+        let noop =
+            json!({"op":"update_project_if","id":"p","expected":expected,"replacement":expected});
+        assert!(storage.handle(serde_json::from_value(noop)?).await.is_err());
+        let a = json!({"op":"update_project_if","id":"p","expected":expected,"replacement":{"description":"one","status":"blocked","priority":4}});
+        let b = json!({"op":"update_project_if","id":"p","expected":expected,"replacement":{"description":"two","status":"completed","priority":3}});
+        let (one, two) = tokio::join!(
+            storage.handle(serde_json::from_value(a)?),
+            storage.handle(serde_json::from_value(b)?)
+        );
+        assert_ne!(one.is_ok(), two.is_ok());
+        let failure =
+            if one.is_err() { one.err() } else { two.err() }.ok_or("missing stale result")?;
+        assert!(matches!(failure, AppError::StaleProject));
+        let current: (String, String, i64) =
+            sqlx::query_as("SELECT description,status,priority FROM projects WHERE id='p'")
+                .fetch_one(&storage.pool)
+                .await?;
+        let after: i64 =
+            sqlx::query_scalar("SELECT version FROM decision_queue_positions WHERE request_id=?")
+                .bind(id)
+                .fetch_one(&storage.pool)
+                .await?;
+        assert_eq!(after, before + 1);
+        sqlx::query("CREATE TRIGGER reject_conditional_version BEFORE UPDATE OF version ON decision_queue_positions BEGIN SELECT RAISE(ABORT, 'injected'); END").execute(&storage.pool).await?;
+        let failing = json!({"op":"update_project_if","id":"p","expected":{"description":current.0,"status":current.1,"priority":current.2},"replacement":{"description":"rollback","status":"blocked","priority":2}});
+        assert!(storage
+            .handle(serde_json::from_value(failing)?)
+            .await
+            .is_err());
+        let restored: (String, String, i64) =
+            sqlx::query_as("SELECT description,status,priority FROM projects WHERE id='p'")
+                .fetch_one(&storage.pool)
+                .await?;
+        assert_eq!(restored, current);
+        let after_failure: i64 =
+            sqlx::query_scalar("SELECT version FROM decision_queue_positions WHERE request_id=?")
+                .bind(id)
+                .fetch_one(&storage.pool)
+                .await?;
+        assert_eq!(after_failure, after);
+        storage.pool.close().await;
+        std::fs::remove_dir_all(directory)?;
+        Ok(())
+    }
 
     #[tokio::test]
     async fn project_search_filters_before_pagination_and_preserves_scope(

@@ -22,6 +22,8 @@ pub enum AppError {
     NoticeOrderIncomplete,
     #[error("queue changed; refresh before retrying")]
     StaleQueue,
+    #[error("project changed; refresh before updating")]
+    StaleProject,
     #[error("invalid option")]
     InvalidOption,
     #[error("message too large or incomplete")]

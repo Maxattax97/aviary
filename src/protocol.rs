@@ -121,6 +121,28 @@ impl DecisionProposal {
     }
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct ProjectFields {
+    pub description: String,
+    pub status: String,
+    pub priority: u8,
+}
+
+impl ProjectFields {
+    pub fn validate(&self) -> Result<()> {
+        if self.priority > 5
+            || !matches!(
+                self.status.as_str(),
+                "in_progress" | "blocked" | "completed"
+            )
+        {
+            return Err(AppError::InvalidRequest);
+        }
+        Ok(())
+    }
+}
+
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case")]
 pub enum Operation {
@@ -272,6 +294,11 @@ pub enum Operation {
         description: String,
         status: String,
         priority: u8,
+    },
+    UpdateProjectIf {
+        id: String,
+        expected: ProjectFields,
+        replacement: ProjectFields,
     },
     ListProjects,
     ActiveProjectsPage {

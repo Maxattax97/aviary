@@ -242,3 +242,13 @@ The response echoes the query and completed scope so clients can reject a
 mismatched response. Pages are independent snapshots; the operation is additive
 and older services reject it. Matching is literal with SQLite's ASCII-only
 case folding.
+
+### Conditional project updates
+
+`update_project_if` compares the supplied description, status and priority
+against the current row and updates those fields and linked queue versions in
+one transaction. A mismatch is explicit; a no-op is rejected. This compares
+values rather than a revision, so an intervening change restored to identical
+values is not detected. Existing `update_project` remains unconditional and
+older services reject the new operation. It has no retry identity: an unknown
+outcome requires reconciliation, and a delayed request can still complete.
