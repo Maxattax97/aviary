@@ -17,6 +17,8 @@ Consider an unrelated network host, an on-path observer or active intermediary, 
 
 ## Candidate boundary and unresolved decisions
 
+A concrete, unapproved [V3 security-boundary candidate](security-boundary-design.md) carries these outcomes through tenancy, principal binding, object authorization, migration and acceptance.
+
 A reviewed mutually authenticated encrypted connection to a service with provisioned participant credentials is one possible starting point. It needs a compatible transport integration for both ordinary and subscription connections, explicit server trust, principal mapping, credential lifecycle and a secure upgrade plan for every service, CLI, terminal and portable-skill client. A network proxy could instead terminate authenticated transport, but only if the service can reliably trust the proxy's asserted principal and unauthenticated clients cannot bypass it. Neither approach is selected here; compare operational cost, compatibility, failure behavior and security review before choosing.
 
 Decide trust enrollment and server identity, whether principals represent users, agents, devices or combinations, local privilege boundaries, credential sharing and expiry, revocation latency, auditing and recovery. Define migration and downgrade behavior: a client expecting authenticated service must fail closed instead of silently falling back to the existing unauthenticated protocol. The coexistence and network exposure of legacy V1 endpoints require an explicit decision. Do not retrofit authorization by treating a caller-provided label as proof.

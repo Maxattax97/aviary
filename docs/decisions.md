@@ -1649,3 +1649,9 @@ exchange rejects a peer whose mechanism differs from the locally advertised
 This follows the mechanism agreement and NULL-role rules in [ZMTP 23](https://rfc.zeromq.org/spec/23/). It prevents proceeding under inconsistent
 mechanism expectations; it does not provide authentication, authorization or
 confidentiality. The V3 security design and its acceptance gates remain open.
+
+For L-13–L-15, the [security-boundary candidate](security-boundary-design.md)
+proposes authenticated workspace/principal binding, object-level authorization
+and separate workspace stores. It is a review proposal, not an approved
+design or implemented security. The gateway bridge, operation policy,
+credential lifecycle and legacy-data mapping remain open gates.
