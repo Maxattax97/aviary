@@ -1490,6 +1490,24 @@ impl ProjectsPane {
         }
     }
 
+    fn move_to_blocked(&mut self) {
+        let visible = self.visible();
+        let Some((index, _)) = self.selected(&visible) else {
+            return;
+        };
+        let next = visible
+            .iter()
+            .cycle()
+            .skip(index + 1)
+            .take(visible.len())
+            .find(|project| project.status == "blocked")
+            .copied();
+        if let Some(project) = next {
+            self.selected_id = Some(project.id.clone());
+            self.detail_scroll = 0;
+        }
+    }
+
     fn render(
         &self,
         frame: &mut ratatui::Frame<'_>,
@@ -1575,10 +1593,14 @@ impl ProjectsPane {
                         .take(detail_capacity)
                         .map(Line::from),
                 );
-                let actions = if project.reply_source(self.completed).is_some() {
-                    "PgUp/Dn · Enter decision · r reply · P back"
-                } else {
-                    "PgUp/Dn · Enter decision · P back"
+                let actions = match (
+                    self.completed,
+                    project.reply_source(self.completed).is_some(),
+                ) {
+                    (false, true) => "b blocked · r reply · Enter · P back",
+                    (false, false) => "b blocked · Enter decision · P back",
+                    (true, true) => "PgUp/Dn · Enter decision · r reply · P back",
+                    (true, false) => "PgUp/Dn · Enter decision · P back",
                 };
                 lines.push(Line::from(actions));
             } else if area.width < 70 {
@@ -6205,6 +6227,7 @@ impl View {
             KeyCode::Char('u') if !pane.completed => {
                 pane.move_selection(true, Some((self.stale_after, WorkFreshness::Unknown)))
             }
+            KeyCode::Char('b') if !pane.completed => pane.move_to_blocked(),
             KeyCode::Char('c') => {
                 pane.completed = !pane.completed;
                 pane.records.clear();
@@ -11108,7 +11131,7 @@ Shared work: claimable queue items; multiple agents may contribute
 Independent work: reported work outside projects and the shared queue
 Work view: t stale/unknown age; B blocked/unknown status; toggle t off/on for a new clock snapshot
 {} search retained records
-Projects: P focus; s next stale; u next unknown; c completed; / find; r reply; Enter linked decision
+Projects: P focus; b next blocked; s next stale; u next unknown; c completed; / find; r reply; Enter linked decision
 Retained messages: search or lookup, then r to answer an addressed request
 History: {} selected; {} lookup; 1-3 sections; 4 recipients/corrections; 5 timeline; V record; S seen
 Decision history: C corrects the original answer without undoing it
@@ -15958,7 +15981,15 @@ mod tests {
             future_row.contains("unknown") && !future_row.contains("unreported"),
             "{output}"
         );
-        assert!(output.contains("c completed"), "{output}");
+        assert!(
+            output.contains("c completed") && output.contains("b blocked"),
+            "{output}"
+        );
+        assert!(matches!(
+            view.project_pane_key(key(KeyCode::Char('b'))),
+            Some(Action::Redraw)
+        ));
+        assert_eq!(view.projects_pane.selected_id.as_deref(), Some("stale"));
         assert!(matches!(
             view.project_pane_key(key(KeyCode::Char('u'))),
             Some(Action::Redraw)

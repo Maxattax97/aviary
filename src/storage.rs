@@ -846,10 +846,10 @@ impl Storage {
             } => self.update_project_if(id, expected, replacement).await,
             Operation::ListProjects => self.list_projects().await,
             Operation::ActiveProjectsPage { offset } => {
-                self.project_page(offset, false, None, None).await
+                self.project_page(offset, false, None, None, false).await
             }
             Operation::CompletedProjectsPage { offset } => {
-                self.project_page(offset, true, None, None).await
+                self.project_page(offset, true, None, None, false).await
             }
             Operation::SearchProjects {
                 query,
@@ -860,11 +860,26 @@ impl Storage {
                     return Err(AppError::InvalidRequest);
                 }
                 let mut page = self
-                    .project_page(offset, completed, Some(&query), None)
+                    .project_page(offset, completed, Some(&query), None, false)
                     .await?;
                 let object = page.as_object_mut().ok_or(AppError::InvalidFrame)?;
                 object.insert("query".into(), json!(query));
                 object.insert("completed".into(), json!(completed));
+                Ok(page)
+            }
+            Operation::BlockedProjectsPage { query, offset } => {
+                if query
+                    .as_ref()
+                    .is_some_and(|q| q.trim().is_empty() || q.chars().count() > 256)
+                {
+                    return Err(AppError::InvalidRequest);
+                }
+                let mut page = self
+                    .project_page(offset, false, query.as_deref(), None, true)
+                    .await?;
+                page.as_object_mut()
+                    .ok_or(AppError::InvalidFrame)?
+                    .insert("query".into(), json!(query));
                 Ok(page)
             }
             Operation::AttentionProjectsPage {
@@ -882,7 +897,13 @@ impl Storage {
                     return Err(AppError::InvalidRequest);
                 }
                 let mut page = self
-                    .project_page(offset, false, query.as_deref(), Some((as_of, stale_after)))
+                    .project_page(
+                        offset,
+                        false,
+                        query.as_deref(),
+                        Some((as_of, stale_after)),
+                        false,
+                    )
                     .await?;
                 let object = page.as_object_mut().ok_or(AppError::InvalidFrame)?;
                 object.insert("as_of".into(), json!(as_of));
@@ -1553,6 +1574,7 @@ impl Storage {
         completed: bool,
         query: Option<&str>,
         attention: Option<(i64, i64)>,
+        blocked_only: bool,
     ) -> Result<Value> {
         let as_of = attention.map(|(now, _)| now);
         let cutoff = attention.map(|(now, threshold)| now.saturating_sub(threshold));
@@ -1578,8 +1600,9 @@ impl Storage {
              LEFT JOIN submission_keys final ON final.identity=final_report.identity
              WHERE (p.status='completed') = ? AND (? IS NULL OR instr(lower(p.id),lower(?)) > 0 OR instr(lower(p.description),lower(?)) > 0)
                AND (? IS NULL OR w.reported_at IS NULL OR w.reported_at > ? OR w.reported_at <= ?)
+               AND (? = 0 OR p.status='blocked')
              ORDER BY p.priority DESC,p.id LIMIT 101 OFFSET ?"
-        ).bind(completed).bind(query).bind(query).bind(query).bind(as_of).bind(as_of).bind(cutoff).bind(sql_offset).fetch(&self.pool);
+        ).bind(completed).bind(query).bind(query).bind(query).bind(as_of).bind(as_of).bind(cutoff).bind(blocked_only).bind(sql_offset).fetch(&self.pool);
         let mut page = PageBuilder::new(offset);
         let mut count = 0;
         while let Some((
@@ -3904,6 +3927,44 @@ mod tests {
         let searched = storage.handle(serde_json::from_value(json!({"op":"attention_projects_page","as_of":1000,"stale_after":10,"query":"boundary"}))?).await?;
         assert_eq!(searched["projects"].as_array().ok_or("projects")?.len(), 1);
         assert_eq!(searched["projects"][0]["id"], "boundary");
+        let blocked = |offset| {
+            serde_json::from_value(
+                json!({"op":"blocked_projects_page","query":null,"offset":offset}),
+            )
+        };
+        let first_blocked = storage.handle(blocked(0)?).await?;
+        assert_eq!(
+            first_blocked["projects"]
+                .as_array()
+                .ok_or("projects")?
+                .len(),
+            100
+        );
+        assert_eq!(first_blocked["projects"][0]["id"], "boundary");
+        let last_blocked = storage.handle(blocked(100)?).await?;
+        assert_eq!(
+            last_blocked["projects"].as_array().ok_or("projects")?.len(),
+            5
+        );
+        assert!(last_blocked["next_offset"].is_null());
+        let searched_blocked = storage
+            .handle(serde_json::from_value(
+                json!({"op":"blocked_projects_page","query":"boundary"}),
+            )?)
+            .await?;
+        assert_eq!(
+            searched_blocked["projects"]
+                .as_array()
+                .ok_or("projects")?
+                .len(),
+            1
+        );
+        assert!(storage
+            .handle(serde_json::from_value(
+                json!({"op":"blocked_projects_page","query":"  "})
+            )?)
+            .await
+            .is_err());
         assert!(storage
             .handle(serde_json::from_value(
                 json!({"op":"attention_projects_page","as_of":-1,"stale_after":10})

@@ -324,6 +324,12 @@ pub enum Operation {
         #[serde(default)]
         offset: usize,
     },
+    BlockedProjectsPage {
+        #[serde(default)]
+        query: Option<String>,
+        #[serde(default)]
+        offset: usize,
+    },
     AttentionProjectsPage {
         as_of: i64,
         stale_after: i64,

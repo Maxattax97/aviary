@@ -3748,3 +3748,7 @@ The focused locked storage test covers blocked and absent statuses after 101 ear
 ### Graphical work status filter (SYS-098, SYS-099 / T-107, T-108)
 
 `python3 tests/operator_gui_message_search_unit.py` passed 53 display-free mocked checks, including shared and independent work, mutually exclusive filters and rejection of missing or nonmatching status. Python syntax compilation passed. The extended live Tk/service scenario remains unrun because display and loopback are unavailable. Remote and representative acceptance remain open.
+
+### Blocked-project discovery (SYS-098, SYS-099, SYS-145 / T-107, T-108, T-154)
+
+The focused locked storage test covers blocked filtering before pagination past 101 higher-priority in-progress projects, query, and completed exclusion. The terminal renderer/navigation check covers the `b` shortcut at 40 columns. The graphical mock suite covers pagination, selection of the blocked filter and response validation. Extended live Tk and terminal scenarios were syntax-compiled but not run because display and loopback access are unavailable. Remote and representative acceptance remain open.

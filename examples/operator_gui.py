@@ -133,6 +133,7 @@ class OperatorApp:
         self.work_page_loaded = False
         self.show_completed_projects = False
         self.attention_projects = False
+        self.blocked_projects = False
         self.attention_as_of = None
         self.project_page_loaded = False
         self.project_query = ""
@@ -241,6 +242,8 @@ class OperatorApp:
         self.project_clear_button.pack(side="left")
         self.project_attention_button = ttk.Button(self.project_search_row, text="Stale or unknown", command=self.toggle_attention_projects)
         self.project_attention_button.pack(side="left")
+        self.project_blocked_button = ttk.Button(self.project_search_row, text="Blocked", command=self.toggle_blocked_projects)
+        self.project_blocked_button.pack(side="left")
         self.agent_age = tk.StringVar(value="")
         self.agent_age_label = ttk.Label(outer, textvariable=self.agent_age)
         self.project_freshness = tk.StringVar(value="")
@@ -632,6 +635,7 @@ class OperatorApp:
         self.discard_claim_button.configure(state="normal" if not self.busy and self.claim_retry is not None else "disabled")
         self.project_toggle.configure(state="normal" if not locked and self.mode == "projects" else "disabled")
         self.project_attention_button.configure(state="normal" if not locked and self.mode == "projects" and not self.show_completed_projects else "disabled")
+        self.project_blocked_button.configure(state="normal" if not locked and self.mode == "projects" and not self.show_completed_projects else "disabled")
         decision = self.current or {}
         requester = decision.get("request", {}).get("agent") if isinstance(decision.get("request"), dict) else None
         self.decision_reply_button.configure(state="normal" if not locked and self.mode == "decisions" and type(decision.get("id")) is int and decision["id"] > 0 and isinstance(requester, str) and bool(requester.strip()) else "disabled")
@@ -859,8 +863,10 @@ class OperatorApp:
         self.show_completed_projects = not self.show_completed_projects
         if self.show_completed_projects:
             self.attention_projects = False
+            self.blocked_projects = False
             self.attention_as_of = None
             self.project_attention_button.configure(text="Stale or unknown")
+            self.project_blocked_button.configure(text="Blocked")
         self.project_toggle.configure(text="Show active projects" if self.show_completed_projects else "Show completed projects")
         self.load_page(0)
 
@@ -868,8 +874,20 @@ class OperatorApp:
         if self.busy or self.mode != "projects" or self.show_completed_projects:
             return
         self.attention_projects = not self.attention_projects
+        self.blocked_projects = False
+        self.project_blocked_button.configure(text="Blocked")
         self.attention_as_of = None
         self.project_attention_button.configure(text="Show all active" if self.attention_projects else "Stale or unknown")
+        self.load_page(0)
+
+    def toggle_blocked_projects(self):
+        if self.busy or self.mode != "projects" or self.show_completed_projects:
+            return
+        self.blocked_projects = not self.blocked_projects
+        self.attention_projects = False
+        self.attention_as_of = None
+        self.project_attention_button.configure(text="Stale or unknown")
+        self.project_blocked_button.configure(text="Show all active" if self.blocked_projects else "Blocked")
         self.load_page(0)
 
     def open_work_claims(self):
@@ -1169,6 +1187,17 @@ class OperatorApp:
                     self.update_controls()
                     return
             def loaded_projects(result):
+                if self.blocked_projects:
+                    projects, next_offset = result.get("projects"), result.get("next_offset")
+                    valid = ("query" in result and result["query"] == (self.project_query or None)
+                             and isinstance(projects, list) and len(projects) <= 100 and "next_offset" in result
+                             and all(isinstance(item, dict) and isinstance(item.get("id"), str) and bool(item["id"])
+                                     and isinstance(item.get("description"), str) and item.get("status") == "blocked"
+                                     and type(item.get("priority")) is int and 0 <= item["priority"] <= 5 for item in projects)
+                             and (next_offset is None or (bool(projects) and type(next_offset) is int and next_offset == offset + len(projects))))
+                    if not valid:
+                        self.status.set("Invalid blocked-project page; refresh before relying on it")
+                        return
                 if self.attention_projects and (type(result.get("as_of")) is not int or result["as_of"] != self.attention_as_of
                         or type(result.get("stale_after")) is not int or result["stale_after"] != self.stale_after
                         or "query" not in result or result["query"] != (self.project_query or None)):
@@ -1186,7 +1215,7 @@ class OperatorApp:
                     if not valid:
                         self.status.set("Invalid project freshness page; refresh before relying on it")
                         return
-                if not self.attention_projects and self.project_query and (result.get("query") != self.project_query or result.get("completed") is not self.show_completed_projects):
+                if not self.attention_projects and not self.blocked_projects and self.project_query and (result.get("query") != self.project_query or result.get("completed") is not self.show_completed_projects):
                     self.status.set("Project search response did not match the requested filter")
                     return
                 self.project_page_loaded = True
@@ -1199,12 +1228,14 @@ class OperatorApp:
                 self.listbox.delete(0, "end")
                 self.options.delete(0, "end")
                 self.show_detail("")
-                self.list_title.set("Stale or unknown active projects" if self.attention_projects else "Completed projects" if self.show_completed_projects else "Active projects")
+                self.list_title.set("Blocked projects" if self.blocked_projects else "Stale or unknown active projects" if self.attention_projects else "Completed projects" if self.show_completed_projects else "Active projects")
                 for item in self.items:
                     self.listbox.insert("end", f'{item["priority"]} · {item["id"]}: {item["description"]} ({item["status"]})')
                 self.status.set(f'{len(self.items)} projects on this page; pages can change' + (f'; filter uses clock snapshot {self.attention_as_of}, refresh for newly stale projects' if self.attention_projects else ''))
                 self.refresh_project_freshness()
-            if self.attention_projects:
+            if self.blocked_projects:
+                operation = {"op": "blocked_projects_page", "query": self.project_query or None, "offset": offset}
+            elif self.attention_projects:
                 operation = {"op": "attention_projects_page", "as_of": self.attention_as_of, "stale_after": self.stale_after, "query": self.project_query or None, "offset": offset}
             elif self.project_query:
                 operation = {"op": "search_projects", "query": self.project_query, "completed": self.show_completed_projects, "offset": offset}

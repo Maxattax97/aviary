@@ -237,6 +237,13 @@ def main():
             app.listbox.selection_set(0)
             app.select()
             assert "Waiting for approval" in app.detail.get("1.0", "end")
+            app.project_blocked_button.invoke()
+            wait(root, lambda: not app.busy and len(app.items) == 1)
+            assert app.items[0]["id"] == "gui-project" and app.items[0]["status"] == "blocked"
+            app.project_blocked_button.invoke()
+            wait(root, lambda: not app.busy and len(app.items) == 1)
+            app.listbox.selection_set(0)
+            app.select()
             assert "selected: fresh" in app.project_freshness.get()
             app.stale_after = 1
             wait(root, lambda: "selected: stale" in app.project_freshness.get())

@@ -59,6 +59,8 @@ def main():
             terminal.expect("c completed")
             terminal.send("u")
             terminal.expect("higher-001")
+            terminal.send("b")
+            terminal.expect("Handed off")
             terminal.send("s")
             terminal.expect("Handed off")
             terminal.send("\r")

@@ -1635,3 +1635,10 @@ validates the work kind, state and page before showing results, and selecting
 this filter clears the age filter and vice versa. Missing status is shown as
 unknown rather than interpreted as a healthy or unhealthy state. Live GUI and
 representative acceptance remain open.
+
+For SYS-098, SYS-099 and SYS-145, `blocked_projects_page` filters active
+blocked projects before priority-ordered pagination, optionally with a literal
+ID/description query. The graphical reference offers the filter independently
+of freshness; the Decisions project pane uses `b` to select the next blocked
+project in its cached list. Pages are independent snapshots. Live, remote and
+representative acceptance remain open.

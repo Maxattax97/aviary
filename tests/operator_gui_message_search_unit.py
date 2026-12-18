@@ -62,6 +62,8 @@ class MessageSearch(unittest.TestCase):
         app.agent_age = Mock()
         app.show_completed_projects = False
         app.attention_projects = False
+        app.blocked_projects = False
+        app.project_blocked_button = Mock()
         app.attention_as_of = None
         app.project_attention_button = Mock()
         app.project_page_loaded = True
@@ -582,6 +584,47 @@ class MessageSearch(unittest.TestCase):
         app.open_project_decision()
         self.assertEqual(app.current["id"], 7)
         self.assertIn("Proceed?", app.show_detail.call_args.args[0])
+
+    def test_blocked_project_filter_pages_and_clears_age_filter(self):
+        app = self.app()
+        app.mode = "projects"
+        app.project_query = "needle"
+        app.attention_projects = True
+        calls = []
+        def submit(operation, callback):
+            calls.append(operation)
+            callback({"query": "needle", "projects": [{"id":"p", "description":"needle", "status":"blocked", "priority":1}], "next_offset": 1 if operation["offset"] == 0 else None})
+        app.submit = submit
+        app.toggle_blocked_projects()
+        self.assertFalse(app.attention_projects)
+        self.assertEqual(calls[0], {"op":"blocked_projects_page", "query":"needle", "offset":0})
+        app.next()
+        self.assertEqual(calls[1]["offset"], 1)
+        self.assertEqual(app.items[0]["status"], "blocked")
+
+    def test_project_status_and_age_filters_are_mutually_exclusive(self):
+        app = self.app()
+        app.mode = "projects"
+        app.load_page = Mock()
+        app.attention_projects = True
+        app.toggle_blocked_projects()
+        self.assertTrue(app.blocked_projects)
+        self.assertFalse(app.attention_projects)
+        app.toggle_attention_projects()
+        self.assertTrue(app.attention_projects)
+        self.assertFalse(app.blocked_projects)
+        self.assertEqual(app.load_page.call_count, 2)
+
+    def test_blocked_project_filter_rejects_wrong_state_and_query(self):
+        app = self.app()
+        app.mode = "projects"
+        app.blocked_projects = True
+        for value in ({"query":None,"projects":[{"id":"p","description":"work","status":"in_progress","priority":1}],"next_offset":None},
+                      {"query":"wrong","projects":[],"next_offset":None}):
+            app.submit = lambda operation, callback, result=value: callback(result)
+            app.load_page(0)
+            self.assertFalse(app.project_page_loaded)
+            self.assertIn("Invalid blocked-project", app.status.set.call_args.args[0])
 
     def test_attention_projects_uses_stable_clock_across_pages(self):
         app = self.app()
