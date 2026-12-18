@@ -1819,6 +1819,11 @@ fn display_shared_work<B: Backend>(
                 (false, false, true) => "In-flight shared work · more pages",
                 (false, false, false) => "In-flight shared work",
             };
+            let title = if overview.attention_work.is_some() {
+                format!("Stale/unknown · {title}")
+            } else {
+                title.to_owned()
+            };
             frame.render_widget(Paragraph::new(title), header);
             let message = if view.connection_unavailable {
                 Some("Unavailable: live connection disconnected.".to_owned())
@@ -1893,7 +1898,7 @@ fn display_shared_work<B: Backend>(
             }
             frame.render_widget(
                 Paragraph::new(
-                    "j/k select · PgUp/Dn detail\nH decision · n/b pages · c completed · q",
+                    "j/k select · PgUp/Dn · H decision\nt age · n/b pages · c completed · q",
                 ),
                 footer,
             );
@@ -2021,6 +2026,7 @@ struct OverviewView {
     agents: Option<AgentStatusPage>,
     shared_mode: bool,
     completed_work_mode: bool,
+    attention_work: Option<(i64, i64)>,
     waiting_mode: bool,
     sources_mode: bool,
     approval_mode: bool,
@@ -2446,6 +2452,7 @@ impl OverviewView {
         }
         self.shared_mode = true;
         self.completed_work_mode = false;
+        self.attention_work = None;
         self.waiting_mode = false;
         self.shared_epoch = self.shared_epoch.wrapping_add(1);
         self.independent_mode = independent;
@@ -2850,10 +2857,57 @@ fn decode_work_page(
     Ok(page)
 }
 
+fn decode_attention_work_page(
+    value: serde_json::Value,
+    independent: bool,
+    offset: usize,
+    as_of: i64,
+    stale_after: i64,
+) -> Result<SharedWorkReportPage> {
+    if as_of < 0
+        || stale_after <= 0
+        || value
+            .get("independent")
+            .and_then(serde_json::Value::as_bool)
+            != Some(independent)
+        || value.get("as_of").and_then(serde_json::Value::as_i64) != Some(as_of)
+        || value.get("stale_after").and_then(serde_json::Value::as_i64) != Some(stale_after)
+        || value.get("next_offset").is_none()
+    {
+        return Err(crate::error::AppError::InvalidFrame);
+    }
+    let page = decode_work_page(value, independent, offset)?;
+    if page.items.len() > 100
+        || page.next_offset.is_some_and(|next| {
+            page.items.is_empty() || offset.checked_add(page.items.len()) != Some(next)
+        })
+        || page.items.iter().any(|item| {
+            let key_valid = if independent {
+                item.independent_key
+                    .as_deref()
+                    .is_some_and(|key| !key.is_empty())
+            } else {
+                item.id > 0
+            };
+            !key_valid
+                || item
+                    .status
+                    .as_deref()
+                    .is_some_and(|state| !matches!(state, "blocked" | "in_progress"))
+                || work_freshness(item.reported_at, Some(as_of), stale_after as u64)
+                    == WorkFreshness::Fresh
+        })
+    {
+        return Err(crate::error::AppError::InvalidFrame);
+    }
+    Ok(page)
+}
+
 struct WorkReportView {
     offset: usize,
     independent: bool,
     completed: bool,
+    attention: Option<(i64, i64)>,
 }
 
 async fn fetch_overview(
@@ -2871,8 +2925,16 @@ async fn fetch_overview(
         offset: shared_offset,
         independent,
         completed,
+        attention,
     } = work;
-    let shared_operation = if completed {
+    let shared_operation = if let Some((as_of, stale_after)) = attention {
+        Operation::AttentionWorkPage {
+            independent,
+            as_of,
+            stale_after,
+            offset: shared_offset,
+        }
+    } else if completed {
         Operation::CompletedWorkPage {
             independent,
             offset: shared_offset,
@@ -2981,7 +3043,12 @@ async fn fetch_overview(
         }
         Ok(agents)
     });
-    let shared = shared.and_then(|value| decode_work_page(value, independent, shared_offset));
+    let shared = shared.and_then(|value| match attention {
+        Some((as_of, stale_after)) => {
+            decode_attention_work_page(value, independent, shared_offset, as_of, stale_after)
+        }
+        None => decode_work_page(value, independent, shared_offset),
+    });
     let identity = identity.ok().and_then(|info| {
         if info.get("service").and_then(serde_json::Value::as_str) != Some("aviary") {
             return None;
@@ -7328,8 +7395,30 @@ impl View {
                     overview.build_mode = false;
                     overview.open_work_kind(true)
                 }
+                KeyCode::Char('t') if overview.shared_mode && !overview.completed_work_mode => {
+                    if overview.attention_work.is_some() {
+                        overview.attention_work = None;
+                    } else {
+                        match (current_unix_time(), i64::try_from(self.stale_after)) {
+                            (Some(now), Ok(threshold)) if threshold > 0 => {
+                                overview.attention_work = Some((now, threshold))
+                            }
+                            _ => {
+                                self.status = Some(
+                                    "Cannot filter work: invalid clock or age threshold".into(),
+                                );
+                                return Action::Redraw;
+                            }
+                        }
+                    }
+                    overview.shared_previous.clear();
+                    overview.shared_error = None;
+                    overview.load_work_page(0, false);
+                    Action::LoadOverview
+                }
                 KeyCode::Char('c') if overview.shared_mode => {
                     overview.completed_work_mode = !overview.completed_work_mode;
+                    overview.attention_work = None;
                     overview.shared_previous.clear();
                     overview.shared_error = None;
                     overview.load_work_page(0, false);
@@ -9402,6 +9491,7 @@ pub async fn terminal(address: &str, stale_after: u64) -> Result<()> {
                         offset: overview.shared_offset,
                         independent: overview.independent_mode,
                         completed: overview.completed_work_mode,
+                        attention: overview.attention_work,
                     };
                     let epoch = overview.shared_epoch;
                     let waiting_offset = overview.waiting_mode.then_some(overview.waiting_offset);
@@ -10939,6 +11029,7 @@ P standing approvals: inspect and revoke explicitly
 Projects: managed records with status and priority, possibly linked to decisions
 Shared work: claimable queue items; multiple agents may contribute
 Independent work: reported work outside projects and the shared queue
+Work view: t toggles stale/unknown age; toggle off/on for a fresh clock snapshot
 {} search retained records
 Projects: P focus; s next stale; c completed; / find; r reply; Enter linked decision
 Retained messages: search or lookup, then r to answer an addressed request
@@ -15629,6 +15720,59 @@ mod tests {
             .env("TZ", "EST5EDT,M3.2.0/2,M11.1.0/2")
             .status()?;
         assert!(status.success());
+        Ok(())
+    }
+
+    #[test]
+    fn work_age_filter_preserves_page_snapshot_and_rejects_mismatches() -> Result<()> {
+        let valid = serde_json::json!({"independent":false,"as_of":1000,"stale_after":10,"items":[{"id":3,"body":"unknown","owners":null,"status":null,"update":null,"reported_at":null,"pending_decision":null}],"next_offset":null});
+        let page = decode_attention_work_page(valid.clone(), false, 0, 1000, 10)?;
+        assert_eq!(page.items[0].id, 3);
+        assert!(decode_attention_work_page(valid.clone(), true, 0, 1000, 10).is_err());
+        assert!(decode_attention_work_page(valid.clone(), false, 0, 1001, 10).is_err());
+        let mut fresh = valid.clone();
+        fresh["items"][0]["reported_at"] = serde_json::json!(991);
+        assert!(decode_attention_work_page(fresh, false, 0, 1000, 10).is_err());
+        let mut view = View::new();
+        view.overview = Some(OverviewView {
+            shared_mode: true,
+            ..OverviewView::default()
+        });
+        let old_epoch = view.overview.as_ref().expect("overview").shared_epoch;
+        assert!(matches!(
+            view.key(key(KeyCode::Char('t'))),
+            Action::LoadOverview
+        ));
+        let overview = view.overview.as_mut().expect("overview");
+        assert!(overview.attention_work.is_some());
+        assert_ne!(overview.shared_epoch, old_epoch);
+        overview.dirty = false;
+        overview.accept_shared_fetch(old_epoch, false, 0, Ok(page));
+        assert!(overview.shared.is_none());
+        assert!(overview.dirty);
+        overview.dirty = false;
+        overview.shared = Some(decode_attention_work_page(valid, false, 0, 1000, 10)?);
+        let mut screen = Terminal::new(ratatui::backend::TestBackend::new(40, 12))?;
+        display_shared_work(&mut screen, &mut view, Some(1000))?;
+        let output = screen
+            .backend()
+            .buffer()
+            .content
+            .chunks(40)
+            .map(|row| row.iter().map(|cell| cell.symbol()).collect::<String>())
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert!(output.contains("Stale/unknown") && output.contains("t age"));
+        assert!(matches!(
+            view.key(key(KeyCode::Char('t'))),
+            Action::LoadOverview
+        ));
+        assert!(view
+            .overview
+            .as_ref()
+            .expect("overview")
+            .attention_work
+            .is_none());
         Ok(())
     }
 

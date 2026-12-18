@@ -1608,3 +1608,11 @@ pagination. Unreported shared work and future reports have unknown age; missing
 status is independently unknown even when report age is fresh. Each page is a
 separate snapshot. The graphical reference exposes the filter and refreshes
 the clock on first-page reads; live and representative acceptance remain open.
+
+For SYS-099, the terminal shared and independent work views can toggle the
+bounded stale-or-unknown age filter with `t`. The clock reference is fixed
+across pages; toggle off and on for a new reference. Filtered responses are
+validated against their requested kind, time and threshold; an older service
+can reject the operation and the operator can toggle the filter off. Pages
+remain independent snapshots. Live terminal and representative acceptance
+remain open.

@@ -3732,3 +3732,7 @@ The focused locked proposal tests passed against disposable SQLite storage, comp
 ### Filtered work freshness (SYS-098, SYS-099 / T-107, T-108)
 
 `cargo test --locked --bin aviary -- --test-threads=1` passed 193 tests, including latest-report selection, filtering after 101 earlier fresh shared and independent records, exact age boundary, future or unreported time and completed exclusion. `python3 tests/operator_gui_message_search_unit.py` passed 50 display-free mocked checks including both work kinds, fixed paging time, mismatched filter and invalid clock; Python syntax compilation passed. The extended real Tk/service scenario remains unrun because display and loopback are unavailable. Remote and representative acceptance remain open.
+
+### Terminal work freshness filter (SYS-098, SYS-099 / T-107, T-108)
+
+`cargo test --locked --bin aviary -- --test-threads=1` passed 194 tests. The added offline test covers filter toggling, stale in-flight response rejection, filter echo and freshness validation, and a 40-by-12 rendering; the existing minimum-layout test also passed after preserving its footer controls. `tests/shared_work_overview.py` was extended and syntax-compiled, but remains unrun because loopback sockets are unavailable. Live terminal, remote and representative acceptance remain open.
