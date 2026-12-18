@@ -157,6 +157,10 @@ def main():
             app.listbox.selection_set(0)
             app.select()
             assert "Waiting for approval" in app.detail.get("1.0", "end")
+            assert "selected: fresh" in app.project_freshness.get()
+            app.stale_after = 1
+            wait(root, lambda: "selected: stale" in app.project_freshness.get())
+            app.stale_after = 3600
             assert "Artifact: result.tar" in app.detail.get("1.0", "end")
             app.project_reply_update_button.invoke()
             app.reply_text.insert("1.0", "Project report response")

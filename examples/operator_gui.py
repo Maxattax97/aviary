@@ -3,11 +3,26 @@
 import argparse
 import queue
 import threading
+import time
 import tkinter as tk
 import uuid
 from tkinter import messagebox, ttk
 
 from operator_client import Client
+
+
+def project_freshness(reported_at, now, stale_after):
+    """Classify report age; a recent report is not proof of health."""
+    if type(reported_at) is not int or type(now) is not int or now < 0 or reported_at > now:
+        return "unknown"
+    return "stale" if now - reported_at >= stale_after else "fresh"
+
+
+def positive_seconds(value):
+    seconds = int(value)
+    if seconds <= 0:
+        raise argparse.ArgumentTypeError("stale threshold must be positive")
+    return seconds
 
 
 def project_detail(project):
@@ -30,8 +45,9 @@ def project_detail(project):
 
 
 class OperatorApp:
-    def __init__(self, root, address):
+    def __init__(self, root, address, stale_after=3600):
         self.root, self.address = root, address
+        self.stale_after = stale_after
         self.events = queue.Queue()
         self.items = []
         self.mode = "decisions"
@@ -47,6 +63,7 @@ class OperatorApp:
         self.reply_drafts = {}
         self.project_current = None
         self.show_completed_projects = False
+        self.project_page_loaded = False
         self.source_current = None
         root.title("Aviary reference operator")
         root.geometry("850x600")
@@ -83,6 +100,8 @@ class OperatorApp:
         self.search_button = ttk.Button(self.search_frame, text="Search", command=self.search_messages)
         self.search_button.pack(side="left")
         self.message_query = ""
+        self.project_freshness = tk.StringVar(value="")
+        self.project_freshness_label = ttk.Label(outer, textvariable=self.project_freshness)
         self.project_frame = ttk.Frame(outer)
         self.project_toggle = ttk.Button(self.project_frame, text="Show completed projects", command=self.toggle_projects)
         self.project_toggle.pack(side="left")
@@ -162,6 +181,7 @@ class OperatorApp:
         self.retry_feedback_button = ttk.Button(self.feedback_frame, text="Retry feedback", command=self.retry_feedback)
         self.retry_feedback_button.pack(anchor="w")
         self.root.after(50, self.process_events)
+        self.root.after(1000, self.freshness_tick)
         self.refresh()
 
     def submit(self, operation, callback, *, answering=False, feedback=False, replying=False, sending=False):
@@ -227,8 +247,11 @@ class OperatorApp:
         if self.mode == "projects":
             if self.project_frame.winfo_manager() != "pack":
                 self.project_frame.pack(fill="x", before=self.content)
+            if self.project_freshness_label.winfo_manager() != "pack":
+                self.project_freshness_label.pack(fill="x", before=self.content)
         else:
             self.project_frame.pack_forget()
+            self.project_freshness_label.pack_forget()
         if self.mode == "messages":
             if not self.search_frame.winfo_ismapped():
                 self.search_frame.pack(fill="x", before=self.detail.master.master)
@@ -275,6 +298,25 @@ class OperatorApp:
         state = "normal" if not locked and self.current is not None else "disabled"
         self.answer_button.configure(state=state)
         self.custom_button.configure(state=state)
+
+    def refresh_project_freshness(self):
+        if self.mode != "projects":
+            return
+        if not self.project_page_loaded:
+            self.project_freshness.set("Project freshness unavailable until a page loads")
+            return
+        try:
+            clock = time.time()
+            now = int(clock) if clock >= 0 else None
+        except (OSError, OverflowError, ValueError):
+            now = None
+        states = [project_freshness(item.get("reported_at"), now, self.stale_after) for item in self.items]
+        selected = project_freshness(self.project_current.get("reported_at"), now, self.stale_after) if self.project_current else "no project selected"
+        self.project_freshness.set(f'Cached page: {states.count("stale")} stale · {states.count("unknown")} unknown; selected: {selected}. Freshness is report age, not health.')
+
+    def freshness_tick(self):
+        self.refresh_project_freshness()
+        self.root.after(1000, self.freshness_tick)
 
     def save_reply_draft(self):
         if self.message_current is not None and self.reply_retry is None:
@@ -333,7 +375,10 @@ class OperatorApp:
     def load_page(self, offset):
         if self.mode == "projects":
             self.save_reply_draft()
+            self.project_page_loaded = False
+            self.refresh_project_freshness()
             def loaded_projects(result):
+                self.project_page_loaded = True
                 self.offset = offset
                 self.next_offset = result["next_offset"]
                 self.items = result["projects"]
@@ -347,6 +392,7 @@ class OperatorApp:
                 for item in self.items:
                     self.listbox.insert("end", f'{item["priority"]} · {item["id"]}: {item["description"]} ({item["status"]})')
                 self.status.set(f'{len(self.items)} projects on this page; pages can change')
+                self.refresh_project_freshness()
             op = "completed_projects_page" if self.show_completed_projects else "active_projects_page"
             self.submit({"op": op, "offset": offset}, loaded_projects)
             return
@@ -422,6 +468,7 @@ class OperatorApp:
                 self.reply_target.set("Choose an authored project report to reply")
                 self.project_current = selected_item
                 self.show_detail(project_detail(selected_item))
+                self.refresh_project_freshness()
                 self.status.set("Project details; timestamps are reports, not live presence")
             elif self.mode == "messages":
                 self.save_reply_draft()
@@ -687,9 +734,10 @@ class OperatorApp:
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("address", help="trusted service host:port")
+    parser.add_argument("--stale-after", type=positive_seconds, default=3600, metavar="SECONDS", help="project report age threshold (default 3600)")
     args = parser.parse_args()
     root = tk.Tk()
-    OperatorApp(root, args.address)
+    OperatorApp(root, args.address, stale_after=args.stale_after)
     root.mainloop()
 
 

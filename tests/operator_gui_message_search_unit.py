@@ -15,6 +15,8 @@ class MessageSearch(unittest.TestCase):
     def app(self):
         app = OperatorApp.__new__(OperatorApp)
         app.mode = "messages"
+        app.stale_after = 3600
+        app.project_freshness = Mock()
         app.busy = False
         app.unknown_id = None
         app.feedback_retry = None
@@ -24,6 +26,7 @@ class MessageSearch(unittest.TestCase):
         app.reply_drafts = {}
         app.project_current = None
         app.show_completed_projects = False
+        app.project_page_loaded = True
         app.list_title = Mock()
         app.custom = Mock()
         app.reply_target = Mock()
@@ -231,6 +234,32 @@ class MessageSearch(unittest.TestCase):
         app.start_project_reply(False)
         self.assertIsNone(app.message_current)
         self.assertIn("unavailable", app.status.set.call_args.args[0])
+
+    def test_project_freshness_boundary_unknown_and_live_expiry(self):
+        self.assertEqual(operator_gui.project_freshness(100, 109, 10), "fresh")
+        self.assertEqual(operator_gui.project_freshness(100, 110, 10), "stale")
+        self.assertEqual(operator_gui.project_freshness(111, 110, 10), "unknown")
+        self.assertEqual(operator_gui.project_freshness(None, 110, 10), "unknown")
+        self.assertEqual(operator_gui.project_freshness(100, None, 10), "unknown")
+        app = self.app()
+        app.mode = "projects"
+        app.stale_after = 10
+        app.project_page_loaded = False
+        app.refresh_project_freshness()
+        self.assertIn("unavailable", app.project_freshness.set.call_args.args[0])
+        app.project_page_loaded = True
+        app.items = [{"reported_at": 100}, {"reported_at": None}]
+        app.project_current = app.items[0]
+        with patch.object(operator_gui.time, "time", return_value=109):
+            app.refresh_project_freshness()
+        self.assertIn("selected: fresh", app.project_freshness.set.call_args.args[0])
+        with patch.object(operator_gui.time, "time", return_value=110):
+            app.refresh_project_freshness()
+        label = app.project_freshness.set.call_args.args[0]
+        self.assertIn("1 stale", label)
+        self.assertIn("1 unknown", label)
+        self.assertIn("selected: stale", label)
+        self.assertIs(app.project_current, app.items[0])
 
     def test_wrong_root_is_not_displayed(self):
         app = self.app()

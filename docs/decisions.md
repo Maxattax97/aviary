@@ -1457,3 +1457,12 @@ identity for retry or confirmed discard; per-report drafts are separate from
 message drafts even when numeric IDs match. A reply does not change project
 state. Drafts and retry identities are session-only; live GUI and operator
 acceptance remain open.
+
+For SYS-099 and SYS-145, the graphical reference displays the selected
+project's report-age freshness and stale/unknown counts for the currently
+cached project page. It updates as the local clock advances without replacing
+selection or drafts. The threshold is configurable and defaults to 3600
+seconds; missing, future or unavailable-clock timestamps are unknown. A failed
+or incomplete page read makes the cue unavailable, not zero. Page counts are
+not global, and a recent report is not proof of health. Tk, remote and
+representative acceptance remain open.

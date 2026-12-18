@@ -3642,3 +3642,7 @@ replace the pending live terminal and restart checks.
 ### Graphical project-report replies (SYS-159 / T-168)
 
 `python3 tests/operator_gui_message_search_unit.py` passed eleven display-free mocked checks, including exact report and author targeting, missing-author rejection, distinct message/report draft keys and unchanged retry. Python syntax compilation passed. The extended real Tk/service project-reply scenario was not run because loopback socket creation is denied; delivery, restart, visual layout, operator and remote acceptance remain open.
+
+### Graphical project freshness (SYS-099, SYS-145 / T-108, T-154)
+
+`python3 tests/operator_gui_message_search_unit.py` passed twelve display-free mocked checks, including the fresh/stale boundary, missing/future/unavailable-clock cases, page-unavailable state and advancing selected freshness without replacing selection. Python syntax compilation passed. Tk display could not connect to `:0`, and loopback socket creation was denied; the real GUI/service expiry scenario was not run. Visual layout, remote and representative acceptance remain open.
