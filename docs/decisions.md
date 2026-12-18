@@ -1601,3 +1601,10 @@ the filter. Missing and future report times remain unknown. Database pages
 are independent snapshots, newly stale work requires a fresh clock reference,
 and clock disagreement can affect classification. The graphical reference
 provides this filter; live GUI and representative acceptance remain open.
+
+For SYS-099, `attention_work_page` applies the same explicit clock and age
+threshold to the latest active shared or independent work reports before
+pagination. Unreported shared work and future reports have unknown age; missing
+status is independently unknown even when report age is fresh. Each page is a
+separate snapshot. The graphical reference exposes the filter and refreshes
+the clock on first-page reads; live and representative acceptance remain open.

@@ -364,6 +364,13 @@ pub enum Operation {
         #[serde(default)]
         offset: usize,
     },
+    AttentionWorkPage {
+        independent: bool,
+        as_of: i64,
+        stale_after: i64,
+        #[serde(default)]
+        offset: usize,
+    },
     IndependentWorkPage {
         #[serde(default)]
         offset: usize,

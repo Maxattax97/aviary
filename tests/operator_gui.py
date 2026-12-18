@@ -327,6 +327,16 @@ def main():
             app.listbox.selection_set(0)
             app.select()
             assert "Waiting on decision" in app.detail.get("1.0", "end")
+            app.stale_after = 1
+            wait(root, lambda: "selected: stale" in app.work_freshness.get())
+            app.work_attention_button.invoke()
+            wait(root, lambda: not app.busy and len(app.items) == 1)
+            assert app.items[0]["id"] == shared_id
+            app.work_attention_button.invoke()
+            wait(root, lambda: not app.busy and len(app.items) == 1)
+            app.listbox.selection_set(0)
+            app.select()
+            app.stale_after = 3600
             app.work_claims_button.invoke()
             wait(root, lambda: not app.busy and len(app.items) == 2)
             app.listbox.selection_set(0)

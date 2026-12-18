@@ -930,11 +930,32 @@ impl Storage {
             Operation::CompletedWorkPage {
                 independent: true,
                 offset,
-            } => self.independent_report_page(offset, true).await,
+            } => self.independent_report_page(offset, true, None).await,
             Operation::CompletedWorkPage {
                 independent: false,
                 offset,
-            } => self.shared_report_page(offset, true).await,
+            } => self.shared_report_page(offset, true, None).await,
+            Operation::AttentionWorkPage {
+                independent,
+                as_of,
+                stale_after,
+                offset,
+            } => {
+                if as_of < 0 || stale_after <= 0 {
+                    return Err(AppError::InvalidRequest);
+                }
+                let filter = Some((as_of, stale_after));
+                let mut page = if independent {
+                    self.independent_report_page(offset, false, filter).await?
+                } else {
+                    self.shared_report_page(offset, false, filter).await?
+                };
+                let object = page.as_object_mut().ok_or(AppError::InvalidFrame)?;
+                object.insert("independent".into(), json!(independent));
+                object.insert("as_of".into(), json!(as_of));
+                object.insert("stale_after".into(), json!(stale_after));
+                Ok(page)
+            }
             Operation::AgentStatusPage { offset } => self.agent_status_page(offset).await,
             Operation::AssociateDecision { id, project_id } => {
                 self.associate_decision(id, project_id).await
@@ -1300,12 +1321,19 @@ impl Storage {
     }
 
     async fn independent_work_page(&self, offset: usize) -> Result<Value> {
-        self.independent_report_page(offset, false).await
+        self.independent_report_page(offset, false, None).await
     }
 
-    async fn independent_report_page(&self, offset: usize, completed: bool) -> Result<Value> {
+    async fn independent_report_page(
+        &self,
+        offset: usize,
+        completed: bool,
+        attention: Option<(i64, i64)>,
+    ) -> Result<Value> {
+        let as_of = attention.map(|(now, _)| now);
+        let cutoff = attention.map(|(now, threshold)| now.saturating_sub(threshold));
         let sql_offset = i64::try_from(offset).map_err(|_| AppError::InvalidRequest)?;
-        let mut rows = sqlx::query_as::<_, (String,String,Option<String>,Option<String>,String,i64,Option<i64>)>("SELECT r.work_key,r.description,r.owners,r.status,r.update_text,r.reported_at,CASE WHEN d.answer IS NULL THEN d.id ELSE NULL END FROM independent_work_reports r LEFT JOIN requests d ON d.id=r.decision_id WHERE r.id=(SELECT id FROM independent_work_reports WHERE work_key=r.work_key ORDER BY id DESC LIMIT 1) AND COALESCE(r.status='completed',0)=? ORDER BY r.work_key LIMIT 101 OFFSET ?").bind(completed).bind(sql_offset).fetch(&self.pool);
+        let mut rows = sqlx::query_as::<_, (String,String,Option<String>,Option<String>,String,i64,Option<i64>)>("SELECT r.work_key,r.description,r.owners,r.status,r.update_text,r.reported_at,CASE WHEN d.answer IS NULL THEN d.id ELSE NULL END FROM independent_work_reports r LEFT JOIN requests d ON d.id=r.decision_id WHERE r.id=(SELECT id FROM independent_work_reports WHERE work_key=r.work_key ORDER BY id DESC LIMIT 1) AND COALESCE(r.status='completed',0)=? AND (? IS NULL OR r.reported_at IS NULL OR r.reported_at > ? OR r.reported_at <= ?) ORDER BY r.work_key LIMIT 101 OFFSET ?").bind(completed).bind(as_of).bind(as_of).bind(cutoff).bind(sql_offset).fetch(&self.pool);
         let mut page = PageBuilder::new(offset);
         let mut count = 0;
         while let Some((work_key, description, owners, status, update, reported_at, decision_id)) =
@@ -2039,10 +2067,17 @@ impl Storage {
     }
 
     async fn shared_work_reports_page(&self, offset: usize) -> Result<Value> {
-        self.shared_report_page(offset, false).await
+        self.shared_report_page(offset, false, None).await
     }
 
-    async fn shared_report_page(&self, offset: usize, completed: bool) -> Result<Value> {
+    async fn shared_report_page(
+        &self,
+        offset: usize,
+        completed: bool,
+        attention: Option<(i64, i64)>,
+    ) -> Result<Value> {
+        let as_of = attention.map(|(now, _)| now);
+        let cutoff = attention.map(|(now, threshold)| now.saturating_sub(threshold));
         let sql_offset = i64::try_from(offset).map_err(|_| AppError::InvalidRequest)?;
         let mut rows = sqlx::query_as::<_, (i64, String, Option<String>, Option<String>, Option<String>, Option<i64>, Option<i64>)>("SELECT w.id,w.payload,r.owners,
             CASE WHEN w.status='resolved' THEN 'completed' ELSE r.status END,
@@ -2051,7 +2086,7 @@ impl Storage {
                  FROM (SELECT participant,result FROM work_claims WHERE work_id=w.id AND state='completed' ORDER BY generation)))
                 ELSE r.update_text END,r.reported_at,CASE WHEN d.answer IS NULL THEN d.id ELSE NULL END
             FROM shared_work w LEFT JOIN shared_work_reports r ON r.id=(SELECT id FROM shared_work_reports WHERE work_id=w.id ORDER BY id DESC LIMIT 1)
-            LEFT JOIN requests d ON d.id=r.decision_id WHERE (w.status='resolved')=? ORDER BY w.id LIMIT 101 OFFSET ?").bind(completed).bind(sql_offset).fetch(&self.pool);
+            LEFT JOIN requests d ON d.id=r.decision_id WHERE (w.status='resolved')=? AND (? IS NULL OR r.reported_at IS NULL OR r.reported_at > ? OR r.reported_at <= ?) ORDER BY w.id LIMIT 101 OFFSET ?").bind(completed).bind(as_of).bind(as_of).bind(cutoff).bind(sql_offset).fetch(&self.pool);
         let mut page = PageBuilder::new(offset);
         let mut count = 0;
         while let Some((id, payload, owners, status, update, reported_at, decision_id)) =
@@ -3706,6 +3741,68 @@ mod tests {
                 .fetch_one(&storage.pool)
                 .await?;
         assert_eq!(after_failure, after);
+        storage.pool.close().await;
+        std::fs::remove_dir_all(directory)?;
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn attention_work_filters_latest_reports_before_pagination(
+    ) -> std::result::Result<(), Box<dyn std::error::Error>> {
+        let directory =
+            std::env::temp_dir().join(format!("aviary-attention-work-{}", std::process::id()));
+        std::fs::create_dir_all(&directory)?;
+        let path = directory.join("state.sqlite");
+        let storage = Storage::open(path.to_str().ok_or("invalid path")?).await?;
+        sqlx::query("INSERT INTO independent_work_reports(identity,work_key,description,status,update_text,reported_at) VALUES(?,?,?,?,?,?)")
+            .bind("older-stale").bind("fresh-000").bind("old").bind("blocked").bind("old").bind(900_i64).execute(&storage.pool).await?;
+        for n in 0..101 {
+            let id = format!("fresh-{n:03}");
+            sqlx::query("INSERT INTO independent_work_reports(identity,work_key,description,status,update_text,reported_at) VALUES(?,?,?,?,?,?)")
+                .bind(format!("i-{n}")).bind(&id).bind("fresh").bind("in_progress").bind("working").bind(991_i64).execute(&storage.pool).await?;
+            let payload = json!({"identity":id,"body":"shared"}).to_string();
+            let work_id = sqlx::query("INSERT INTO shared_work(identity,payload) VALUES (?,?)")
+                .bind(&id)
+                .bind(payload)
+                .execute(&storage.pool)
+                .await?
+                .last_insert_rowid();
+            sqlx::query("INSERT INTO shared_work_reports(identity,work_id,owners,status,update_text,reported_at) VALUES(?,?,?,?,?,?)")
+                .bind(format!("s-{n}")).bind(work_id).bind("[]").bind("in_progress").bind("working").bind(991_i64).execute(&storage.pool).await?;
+        }
+        for (key, status, timestamp) in [
+            ("stale", "blocked", 990_i64),
+            ("future", "in_progress", 1001),
+            ("finished", "completed", 900),
+        ] {
+            sqlx::query("INSERT INTO independent_work_reports(identity,work_key,description,status,update_text,reported_at) VALUES(?,?,?,?,?,?)")
+                .bind(format!("i-{key}")).bind(key).bind(key).bind(status).bind("report").bind(timestamp).execute(&storage.pool).await?;
+        }
+        sqlx::query("INSERT INTO shared_work(identity,payload) VALUES (?,?)")
+            .bind("unknown")
+            .bind(json!({"identity":"unknown","body":"unreported"}).to_string())
+            .execute(&storage.pool)
+            .await?;
+        let operation = |independent| {
+            serde_json::from_value(
+                json!({"op":"attention_work_page","independent":independent,"as_of":1000,"stale_after":10}),
+            )
+        };
+        let independent = storage.handle(operation(true)?).await?;
+        assert_eq!(independent["items"].as_array().ok_or("items")?.len(), 2);
+        assert_eq!(independent["items"][0]["work_key"], "future");
+        assert_eq!(independent["items"][1]["work_key"], "stale");
+        assert_eq!(independent["independent"], true);
+        let shared = storage.handle(operation(false)?).await?;
+        assert_eq!(shared["items"].as_array().ok_or("items")?.len(), 1);
+        assert_eq!(shared["items"][0]["body"], "unreported");
+        assert!(shared["items"][0]["reported_at"].is_null());
+        assert!(storage
+            .handle(serde_json::from_value(
+                json!({"op":"attention_work_page","independent":true,"as_of":1000,"stale_after":0})
+            )?)
+            .await
+            .is_err());
         storage.pool.close().await;
         std::fs::remove_dir_all(directory)?;
         Ok(())

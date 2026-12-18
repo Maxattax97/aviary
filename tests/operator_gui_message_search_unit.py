@@ -48,6 +48,9 @@ class MessageSearch(unittest.TestCase):
         app.work_current = None
         app.work_independent = False
         app.work_completed = False
+        app.attention_work = False
+        app.attention_work_as_of = None
+        app.work_attention_button = Mock()
         app.work_page_loaded = False
         app.work_freshness = Mock()
         app.work_kind_button = Mock()
@@ -880,6 +883,43 @@ class MessageSearch(unittest.TestCase):
         self.assertIn("Agent: b", detail)
         self.assertIn("unknown", detail)
         self.assertIn("does not establish connectivity or health", detail)
+
+    def test_attention_work_pages_keep_clock_and_kind(self):
+        app = self.app()
+        app.mode = "work"
+        app.stale_after = 10
+        calls = []
+        def submit(operation, callback):
+            calls.append(operation)
+            item = {"work_key": "job", "description": "work", "status": "blocked", "reported_at": 90} if operation["independent"] else {"id": 4, "body": "work", "status": None, "reported_at": None}
+            callback({"independent": operation["independent"], "as_of": operation["as_of"], "stale_after": 10, "items": [item], "next_offset": 1 if operation["offset"] == 0 else None})
+        app.submit = submit
+        with patch.object(operator_gui.time, "time", return_value=100):
+            app.toggle_attention_work()
+            app.next()
+            app.toggle_work_kind()
+        self.assertFalse(calls[0]["independent"])
+        self.assertEqual(calls[1]["as_of"], calls[0]["as_of"])
+        self.assertEqual(calls[1]["offset"], 1)
+        self.assertTrue(calls[2]["independent"])
+        self.assertEqual(app.items[0]["work_key"], "job")
+        self.assertIn("refresh for newly stale", app.status.set.call_args.args[0])
+
+    def test_attention_work_rejects_wrong_kind_and_bad_clock(self):
+        app = self.app()
+        app.mode = "work"
+        app.stale_after = 10
+        app.attention_work = True
+        app.submit = lambda operation, callback: callback({"independent": True, "as_of": 100, "stale_after": 10, "items": [], "next_offset": None})
+        with patch.object(operator_gui.time, "time", return_value=100):
+            app.load_page(0)
+        self.assertFalse(app.work_page_loaded)
+        self.assertIn("Invalid work freshness", app.status.set.call_args.args[0])
+        app.submit = Mock()
+        with patch.object(operator_gui.time, "time", return_value=-1):
+            app.load_page(0)
+        app.submit.assert_not_called()
+        self.assertIn("invalid clock", app.status.set.call_args.args[0])
 
     def test_work_views_show_reports_results_and_linked_decision(self):
         app = self.app()
