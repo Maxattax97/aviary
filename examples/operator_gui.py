@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Small graphical reference client for Aviary's provisional trusted-network API."""
 import argparse
+from datetime import datetime
 import queue
 import threading
 import time
@@ -11,11 +12,30 @@ from tkinter import messagebox, ttk
 from operator_client import Client
 
 
+def report_age(reported_at, now):
+    limit = (1 << 63) - 1
+    if (type(reported_at) is not int or type(now) is not int or now < 0 or now > limit
+            or reported_at < -limit - 1 or reported_at > limit or reported_at > now):
+        return None
+    age = now - reported_at
+    return age if age <= limit else None
+
+
+def report_time(reported_at):
+    if type(reported_at) is not int:
+        return "unknown"
+    try:
+        return datetime.fromtimestamp(reported_at).astimezone().isoformat(timespec="seconds")
+    except (OverflowError, OSError, ValueError):
+        return "unknown"
+
+
 def project_freshness(reported_at, now, stale_after):
     """Classify report age; a recent report is not proof of health."""
-    if type(reported_at) is not int or type(now) is not int or now < 0 or reported_at > now:
+    age = report_age(reported_at, now)
+    if age is None:
         return "unknown"
-    return "stale" if now - reported_at >= stale_after else "fresh"
+    return "stale" if age >= stale_after else "fresh"
 
 
 def positive_seconds(value):
@@ -63,6 +83,8 @@ class OperatorApp:
         self.message_current = None
         self.reply_drafts = {}
         self.project_current = None
+        self.agent_current = None
+        self.agent_page_loaded = False
         self.show_completed_projects = False
         self.project_page_loaded = False
         self.project_query = ""
@@ -73,14 +95,18 @@ class OperatorApp:
         outer.pack(fill="both", expand=True)
         toolbar = ttk.Frame(outer)
         toolbar.pack(fill="x")
+        secondary_toolbar = ttk.Frame(outer)
+        secondary_toolbar.pack(fill="x")
         self.decisions_button = ttk.Button(toolbar, text="Decisions", command=lambda: self.set_mode("decisions"))
         self.decisions_button.pack(side="left")
-        self.waiting_button = ttk.Button(toolbar, text="Awaiting replies", command=lambda: self.set_mode("waiting"))
+        self.waiting_button = ttk.Button(secondary_toolbar, text="Awaiting replies", command=lambda: self.set_mode("waiting"))
         self.waiting_button.pack(side="left")
-        self.failures_button = ttk.Button(toolbar, text="Delivery failures", command=lambda: self.set_mode("failures"))
+        self.failures_button = ttk.Button(secondary_toolbar, text="Delivery failures", command=lambda: self.set_mode("failures"))
         self.failures_button.pack(side="left")
         self.drafts_button = ttk.Button(toolbar, text="Drafts", command=lambda: self.set_mode("drafts"))
         self.drafts_button.pack(side="left")
+        self.agents_button = ttk.Button(toolbar, text="Agents", command=lambda: self.set_mode("agents"))
+        self.agents_button.pack(side="left")
         self.projects_button = ttk.Button(toolbar, text="Projects", command=lambda: self.set_mode("projects"))
         self.projects_button.pack(side="left")
         self.compose_button = ttk.Button(toolbar, text="Compose", command=lambda: self.set_mode("compose"))
@@ -89,11 +115,11 @@ class OperatorApp:
         self.messages_button.pack(side="left")
         self.sources_button = ttk.Button(toolbar, text="Sources", command=lambda: self.set_mode("sources"))
         self.sources_button.pack(side="left")
-        self.refresh_button = ttk.Button(toolbar, text="Refresh", command=self.refresh)
+        self.refresh_button = ttk.Button(secondary_toolbar, text="Refresh", command=self.refresh)
         self.refresh_button.pack(side="left")
-        self.previous_button = ttk.Button(toolbar, text="First page", command=self.previous)
+        self.previous_button = ttk.Button(secondary_toolbar, text="First page", command=self.previous)
         self.previous_button.pack(side="left")
-        self.next_button = ttk.Button(toolbar, text="Next page", command=self.next)
+        self.next_button = ttk.Button(secondary_toolbar, text="Next page", command=self.next)
         self.next_button.pack(side="left")
         self.status = tk.StringVar(value="Loading pending decisions")
         ttk.Label(outer, textvariable=self.status).pack(fill="x")
@@ -115,6 +141,8 @@ class OperatorApp:
         self.project_search_button.pack(side="left")
         self.project_clear_button = ttk.Button(self.project_search_row, text="Clear", command=self.clear_project_search)
         self.project_clear_button.pack(side="left")
+        self.agent_age = tk.StringVar(value="")
+        self.agent_age_label = ttk.Label(outer, textvariable=self.agent_age)
         self.project_freshness = tk.StringVar(value="")
         self.project_freshness_label = ttk.Label(outer, textvariable=self.project_freshness)
         self.project_frame = ttk.Frame(outer)
@@ -266,6 +294,11 @@ class OperatorApp:
                 self.draft_frame.pack(fill="x", before=self.content)
         else:
             self.draft_frame.pack_forget()
+        if self.mode == "agents":
+            if self.agent_age_label.winfo_manager() != "pack":
+                self.agent_age_label.pack(fill="x", before=self.content)
+        else:
+            self.agent_age_label.pack_forget()
         if self.mode == "projects":
             if self.project_frame.winfo_manager() != "pack":
                 self.project_frame.pack(fill="x", before=self.content)
@@ -293,7 +326,7 @@ class OperatorApp:
         else:
             self.feedback_frame.pack_forget()
         locked = self.busy or self.unknown_id is not None or self.feedback_retry is not None or self.reply_retry is not None or self.compose_retry is not None
-        for widget in (self.decisions_button, self.waiting_button, self.failures_button, self.drafts_button, self.projects_button, self.compose_button, self.messages_button, self.sources_button, self.listbox, self.options, self.custom, self.feedback_note, self.search_query, self.search_button):
+        for widget in (self.decisions_button, self.waiting_button, self.failures_button, self.drafts_button, self.agents_button, self.projects_button, self.compose_button, self.messages_button, self.sources_button, self.listbox, self.options, self.custom, self.feedback_note, self.search_query, self.search_button):
             widget.configure(state="disabled" if locked else "normal")
         self.refresh_button.configure(state="normal" if not locked and self.mode != "compose" else "disabled")
         self.previous_button.configure(state="normal" if not locked and self.mode != "compose" and self.offset > 0 else "disabled")
@@ -343,8 +376,37 @@ class OperatorApp:
         selected = project_freshness(self.project_current.get("reported_at"), now, self.stale_after) if self.project_current else "no project selected"
         self.project_freshness.set(f'Cached page: {states.count("stale")} stale · {states.count("unknown")} unknown; selected: {selected}. Freshness is report age, not health.')
 
+    def refresh_agent_ages(self):
+        if self.mode != "agents":
+            return
+        if not self.agent_page_loaded:
+            self.agent_age.set("Agent report ages unavailable until a page loads")
+            return
+        try:
+            clock = time.time()
+            now = int(clock) if clock >= 0 else None
+        except (OSError, OverflowError, ValueError):
+            now = None
+        selected = self.listbox.curselection()
+        active = self.listbox.index("active") if self.items else None
+        yview = self.listbox.yview()
+        self.listbox.delete(0, "end")
+        for item in self.items:
+            age = report_age(item.get("reported_at"), now)
+            state = item.get("status") if item.get("status") is not None else "unknown"
+            self.listbox.insert("end", f'{item["agent"]} · age {str(age) + "s" if age is not None else "unknown"} · {state}')
+        if selected and selected[0] < len(self.items):
+            self.listbox.selection_set(selected[0])
+        if active is not None and active < len(self.items):
+            self.listbox.activate(active)
+        if yview:
+            self.listbox.yview_moveto(yview[0])
+        self.agent_age.set("Report age uses the local clock; it is not presence or health.")
+
     def freshness_tick(self):
         self.refresh_project_freshness()
+        if not self.busy:
+            self.refresh_agent_ages()
         self.root.after(1000, self.freshness_tick)
 
     def save_answer_draft(self):
@@ -379,13 +441,15 @@ class OperatorApp:
             self.source_current = None
             self.message_current = None
             self.project_current = None
+            self.agent_current = None
+            self.agent_page_loaded = False
             self.offset = 0
             self.next_offset = None
             self.listbox.delete(0, "end")
             self.options.delete(0, "end")
             self.custom.delete(0, "end")
             self.show_detail("")
-            self.list_title.set({"decisions": "Pending decisions", "waiting": "Awaiting responses (not delivery failures)", "failures": "Reported delivery failures", "sources": "Source activity", "messages": "Retained messages", "projects": "Projects", "drafts": "Unsent decision drafts"}[mode])
+            self.list_title.set({"decisions": "Pending decisions", "waiting": "Awaiting responses (not delivery failures)", "failures": "Reported delivery failures", "sources": "Source activity", "messages": "Retained messages", "projects": "Projects", "drafts": "Unsent decision drafts", "agents": "Agent reports"}[mode])
             self.update_controls()
         if mode == "messages":
             if not self.message_query:
@@ -438,6 +502,26 @@ class OperatorApp:
                 self.listbox.insert("end", f'Decision #{item["id"]}: {item["draft"][:100]}')
             self.status.set("Session drafts; select one to inspect or explicitly discard")
             self.update_controls()
+            return
+        if self.mode == "agents":
+            self.agent_page_loaded = False
+            self.current = None
+            self.agent_current = None
+            self.items = []
+            self.next_offset = None
+            self.listbox.delete(0, "end")
+            self.options.delete(0, "end")
+            self.show_detail("")
+            self.refresh_agent_ages()
+            def loaded_agents(result):
+                self.offset = offset
+                self.next_offset = result["next_offset"]
+                self.items = result["agents"]
+                self.agent_page_loaded = True
+                self.list_title.set("Agent reports")
+                self.refresh_agent_ages()
+                self.status.set(f'{len(self.items)} known agents on this page; pages can change')
+            self.submit({"op": "agent_status_page", "offset": offset}, loaded_agents)
             return
         if self.mode == "projects":
             self.save_reply_draft()
@@ -544,7 +628,12 @@ class OperatorApp:
             self.save_answer_draft()
             self.current = None
             self.options.delete(0, "end")
-            if self.mode == "drafts":
+            if self.mode == "agents":
+                self.agent_current = selected_item
+                status = selected_item.get("status") if selected_item.get("status") is not None else "unknown"
+                self.show_detail(f'Agent: {selected_item["agent"]}\n\nReported status:\n{status}\n\nReported time: {report_time(selected_item.get("reported_at"))}\n\nSelf-reported status does not establish connectivity or health.')
+                self.status.set("Agent status is self-reported")
+            elif self.mode == "drafts":
                 self.show_detail(f'Unsent custom answer for decision #{selected_item["id"]}:\n\n{selected_item["draft"]}')
                 self.status.set("Session draft; inspect or explicitly discard")
             elif self.mode == "projects":

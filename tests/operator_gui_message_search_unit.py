@@ -27,6 +27,9 @@ class MessageSearch(unittest.TestCase):
         app.message_current = None
         app.reply_drafts = {}
         app.project_current = None
+        app.agent_current = None
+        app.agent_page_loaded = False
+        app.agent_age = Mock()
         app.show_completed_projects = False
         app.project_page_loaded = True
         app.project_query = ""
@@ -370,6 +373,49 @@ class MessageSearch(unittest.TestCase):
         callbacks.pop()({"id": 8})
         self.assertNotIn(8, app.answer_drafts)
         self.assertIn(7, app.answer_drafts)
+
+    def test_agent_reports_age_without_changing_selection(self):
+        self.assertEqual(operator_gui.report_age(100, 110), 10)
+        self.assertIsNone(operator_gui.report_age(111, 110))
+        self.assertIsNone(operator_gui.report_age(None, 110))
+        self.assertIsNone(operator_gui.report_age(100, None))
+        self.assertIsNone(operator_gui.report_age(-(1 << 63), 1))
+        self.assertIsNone(operator_gui.report_age(True, 110))
+        self.assertEqual(operator_gui.project_freshness(-(1 << 63), 1, 10), "unknown")
+        self.assertEqual(operator_gui.report_time(None), "unknown")
+        app = self.app()
+        app.mode = "agents"
+        app.agent_page_loaded = True
+        app.items = [{"agent": "a", "status": "building", "reported_at": 100}, {"agent": "b", "status": None, "reported_at": None}]
+        app.listbox.curselection.return_value = (1,)
+        app.listbox.index.return_value = 1
+        app.listbox.yview.return_value = (0.25, 0.75)
+        with patch.object(operator_gui.time, "time", return_value=110):
+            app.refresh_agent_ages()
+        self.assertIn("age 10s", app.listbox.insert.call_args_list[0].args[1])
+        self.assertIn("age unknown · unknown", app.listbox.insert.call_args_list[1].args[1])
+        app.listbox.selection_set.assert_called_with(1)
+        app.listbox.activate.assert_called_with(1)
+        app.listbox.yview_moveto.assert_called_with(0.25)
+        self.assertIn("not presence or health", app.agent_age.set.call_args.args[0])
+
+    def test_agent_page_load_and_unknown_status_details(self):
+        app = self.app()
+        app.mode = "agents"
+        app.listbox.curselection.return_value = (1,)
+        app.listbox.index.return_value = 1
+        app.listbox.yview.return_value = (0.0, 1.0)
+        def submit(operation, callback):
+            self.assertEqual(operation, {"op": "agent_status_page", "offset": 0})
+            callback({"agents": [{"agent": "a", "status": "working", "reported_at": 100}, {"agent": "b", "status": None, "reported_at": None}], "next_offset": 2})
+        app.submit = submit
+        app.load_page(0)
+        self.assertEqual(app.next_offset, 2)
+        app.select()
+        detail = app.show_detail.call_args.args[0]
+        self.assertIn("Agent: b", detail)
+        self.assertIn("unknown", detail)
+        self.assertIn("does not establish connectivity or health", detail)
 
     def test_wrong_root_is_not_displayed(self):
         app = self.app()

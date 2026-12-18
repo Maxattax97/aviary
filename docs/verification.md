@@ -3658,3 +3658,7 @@ replace the pending live terminal and restart checks.
 ### Graphical custom-answer draft retention (SYS-056 / T-056)
 
 `python3 tests/operator_gui_message_search_unit.py` passed seventeen display-free mocked checks, including separate decision drafts, selection switching, inspection after leaving the queue, explicit discard, and preservation when a suggested answer is submitted. Python syntax compilation passed. The expanded real Tk/service scenario was not run because the configured and virtual displays and loopback sockets are unavailable; real GUI and representative acceptance remain open.
+
+### Graphical agent reports (SYS-097, SYS-146 / T-106, T-155)
+
+`python3 tests/operator_gui_message_search_unit.py` passed nineteen display-free mocked checks, including status page selection, unknown reports, age boundary and overflow, and preserving list selection, active row and scroll while ages advance. Python syntax compilation passed. The real Tk/service scenario is unrun: loopback sockets and configured and virtual displays are unavailable in this execution. Actual GUI behavior, concurrent updates, remote and representative acceptance remain open.

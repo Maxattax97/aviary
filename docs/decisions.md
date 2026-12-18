@@ -1489,3 +1489,11 @@ is no longer pending. A directly acknowledged submission of that custom answer c
 a different answer or an externally resolved decision does not silently erase
 it. Drafts do not persist after client exit. Live GUI and representative
 acceptance remain open.
+
+For SYS-097 and SYS-146, the graphical reference lists bounded pages of known
+agent labels, their latest reported status and advancing report age, with
+missing, future and unavailable-clock values shown as unknown. The selected
+record includes the full status and report time. Repainting age preserves the
+list selection and scroll position; a report does not prove presence or
+health. Live GUI, cross-platform, remote and representative acceptance remain
+open.
