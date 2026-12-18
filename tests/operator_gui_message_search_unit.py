@@ -98,6 +98,74 @@ class MessageSearch(unittest.TestCase):
         app.root = Mock()
         return app
 
+    def association_app(self):
+        app = self.project_editor()
+        field_type = type(app.project_edit_description)
+        app.association_target = field_type()
+        app.association_review = field_type()
+        app.association_header = Mock()
+        app.association_valid = False
+        app.association_operation = None
+        app.mode = "decisions"
+        decision = {"id": 7, "project_id": "old-project", "request": {"question": "Complete question?", "options": []}}
+        app.current = decision
+        app.items = [decision]
+        return app
+
+    def test_association_review_preserves_source_and_expected_value(self):
+        app = self.association_app()
+        app.begin_association()
+        app.association_target.set("new-project")
+        app.prepare_association()
+        operation = app.association_operation
+        self.assertEqual(operation, {"op": "associate_decision_if", "id": 7, "expected_project_id": "old-project", "project_id": "new-project"})
+        self.assertIn("Complete question?", app.association_review.value)
+        self.assertIn("old-project", app.association_review.value)
+        self.assertIn("new-project", app.association_review.value)
+        app.association_target.set("unreviewed")
+        app.submit = Mock()
+        app.confirm_association()
+        self.assertEqual(app.submit.call_args.args[0], operation)
+        self.assertTrue(app.submit.call_args.kwargs["project_updating"])
+        app.submit.call_args.args[1]({})
+        self.assertFalse(app.association_valid)
+
+    def test_association_requires_known_selected_snapshot(self):
+        app = self.association_app()
+        del app.current["project_id"]
+        app.begin_association()
+        self.assertEqual(app.mode, "decisions")
+        app.current["project_id"] = None
+        app.items = [dict(app.current)]
+        app.begin_association()
+        self.assertEqual(app.mode, "decisions")
+
+    def test_missing_null_association_receipt_stays_locked(self):
+        app = self.association_app()
+        app.begin_association()
+        app.association_target.set("")
+        app.prepare_association()
+        app.address = "unused"
+        app.events = queue.Queue()
+        client = Mock()
+        client.call.return_value = {"id": 7, "compared": True}
+        class InlineThread:
+            def __init__(self, target, daemon):
+                self.target = target
+            def start(self):
+                self.target()
+        with patch.object(operator_gui, "Client", return_value=client), patch.object(operator_gui.threading, "Thread", InlineThread):
+            app.confirm_association()
+        app.process_events()
+        self.assertTrue(app.project_update_unknown)
+        with patch.object(operator_gui.messagebox, "askyesno", return_value=False):
+            app.release_association_lock()
+        self.assertTrue(app.project_update_unknown)
+        with patch.object(operator_gui.messagebox, "askyesno", return_value=True):
+            app.release_association_lock()
+        self.assertFalse(app.project_update_unknown)
+        self.assertFalse(app.association_valid)
+
     def test_project_creation_review_and_uncertain_receipt(self):
         app = self.project_editor()
         # Reuse lightweight field doubles; create and edit views have separate widgets.

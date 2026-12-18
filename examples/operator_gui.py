@@ -113,6 +113,10 @@ class OperatorApp:
         self.project_edit_drafts = {}
         self.project_create_operation = None
         self.project_create_valid = True
+        self.association_valid = False
+        self.association_operation = None
+        self.association_expected = None
+        self.association_decision = None
         self.agent_current = None
         self.agent_page_loaded = False
         self.work_current = None
@@ -302,6 +306,30 @@ class OperatorApp:
         self.project_create_reedit.pack(side="left")
         self.project_create_release = ttk.Button(create_actions, text="Release uncertain lock", command=self.release_project_create_lock)
         self.project_create_release.pack(side="left")
+        self.association_frame = ttk.Frame(outer)
+        self.association_header = tk.StringVar(value="Decision project")
+        ttk.Label(self.association_frame, textvariable=self.association_header, wraplength=750).pack(anchor="w")
+        ttk.Label(self.association_frame, text="New project ID; leave empty to remove the association").pack(anchor="w")
+        self.association_target = ttk.Entry(self.association_frame)
+        self.association_target.pack(fill="x")
+        ttk.Label(self.association_frame, text="Decision ID, question and change review (scroll before confirming)").pack(anchor="w")
+        association_review = ttk.Frame(self.association_frame)
+        association_review.pack(fill="both", expand=True)
+        self.association_review = tk.Text(association_review, height=10, wrap="word", state="disabled")
+        association_scroll = ttk.Scrollbar(association_review, orient="vertical", command=self.association_review.yview)
+        self.association_review.configure(yscrollcommand=association_scroll.set)
+        association_scroll.pack(side="right", fill="y")
+        self.association_review.pack(side="left", fill="both", expand=True)
+        association_actions = ttk.Frame(self.association_frame)
+        association_actions.pack(fill="x")
+        self.association_prepare = ttk.Button(association_actions, text="Review association", command=self.prepare_association)
+        self.association_prepare.pack(side="left")
+        self.association_confirm = ttk.Button(association_actions, text="Confirm change", command=self.confirm_association)
+        self.association_confirm.pack(side="left")
+        self.association_reedit = ttk.Button(association_actions, text="Edit again", command=self.reedit_association)
+        self.association_reedit.pack(side="left")
+        self.association_release = ttk.Button(association_actions, text="Release uncertain lock", command=self.release_association_lock)
+        self.association_release.pack(side="left")
         self.compose_frame = ttk.Frame(outer)
         ttk.Label(self.compose_frame, text="New instruction — operator sender").pack(anchor="w")
         route = ttk.Frame(self.compose_frame)
@@ -352,6 +380,8 @@ class OperatorApp:
         ttk.Label(right, text="Decision and context").pack(anchor="w")
         self.detail = tk.Text(right, wrap="word", height=12, state="disabled")
         self.detail.pack(fill="both", expand=True)
+        self.association_button = ttk.Button(right, text="Change project association", command=self.begin_association)
+        self.association_button.pack(anchor="w")
         ttk.Label(right, text="Select an option before answering").pack(anchor="w", pady=(8, 0))
         self.options = tk.Listbox(right, exportselection=False, height=4)
         self.options.pack(fill="x")
@@ -422,8 +452,11 @@ class OperatorApp:
                     raise RuntimeError("invalid policy receipt")
                 if project_updating:
                     creating = operation["op"] == "create_project"
-                    fields = {key: operation[key] for key in ("id", "description", "status", "priority")} if creating else {"id": operation["id"], **operation["replacement"]}
-                    if (not creating and result.get("compared") is not True) or any(result.get(k) != v or type(result.get(k)) is not type(v) for k, v in fields.items()):
+                    associating = operation["op"] == "associate_decision_if"
+                    fields = ({key: operation[key] for key in ("id", "description", "status", "priority")} if creating
+                              else {"id": operation["id"], "project_id": operation["project_id"]} if associating
+                              else {"id": operation["id"], **operation["replacement"]})
+                    if (not creating and result.get("compared") is not True) or any(k not in result or result[k] != v or type(result[k]) is not type(v) for k, v in fields.items()):
                         raise RuntimeError("invalid project write receipt")
                 self.events.put((callback, result, None, answering, feedback, replying, sending, recovering, policy_setting, policy_reading, project_updating))
             except Exception as exc:
@@ -460,9 +493,9 @@ class OperatorApp:
         self.root.after(50, self.process_events)
 
     def update_controls(self):
-        if self.mode in ("compose", "compose_work", "policy", "project_edit", "project_create"):
+        if self.mode in ("compose", "compose_work", "policy", "project_edit", "project_create", "association"):
             self.content.pack_forget()
-            frames = {"compose": self.compose_frame, "compose_work": self.shared_compose_frame, "policy": self.policy_frame, "project_edit": self.project_edit_frame, "project_create": self.project_create_frame}
+            frames = {"compose": self.compose_frame, "compose_work": self.shared_compose_frame, "policy": self.policy_frame, "project_edit": self.project_edit_frame, "project_create": self.project_create_frame, "association": self.association_frame}
             for name, candidate in frames.items():
                 if name != self.mode:
                     candidate.pack_forget()
@@ -475,6 +508,7 @@ class OperatorApp:
             self.policy_frame.pack_forget()
             self.project_edit_frame.pack_forget()
             self.project_create_frame.pack_forget()
+            self.association_frame.pack_forget()
             if self.content.winfo_manager() != "pack":
                 self.content.pack(fill="both", expand=True, pady=8)
         if self.mode == "claims":
@@ -529,9 +563,9 @@ class OperatorApp:
         locked = self.busy or self.unknown_id is not None or self.feedback_retry is not None or self.reply_retry is not None or self.compose_retry is not None or self.claim_retry is not None or self.policy_unknown or self.project_update_unknown
         for widget in (self.decisions_button, self.waiting_button, self.failures_button, self.drafts_button, self.agents_button, self.work_button, self.projects_button, self.compose_button, self.messages_button, self.sources_button, self.listbox, self.options, self.custom, self.feedback_note, self.search_query, self.search_button):
             widget.configure(state="disabled" if locked else "normal")
-        self.refresh_button.configure(state="normal" if not locked and self.mode not in ("compose", "compose_work", "policy", "project_edit", "project_create") else "disabled")
-        self.previous_button.configure(state="normal" if not locked and self.mode not in ("compose", "compose_work", "policy", "project_edit", "project_create") and self.offset > 0 else "disabled")
-        self.next_button.configure(state="normal" if not locked and self.mode not in ("compose", "compose_work", "policy", "project_edit", "project_create") and self.next_offset is not None else "disabled")
+        self.refresh_button.configure(state="normal" if not locked and self.mode not in ("compose", "compose_work", "policy", "project_edit", "project_create", "association") else "disabled")
+        self.previous_button.configure(state="normal" if not locked and self.mode not in ("compose", "compose_work", "policy", "project_edit", "project_create", "association") and self.offset > 0 else "disabled")
+        self.next_button.configure(state="normal" if not locked and self.mode not in ("compose", "compose_work", "policy", "project_edit", "project_create", "association") and self.next_offset is not None else "disabled")
         self.discard_answer_draft_button.configure(state="normal" if not locked and self.mode == "drafts" and bool(self.listbox.curselection()) else "disabled")
         self.work_kind_button.configure(state="normal" if not locked and self.mode == "work" else "disabled")
         self.work_submit_button.configure(state="normal" if not locked and self.mode == "work" else "disabled")
@@ -551,6 +585,14 @@ class OperatorApp:
         self.retry_claim_button.configure(state="normal" if not self.busy and self.claim_retry is not None else "disabled")
         self.discard_claim_button.configure(state="normal" if not self.busy and self.claim_retry is not None else "disabled")
         self.project_toggle.configure(state="normal" if not locked and self.mode == "projects" else "disabled")
+        self.association_button.configure(state="normal" if not locked and self.mode == "decisions" and self.current is not None and "project_id" in self.current else "disabled")
+        associating = not locked and self.mode == "association" and self.association_valid and self.association_operation is None
+        self.association_target.configure(state="normal" if associating else "disabled")
+        self.association_prepare.configure(state="normal" if associating else "disabled")
+        association_prepared = not locked and self.mode == "association" and self.association_valid and self.association_operation is not None
+        self.association_confirm.configure(state="normal" if association_prepared else "disabled")
+        self.association_reedit.configure(state="normal" if association_prepared else "disabled")
+        self.association_release.configure(state="normal" if not self.busy and self.mode == "association" and self.project_update_unknown else "disabled")
         self.project_create_button.configure(state="normal" if not locked and self.mode == "projects" else "disabled")
         self.project_edit_button.configure(state="normal" if not locked and self.mode == "projects" and self.project_current is not None else "disabled")
         editing = not locked and self.mode == "project_edit" and self.project_edit_valid and self.project_edit_operation is None
@@ -1007,11 +1049,11 @@ class OperatorApp:
         self.submit({"op": op, "offset": offset}, loaded)
 
     def refresh(self):
-        if self.mode not in ("compose", "compose_work", "policy", "project_edit", "project_create"):
+        if self.mode not in ("compose", "compose_work", "policy", "project_edit", "project_create", "association"):
             self.load_page(0)
 
     def next(self):
-        if self.mode not in ("compose", "compose_work", "policy", "project_edit", "project_create") and self.next_offset is not None:
+        if self.mode not in ("compose", "compose_work", "policy", "project_edit", "project_create", "association") and self.next_offset is not None:
             self.load_page(self.next_offset)
 
     def previous(self):
@@ -1119,6 +1161,10 @@ class OperatorApp:
                   ("Reason", request.get("reason")), ("Action details", request.get("action_detail")),
                   ("Recommendation (option index)", request.get("recommendation")),
                   ("Effective importance", self.current.get("importance"))]
+        if "project_id" in self.current:
+            labels.append(("Project", self.current["project_id"] if self.current["project_id"] is not None else "(none)"))
+        else:
+            labels.append(("Project", "unknown; refresh the decision queue"))
         self.show_detail("\n\n".join(f"{label}:\n{value}" for label, value in labels if value is not None and value != ""))
         self.options.delete(0, "end")
         for index, value in enumerate(request["options"]):
@@ -1134,6 +1180,87 @@ class OperatorApp:
         if messagebox.askyesno("Discard decision draft?", f"Discard the unsent custom answer for decision #{decision_id}?", parent=self.root):
             self.answer_drafts.pop(decision_id, None)
             self.load_page(0)
+
+    def begin_association(self):
+        selection = self.listbox.curselection()
+        if (self.busy or self.project_update_unknown or self.mode != "decisions" or self.current is None
+                or not selection or selection[0] >= len(self.items) or self.items[selection[0]] is not self.current
+                or "project_id" not in self.current):
+            self.status.set("Select a decision with known project state; refresh if needed")
+            return
+        decision = self.current
+        project = decision["project_id"]
+        if (type(decision.get("id")) is not int or decision["id"] <= 0
+                or (project is not None and (not isinstance(project, str) or not project.strip()))
+                or not isinstance(decision.get("request"), dict) or not isinstance(decision["request"].get("question"), str)):
+            self.status.set("Invalid decision or project state; refresh before changing")
+            return
+        self.save_answer_draft()
+        self.association_decision = {"id": decision["id"], "question": decision["request"]["question"]}
+        self.association_expected = project
+        self.association_valid = True
+        self.association_operation = None
+        self.association_target.configure(state="normal")
+        self.association_target.delete(0, "end")
+        if project is not None:
+            self.association_target.insert(0, project)
+        self.association_header.set(f'Decision #{decision["id"]}; review the full question below')
+        self.mode = "association"
+        self.update_controls()
+        self.status.set("Choose a project ID or leave empty to remove the association")
+
+    def prepare_association(self):
+        if self.busy or self.project_update_unknown or self.mode != "association" or not self.association_valid or self.association_operation is not None:
+            return
+        text = self.association_target.get()
+        target = text if text else None
+        try:
+            invalid = target is not None and (not target.strip() or len(target.encode("utf-8")) > 128)
+        except UnicodeError:
+            invalid = True
+        if invalid:
+            self.status.set("Project ID must be nonblank and at most 128 UTF-8 bytes")
+            return
+        if target == self.association_expected:
+            self.status.set("Project association is unchanged")
+            return
+        operation = {"op": "associate_decision_if", "id": self.association_decision["id"], "expected_project_id": self.association_expected, "project_id": target}
+        self.association_operation = operation
+        self.association_review.configure(state="normal")
+        self.association_review.delete("1.0", "end")
+        self.association_review.insert("1.0", json.dumps({"decision": self.association_decision, "before_project_id": self.association_expected, "after_project_id": target}, ensure_ascii=True, indent=2))
+        self.association_review.configure(state="disabled")
+        self.update_controls()
+        self.status.set("Review the decision ID, question and project change, then explicitly confirm")
+
+    def reedit_association(self):
+        if self.busy or self.project_update_unknown or self.mode != "association":
+            return
+        self.association_operation = None
+        self.update_controls()
+        self.status.set("Change not sent; edit and review again")
+
+    def confirm_association(self):
+        if self.busy or self.project_update_unknown or self.mode != "association" or not self.association_valid or self.association_operation is None:
+            return
+        operation = self.association_operation
+        def accepted(_result):
+            self.association_valid = False
+            self.association_operation = None
+            self.status.set("Association acknowledged; refresh the decision queue")
+        self.submit(operation, accepted, project_updating=True)
+
+    def release_association_lock(self):
+        if self.busy or not self.project_update_unknown or self.mode != "association":
+            return
+        if messagebox.askyesno("Release uncertain association?", "The earlier change may still complete and race a later action. Release the lock and refresh the decision before another change?", parent=self.root):
+            if self.busy or self.mode != "association" or not self.project_update_unknown:
+                return
+            self.project_update_unknown = False
+            self.association_valid = False
+            self.association_operation = None
+            self.status.set("Lock released; earlier change may still complete. Refresh before another change.")
+            self.update_controls()
 
     def begin_project_create(self):
         if self.busy or self.project_update_unknown or self.mode != "projects":

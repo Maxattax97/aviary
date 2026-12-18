@@ -1557,5 +1557,7 @@ and a stale comparison or no-op is rejected; the association and queue-version
 change commit together. This value comparison does not detect a change reverted
 to the same value, and the legacy unconditional operation remains available.
 The new operation has no retry identity; after an uncertain outcome, a read is
-a snapshot and an earlier request may still complete. This is a building block
-for a reviewed operator workflow, not proof of live or remote acceptance.
+a snapshot and an earlier request may still complete. The graphical decision
+view reviews the decision ID, question and association change before confirmation,
+and locks uncertain outcomes until explicit release after a race warning. The
+lock is session-only. Live, remote and representative acceptance remain open.

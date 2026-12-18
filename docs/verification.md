@@ -3696,3 +3696,7 @@ replace the pending live terminal and restart checks.
 ### Conditional decision-project association (SYS-073 / T-073)
 
 `cargo test --locked --bin aviary -- --test-threads=1` passed 189 tests. The new storage test exercises competing updates from the same snapshot, required nullable fields, no-op and missing-target rejection, atomic rollback on a queue-version failure, and successful disassociation. Live transport, graphical operation, remote and representative operator acceptance remain open; value comparison cannot detect an intervening change that was reverted.
+
+### Graphical decision-project association (SYS-073 / T-073)
+
+`python3 tests/operator_gui_message_search_unit.py` passed 40 display-free mocked checks, including known selected snapshots, decision ID, question and association review, unchanged confirmed target, and missing null receipt locking with explicit release. Python syntax compilation passed. The extended real Tk/service association and disassociation scenario is unrun because display and loopback access are unavailable. Live transport, remote and representative operator acceptance remain open.
