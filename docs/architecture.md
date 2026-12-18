@@ -233,3 +233,12 @@ The operator searches retained messages and inspects or replies from history,
 with existing sender and work context. Project status and linked decisions
 carry new work updates and operator action requests. Preserve the independent
 communication-failure surface.
+
+### Bounded project lookup
+
+`search_projects` filters active or completed project IDs and descriptions in
+storage before applying the existing bounded priority-ordered project pages.
+The response echoes the query and completed scope so clients can reject a
+mismatched response. Pages are independent snapshots; the operation is additive
+and older services reject it. Matching is literal with SQLite's ASCII-only
+case folding.

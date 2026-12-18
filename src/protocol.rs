@@ -282,6 +282,13 @@ pub enum Operation {
         #[serde(default)]
         offset: usize,
     },
+    SearchProjects {
+        query: String,
+        #[serde(default)]
+        completed: bool,
+        #[serde(default)]
+        offset: usize,
+    },
     ReportProjectWork {
         identity: String,
         project_id: String,

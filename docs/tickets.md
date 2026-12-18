@@ -227,7 +227,7 @@ V1-11, P-14.4, P-16.4 and L-20.3 are retired. Earlier evidence remains in
 
 | Ticket | Priority | Depends on | Release | Work and acceptance | Requirements and tests | State |
 |---|---|---|---|---|---|---|
-| P-18.1 | P1 | P-08, P-13.2 | V1 | Retain final work results and make completed projects findable from Decisions | SYS-156 / T-165 | Completed project, shared and independent results exercised locally. Broader acceptance OPEN. |
+| P-18.1 | P1 | P-08, P-13.2 | V1 | Retain final work results and make completed projects findable from Decisions | SYS-156 / T-165 | Completed project, shared and independent results exercised locally. Filtered project search has storage and graphical mock checks; live and broader acceptance OPEN. |
 | P-18.2 | P1 | P-17.1, P-17.5 | V1 | Open linked project action requests from Decisions and preserve independent resolution | SYS-157 / T-166 | Atomic association, identical retry and project-to-decision navigation exercised locally. Broader acceptance OPEN. |
 | P-18.3 | P1 | P-11.3, P-18.1 | V1 | Send a linked reply to the author of a work report | SYS-159 / T-168 | Authored project result reply and retained link exercised locally through restart. Broader acceptance OPEN. |
 | P-18.4 | P1 | P-18.1, P-18.2, P-18.3, V1-24, V1-25, P-17.9 | V1 | Cut over clients and guidance to work reports and retire the Notices queue with legacy history and retry recovery | SYS-158 / T-167 | Legacy receipt recovery, retirement error, history and separate delivery failure view exercised locally. Broader acceptance OPEN. |

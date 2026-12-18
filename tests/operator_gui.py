@@ -183,6 +183,14 @@ def main():
             app.listbox.selection_set(0)
             app.select()
             assert "Artifact: result.tar" in app.detail.get("1.0", "end")
+            app.project_search_entry.insert(0, "GUI-PROJECT")
+            app.project_search_button.invoke()
+            wait(root, lambda: not app.busy and len(app.items) == 1)
+            assert app.items[0]["id"] == "gui-project"
+            app.project_search_entry.delete(0, "end")
+            app.project_search_entry.insert(0, "not found")
+            app.project_search_button.invoke()
+            wait(root, lambda: not app.busy and not app.items)
         finally:
             root.destroy()
     print("Graphical reference: list, context, explicit answer and refresh passed")

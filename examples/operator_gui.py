@@ -64,6 +64,7 @@ class OperatorApp:
         self.project_current = None
         self.show_completed_projects = False
         self.project_page_loaded = False
+        self.project_query = ""
         self.source_current = None
         root.title("Aviary reference operator")
         root.geometry("850x600")
@@ -100,6 +101,14 @@ class OperatorApp:
         self.search_button = ttk.Button(self.search_frame, text="Search", command=self.search_messages)
         self.search_button.pack(side="left")
         self.message_query = ""
+        self.project_search_row = ttk.Frame(outer)
+        ttk.Label(self.project_search_row, text="Project name or ID:").pack(side="left")
+        self.project_search_entry = ttk.Entry(self.project_search_row)
+        self.project_search_entry.pack(side="left", fill="x", expand=True)
+        self.project_search_button = ttk.Button(self.project_search_row, text="Find projects", command=self.search_projects)
+        self.project_search_button.pack(side="left")
+        self.project_clear_button = ttk.Button(self.project_search_row, text="Clear", command=self.clear_project_search)
+        self.project_clear_button.pack(side="left")
         self.project_freshness = tk.StringVar(value="")
         self.project_freshness_label = ttk.Label(outer, textvariable=self.project_freshness)
         self.project_frame = ttk.Frame(outer)
@@ -247,10 +256,13 @@ class OperatorApp:
         if self.mode == "projects":
             if self.project_frame.winfo_manager() != "pack":
                 self.project_frame.pack(fill="x", before=self.content)
+            if self.project_search_row.winfo_manager() != "pack":
+                self.project_search_row.pack(fill="x", before=self.content)
             if self.project_freshness_label.winfo_manager() != "pack":
                 self.project_freshness_label.pack(fill="x", before=self.content)
         else:
             self.project_frame.pack_forget()
+            self.project_search_row.pack_forget()
             self.project_freshness_label.pack_forget()
         if self.mode == "messages":
             if not self.search_frame.winfo_ismapped():
@@ -274,6 +286,8 @@ class OperatorApp:
         self.previous_button.configure(state="normal" if not locked and self.mode != "compose" and self.offset > 0 else "disabled")
         self.next_button.configure(state="normal" if not locked and self.mode != "compose" and self.next_offset is not None else "disabled")
         self.project_toggle.configure(state="normal" if not locked and self.mode == "projects" else "disabled")
+        for widget in (self.project_search_entry, self.project_search_button, self.project_clear_button):
+            widget.configure(state="normal" if not locked and self.mode == "projects" else "disabled")
         linked = self.project_current.get("pending_decision") if self.project_current else None
         self.project_decision_button.configure(state="normal" if not locked and self.mode == "projects" and type(linked) is int and linked > 0 else "disabled")
         for button, id_key, author_key in ((self.project_reply_update_button, "latest_report_id", "report_author"), (self.project_reply_result_button, "final_report_id", "result_author")):
@@ -365,6 +379,19 @@ class OperatorApp:
         self.message_query = query
         self.load_page(0)
 
+    def search_projects(self):
+        query = self.project_search_entry.get()
+        if query and (not query.strip() or len(query) > 256):
+            self.status.set("Use a nonblank project query of at most 256 characters")
+            return
+        self.project_query = query
+        self.load_page(0)
+
+    def clear_project_search(self):
+        self.project_search_entry.delete(0, "end")
+        self.project_query = ""
+        self.load_page(0)
+
     def toggle_projects(self):
         if self.busy or self.mode != "projects":
             return
@@ -376,8 +403,19 @@ class OperatorApp:
         if self.mode == "projects":
             self.save_reply_draft()
             self.project_page_loaded = False
+            self.current = None
+            self.project_current = None
+            self.message_current = None
+            self.items = []
+            self.next_offset = None
+            self.listbox.delete(0, "end")
+            self.options.delete(0, "end")
+            self.show_detail("")
             self.refresh_project_freshness()
             def loaded_projects(result):
+                if self.project_query and (result.get("query") != self.project_query or result.get("completed") is not self.show_completed_projects):
+                    self.status.set("Project search response did not match the requested filter")
+                    return
                 self.project_page_loaded = True
                 self.offset = offset
                 self.next_offset = result["next_offset"]
@@ -393,8 +431,12 @@ class OperatorApp:
                     self.listbox.insert("end", f'{item["priority"]} · {item["id"]}: {item["description"]} ({item["status"]})')
                 self.status.set(f'{len(self.items)} projects on this page; pages can change')
                 self.refresh_project_freshness()
-            op = "completed_projects_page" if self.show_completed_projects else "active_projects_page"
-            self.submit({"op": op, "offset": offset}, loaded_projects)
+            if self.project_query:
+                operation = {"op": "search_projects", "query": self.project_query, "completed": self.show_completed_projects, "offset": offset}
+            else:
+                op = "completed_projects_page" if self.show_completed_projects else "active_projects_page"
+                operation = {"op": op, "offset": offset}
+            self.submit(operation, loaded_projects)
             return
         if self.mode == "messages":
             if not self.message_query:

@@ -27,6 +27,8 @@ class MessageSearch(unittest.TestCase):
         app.project_current = None
         app.show_completed_projects = False
         app.project_page_loaded = True
+        app.project_query = ""
+        app.project_search_entry = Mock()
         app.list_title = Mock()
         app.custom = Mock()
         app.reply_target = Mock()
@@ -191,6 +193,27 @@ class MessageSearch(unittest.TestCase):
         app.open_project_decision()
         self.assertEqual(app.current["id"], 7)
         self.assertIn("Proceed?", app.show_detail.call_args.args[0])
+
+    def test_project_search_checks_filter_and_continues_paging(self):
+        app = self.app()
+        app.mode = "projects"
+        app.show_completed_projects = True
+        app.project_search_entry.get.return_value = "release"
+        calls = []
+        def submit(operation, callback):
+            calls.append(operation)
+            callback({"query": "release", "completed": True, "projects": [], "next_offset": 100})
+        app.submit = submit
+        app.search_projects()
+        self.assertEqual(calls[-1], {"op": "search_projects", "query": "release", "completed": True, "offset": 0})
+        self.assertEqual(app.next_offset, 100)
+        app.next()
+        self.assertEqual(calls[-1]["offset"], 100)
+        app.submit = lambda _operation, callback: callback({"query": "other", "completed": True, "projects": [{"id": "wrong"}], "next_offset": None})
+        app.load_page(0)
+        self.assertFalse(app.project_page_loaded)
+        self.assertEqual(app.items, [])
+        self.assertIn("did not match", app.status.set.call_args.args[0])
 
     def test_resolved_or_wrong_link_never_becomes_answer_target(self):
         app = self.app()

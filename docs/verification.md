@@ -3646,3 +3646,7 @@ replace the pending live terminal and restart checks.
 ### Graphical project freshness (SYS-099, SYS-145 / T-108, T-154)
 
 `python3 tests/operator_gui_message_search_unit.py` passed twelve display-free mocked checks, including the fresh/stale boundary, missing/future/unavailable-clock cases, page-unavailable state and advancing selected freshness without replacing selection. Python syntax compilation passed. Tk display could not connect to `:0`, and loopback socket creation was denied; the real GUI/service expiry scenario was not run. Visual layout, remote and representative acceptance remain open.
+
+### Bounded project search (SYS-156 / T-165)
+
+`cargo test --locked --bin aviary -- --test-threads=1` passed 186 tests, including storage coverage for filtering before pagination across 105 matches and higher-priority noise, active/completed scope, literal punctuation and case, ID lookup and invalid query. `python3 tests/operator_gui_message_search_unit.py` passed 13 display-free mocked checks, including paging and rejection of a mismatched filter echo; Python syntax compilation passed. Real transport, Tk search, concurrent page mutation, remote and representative acceptance remain open because this execution cannot create loopback sockets or open the configured display.

@@ -232,6 +232,12 @@ Choose the record that describes the work: a managed release project belongs in 
 
 When taking responsibility for a managed project, read its current record first. Update its description, status or priority only when you have authoritative changed information. Coordinate with other contributors and the deployment's project owner before changing shared ownership or project state; do not assume another owner's work has stopped. Report meaningful changes such as a new owner, significant progress, a blocker, unblocking, completion or handoff. For example, “Review complete; agent-b owns the release handoff” is a useful update; rereading an unchanged project is not a reason to write a report. Use a fresh identity for each new report and retain the exact identity and fields when retrying an unknown result.
 
+To find a project by ID or description on a supporting service, use
+`{"op":"search_projects","query":"release","completed":false,"offset":0}`;
+follow `next_offset` and check the echoed query and completed scope. Pages are
+independent snapshots. Older services reject the operation; use the existing
+active or completed project pages as a fallback.
+
 For example, inspect active projects first, following `next_offset` until you
 find the relevant project. Then, after coordinating a handoff, set
 `AVIARY_PROJECT`, `AVIARY_NEXT_OWNER` and a fresh `AVIARY_KEY` and report it:

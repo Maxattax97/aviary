@@ -840,8 +840,26 @@ impl Storage {
                     .await
             }
             Operation::ListProjects => self.list_projects().await,
-            Operation::ActiveProjectsPage { offset } => self.project_page(offset, false).await,
-            Operation::CompletedProjectsPage { offset } => self.project_page(offset, true).await,
+            Operation::ActiveProjectsPage { offset } => {
+                self.project_page(offset, false, None).await
+            }
+            Operation::CompletedProjectsPage { offset } => {
+                self.project_page(offset, true, None).await
+            }
+            Operation::SearchProjects {
+                query,
+                completed,
+                offset,
+            } => {
+                if query.trim().is_empty() || query.chars().count() > 256 {
+                    return Err(AppError::InvalidRequest);
+                }
+                let mut page = self.project_page(offset, completed, Some(&query)).await?;
+                let object = page.as_object_mut().ok_or(AppError::InvalidFrame)?;
+                object.insert("query".into(), json!(query));
+                object.insert("completed".into(), json!(completed));
+                Ok(page)
+            }
             Operation::ReportProjectWork {
                 identity,
                 project_id,
@@ -1402,7 +1420,12 @@ impl Storage {
         Ok(json!({"projects":projects}))
     }
 
-    async fn project_page(&self, offset: usize, completed: bool) -> Result<Value> {
+    async fn project_page(
+        &self,
+        offset: usize,
+        completed: bool,
+        query: Option<&str>,
+    ) -> Result<Value> {
         let sql_offset = i64::try_from(offset).map_err(|_| AppError::InvalidRequest)?;
         let mut rows = sqlx::query_as::<_, (String, String, String, i64, i64, i64, Option<String>, Option<String>, Option<i64>, Option<i64>, Option<String>, Option<String>, Option<i64>, Option<i64>)>(
             "SELECT p.id,p.description,p.status,p.priority,
@@ -1423,8 +1446,9 @@ impl Storage {
                  SELECT r.id FROM project_work_reports r JOIN submission_keys sk ON sk.identity=r.identity
                  WHERE r.project_id=p.id AND json_type(sk.payload,'$.result')='text' ORDER BY r.id DESC LIMIT 1)
              LEFT JOIN submission_keys final ON final.identity=final_report.identity
-             WHERE (p.status='completed') = ? ORDER BY p.priority DESC,p.id LIMIT 101 OFFSET ?"
-        ).bind(completed).bind(sql_offset).fetch(&self.pool);
+             WHERE (p.status='completed') = ? AND (? IS NULL OR instr(lower(p.id),lower(?)) > 0 OR instr(lower(p.description),lower(?)) > 0)
+             ORDER BY p.priority DESC,p.id LIMIT 101 OFFSET ?"
+        ).bind(completed).bind(query).bind(query).bind(query).bind(sql_offset).fetch(&self.pool);
         let mut page = PageBuilder::new(offset);
         let mut count = 0;
         while let Some((
@@ -3391,6 +3415,68 @@ impl Storage {
 mod tests {
     use super::*;
     use crate::protocol::Operation;
+
+    #[tokio::test]
+    async fn project_search_filters_before_pagination_and_preserves_scope(
+    ) -> std::result::Result<(), Box<dyn std::error::Error>> {
+        let directory =
+            std::env::temp_dir().join(format!("aviary-project-search-{}", std::process::id()));
+        std::fs::create_dir_all(&directory)?;
+        let path = directory.join("state.sqlite");
+        let storage = Storage::open(path.to_str().ok_or("invalid path")?).await?;
+        for n in 0..105 {
+            storage.handle(serde_json::from_value(json!({"op":"create_project","id":format!("noise-{n:03}"),"description":"other","status":"in_progress","priority":5}))?).await?;
+            storage.handle(serde_json::from_value(json!({"op":"create_project","id":format!("match-{n:03}"),"description":"Needle_%","status":"in_progress","priority":1}))?).await?;
+        }
+        storage.handle(serde_json::from_value(json!({"op":"create_project","id":"completed-match","description":"Needle_%","status":"completed","priority":2}))?).await?;
+        let search = |offset| {
+            serde_json::from_value(
+                json!({"op":"search_projects","query":"NEEDLE_%","completed":false,"offset":offset}),
+            )
+        };
+        let first = storage.handle(search(0)?).await?;
+        assert_eq!(first["query"], "NEEDLE_%");
+        assert_eq!(first["completed"], false);
+        assert_eq!(
+            first["projects"]
+                .as_array()
+                .ok_or("missing projects")?
+                .len(),
+            100
+        );
+        assert_eq!(first["projects"][0]["id"], "match-000");
+        assert_eq!(first["next_offset"], 100);
+        let second = storage.handle(search(100)?).await?;
+        assert_eq!(
+            second["projects"]
+                .as_array()
+                .ok_or("missing projects")?
+                .len(),
+            5
+        );
+        assert!(second["next_offset"].is_null());
+        let completed = storage
+            .handle(serde_json::from_value(
+                json!({"op":"search_projects","query":"needle_%","completed":true}),
+            )?)
+            .await?;
+        assert_eq!(completed["projects"][0]["id"], "completed-match");
+        let by_id = storage
+            .handle(serde_json::from_value(
+                json!({"op":"search_projects","query":"MATCH-104"}),
+            )?)
+            .await?;
+        assert_eq!(by_id["projects"][0]["id"], "match-104");
+        assert!(storage
+            .handle(serde_json::from_value(
+                json!({"op":"search_projects","query":"  "})
+            )?)
+            .await
+            .is_err());
+        storage.pool.close().await;
+        std::fs::remove_dir_all(directory)?;
+        Ok(())
+    }
 
     #[tokio::test]
     async fn revision_proposal_retains_content_and_retry_after_answer(

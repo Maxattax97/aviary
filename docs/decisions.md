@@ -1466,3 +1466,11 @@ seconds; missing, future or unavailable-clock timestamps are unknown. A failed
 or incomplete page read makes the cue unavailable, not zero. Page counts are
 not global, and a recent report is not proof of health. Tk, remote and
 representative acceptance remain open.
+
+For SYS-156, project lookup uses a separate `search_projects` operation rather
+than adding an optional filter to a legacy operation that an older service
+might ignore. Filtering precedes pagination, matches literal ID or description
+substrings with ASCII-only case folding, and echoes query and completed scope.
+The graphical reference clears stale results while loading and rejects a
+mismatched echo. Independent pages are not a snapshot; live GUI, remote and
+representative acceptance remain open.
