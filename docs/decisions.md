@@ -1616,3 +1616,9 @@ validated against their requested kind, time and threshold; an older service
 can reject the operation and the operator can toggle the filter off. Pages
 remain independent snapshots. Live terminal and representative acceptance
 remain open.
+
+For SYS-099 and SYS-145, the Decisions project pane counts unknown report ages
+and supports `u` to select the next unknown-age project alongside `s` for stale
+ones. Missing reports are labeled unreported; a present timestamp that cannot
+be classified is unknown. The cue uses cached project data and the local clock,
+not a health claim. Live terminal and representative acceptance remain open.

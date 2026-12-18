@@ -1163,7 +1163,7 @@ struct PrimaryObjective {
     revision: i64,
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum WorkFreshness {
     Fresh,
     Stale,
@@ -1465,21 +1465,19 @@ impl ProjectsPane {
         visible.get(index).map(|project| (index, *project))
     }
 
-    fn move_selection(&mut self, forward: bool, stale_only: Option<u64>) {
+    fn move_selection(&mut self, forward: bool, freshness_filter: Option<(u64, WorkFreshness)>) {
         let visible = self.visible();
         let Some((index, _)) = self.selected(&visible) else {
             return;
         };
-        let next = if let Some(threshold) = stale_only {
+        let next = if let Some((threshold, wanted)) = freshness_filter {
             let now = current_unix_time();
             visible
                 .iter()
                 .cycle()
                 .skip(index + 1)
                 .take(visible.len())
-                .find(|project| {
-                    work_freshness(project.reported_at, now, threshold) == WorkFreshness::Stale
-                })
+                .find(|project| work_freshness(project.reported_at, now, threshold) == wanted)
                 .copied()
         } else {
             visible
@@ -1507,17 +1505,22 @@ impl ProjectsPane {
             .iter()
             .filter(|project| freshness(project) == WorkFreshness::Stale)
             .count();
+        let unknown = self
+            .records
+            .iter()
+            .filter(|project| freshness(project) == WorkFreshness::Unknown)
+            .count();
         let name = if self.completed {
             "Completed projects".into()
         } else if disconnected || self.error.is_some() || self.loading && self.records.is_empty() {
             "Projects".into()
         } else {
-            format!("Projects · {stale} stale")
+            format!("Projects · {stale} stale · {unknown} unknown")
         };
         let title = if self.focused {
             format!("[{name}]")
         } else {
-            format!("{name} · P focus")
+            format!("P focus · {name}")
         };
         let label = if disconnected {
             Some("Unavailable: disconnected")
@@ -1538,7 +1541,8 @@ impl ProjectsPane {
             let fresh_label = |project: &ProjectRecord| match freshness(project) {
                 WorkFreshness::Fresh => "fresh",
                 WorkFreshness::Stale => "stale",
-                WorkFreshness::Unknown => "unreported",
+                WorkFreshness::Unknown if project.reported_at.is_none() => "unreported",
+                WorkFreshness::Unknown => "unknown",
             };
             let row = |project: &ProjectRecord, selected| {
                 project_row(
@@ -1557,7 +1561,7 @@ impl ProjectsPane {
                 lines.push(Line::from(if self.filter_edit {
                     format!("Find project: {}", safe(&self.filter))
                 } else {
-                    "↑↓ select · s stale · c completed · / find".into()
+                    "s stale · u unknown · c completed · /".into()
                 }));
                 let detail_capacity = usize::from(area.height.saturating_sub(5));
                 let detail = project_detail_lines(project, width);
@@ -6137,7 +6141,10 @@ impl View {
             KeyCode::Up | KeyCode::Char('k') => pane.move_selection(false, None),
             KeyCode::Down | KeyCode::Char('j') => pane.move_selection(true, None),
             KeyCode::Char('s') if !pane.completed => {
-                pane.move_selection(true, Some(self.stale_after))
+                pane.move_selection(true, Some((self.stale_after, WorkFreshness::Stale)))
+            }
+            KeyCode::Char('u') if !pane.completed => {
+                pane.move_selection(true, Some((self.stale_after, WorkFreshness::Unknown)))
             }
             KeyCode::Char('c') => {
                 pane.completed = !pane.completed;
@@ -11031,7 +11038,7 @@ Shared work: claimable queue items; multiple agents may contribute
 Independent work: reported work outside projects and the shared queue
 Work view: t toggles stale/unknown age; toggle off/on for a fresh clock snapshot
 {} search retained records
-Projects: P focus; s next stale; c completed; / find; r reply; Enter linked decision
+Projects: P focus; s next stale; u next unknown; c completed; / find; r reply; Enter linked decision
 Retained messages: search or lookup, then r to answer an addressed request
 History: {} selected; {} lookup; 1-3 sections; 4 recipients/corrections; 5 timeline; V record; S seen
 Decision history: C corrects the original answer without undoing it
@@ -15773,6 +15780,81 @@ mod tests {
             .expect("overview")
             .attention_work
             .is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn project_pane_finds_unknown_age_and_distinguishes_future_from_unreported() -> Result<()> {
+        use ratatui::backend::TestBackend;
+        let record = |id: &str, reported_at: Option<i64>| -> Result<ProjectRecord> {
+            Ok(serde_json::from_value(
+                serde_json::json!({"id":id,"description":"work","status":"blocked","priority":1,"decision_count":0,"reported_at":reported_at}),
+            )?)
+        };
+        let mut view = View::new();
+        view.stale_after = 10;
+        view.projects_pane.focused = true;
+        view.projects_pane.records = vec![
+            record("stale", Some(0))?,
+            record("unreported", None)?,
+            record("future", Some(i64::MAX))?,
+        ];
+        view.projects_pane.selected_id = Some("stale".into());
+        assert!(matches!(
+            view.project_pane_key(key(KeyCode::Char('u'))),
+            Some(Action::Redraw)
+        ));
+        assert_eq!(
+            view.projects_pane.selected_id.as_deref(),
+            Some("unreported")
+        );
+        assert!(matches!(
+            view.project_pane_key(key(KeyCode::Char('u'))),
+            Some(Action::Redraw)
+        ));
+        assert_eq!(view.projects_pane.selected_id.as_deref(), Some("future"));
+        let mut screen = Terminal::new(TestBackend::new(40, 12))?;
+        screen.draw(|frame| view.projects_pane.render(frame, frame.area(), 10, false))?;
+        let output = screen
+            .backend()
+            .buffer()
+            .content
+            .chunks(40)
+            .map(|row| row.iter().map(|cell| cell.symbol()).collect::<String>())
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert!(
+            output.contains("2 unknown") && output.contains("u unknown"),
+            "{output}"
+        );
+        let future_row = output
+            .lines()
+            .find(|line| line.contains("future"))
+            .ok_or(crate::error::AppError::InvalidFrame)?;
+        assert!(
+            future_row.contains("unknown") && !future_row.contains("unreported"),
+            "{output}"
+        );
+        assert!(output.contains("c completed"), "{output}");
+        assert!(matches!(
+            view.project_pane_key(key(KeyCode::Char('u'))),
+            Some(Action::Redraw)
+        ));
+        assert_eq!(
+            view.projects_pane.selected_id.as_deref(),
+            Some("unreported")
+        );
+        view.projects_pane.focused = false;
+        screen.draw(|frame| view.projects_pane.render(frame, frame.area(), 10, false))?;
+        let output = screen
+            .backend()
+            .buffer()
+            .content
+            .chunks(40)
+            .map(|row| row.iter().map(|cell| cell.symbol()).collect::<String>())
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert!(output.contains("P focus"), "{output}");
         Ok(())
     }
 

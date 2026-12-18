@@ -3736,3 +3736,7 @@ The focused locked proposal tests passed against disposable SQLite storage, comp
 ### Terminal work freshness filter (SYS-098, SYS-099 / T-107, T-108)
 
 `cargo test --locked --bin aviary -- --test-threads=1` passed 194 tests. The added offline test covers filter toggling, stale in-flight response rejection, filter echo and freshness validation, and a 40-by-12 rendering; the existing minimum-layout test also passed after preserving its footer controls. `tests/shared_work_overview.py` was extended and syntax-compiled, but remains unrun because loopback sockets are unavailable. Live terminal, remote and representative acceptance remain open.
+
+### Unknown project-age navigation (SYS-099, SYS-145 / T-108, T-154)
+
+The focused locked terminal test passed with missing and future timestamps, wrapped unknown-age navigation, a distinct future-time label, and the shortcut and counts rendered at 40 by 12. The extended `tests/projects_decisions.py` live scenario was syntax-compiled but not run because loopback is unavailable. Live terminal, remote and representative acceptance remain open.
