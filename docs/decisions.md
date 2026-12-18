@@ -1539,5 +1539,7 @@ comparison. This is value comparison, not a revision: a change reverted to
 identical values is indistinguishable, and legacy unconditional writers remain
 available. There is no submission identity; after an uncertain outcome, read
 current state without assuming a pending earlier request cannot still commit.
-The operation is intended to support explicit operator editing; the graphical
-editor and live transport acceptance remain open.
+The graphical reference uses this operation after a full before/after review.
+It retains unsent drafts during the session and locks an uncertain outcome
+until explicit acknowledgment of the race and a fresh project read. The lock
+does not survive client restart. Live GUI and transport acceptance remain open.

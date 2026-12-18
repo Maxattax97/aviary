@@ -34,6 +34,10 @@ class MessageSearch(unittest.TestCase):
         app.message_current = None
         app.reply_drafts = {}
         app.project_current = None
+        app.project_update_unknown = False
+        app.project_edit_drafts = {}
+        app.project_edit_valid = False
+        app.project_edit_id = None
         app.work_current = None
         app.work_independent = False
         app.work_completed = False
@@ -62,6 +66,114 @@ class MessageSearch(unittest.TestCase):
         app.show_detail = Mock()
         app.update_controls = Mock()
         return app
+
+    def project_editor(self):
+        app = self.app()
+        class Field:
+            def __init__(self):
+                self.value = ""
+            def configure(self, **_kwargs):
+                pass
+            def get(self, *_args):
+                return self.value
+            def set(self, value):
+                self.value = value
+            def delete(self, *_args):
+                self.value = ""
+            def insert(self, _index, value):
+                self.value = value
+        app.project_edit_description = Field()
+        app.project_edit_status = Field()
+        app.project_edit_priority = Field()
+        app.project_edit_review = Field()
+        app.project_edit_header = Mock()
+        app.mode = "projects"
+        project = {"id": "alpha", "description": "Original full description", "status": "blocked", "priority": 3}
+        app.project_current = project
+        app.items = [project]
+        app.save_reply_draft = Mock()
+        app.save_answer_draft = Mock()
+        app.root = Mock()
+        return app
+
+    def test_project_edit_reviews_and_submits_snapshot(self):
+        app = self.project_editor()
+        app.begin_project_edit()
+        app.prepare_project_update()
+        self.assertIsNone(app.project_edit_operation)
+        app.project_edit_description.value = "Changed full description"
+        app.project_edit_status.value = "in_progress"
+        app.prepare_project_update()
+        operation = app.project_edit_operation
+        self.assertEqual(operation["expected"]["description"], "Original full description")
+        self.assertEqual(operation["replacement"]["description"], "Changed full description")
+        self.assertIn("Original full description", app.project_edit_review.value)
+        self.assertIn("Changed full description", app.project_edit_review.value)
+        app.project_edit_description.value = "unreviewed mutation"
+        app.submit = Mock()
+        app.confirm_project_update()
+        self.assertEqual(app.submit.call_args.args[0], operation)
+        self.assertTrue(app.submit.call_args.kwargs["project_updating"])
+        self.assertEqual(operation["replacement"]["description"], "Changed full description")
+        app.submit.call_args.args[1]({})
+        self.assertFalse(app.project_edit_valid)
+        self.assertNotIn("alpha", app.project_edit_drafts)
+
+    def test_invalid_project_receipt_locks_editor(self):
+        app = self.project_editor()
+        app.begin_project_edit()
+        app.project_edit_description.value = "Draft"
+        app.prepare_project_update()
+        app.address = "unused"
+        app.events = queue.Queue()
+        client = Mock()
+        client.call.return_value = {"id": "alpha", "compared": True, "description": "wrong", "status": "blocked", "priority": 3}
+        class InlineThread:
+            def __init__(self, target, daemon):
+                self.target = target
+            def start(self):
+                self.target()
+        with patch.object(operator_gui, "Client", return_value=client), patch.object(operator_gui.threading, "Thread", InlineThread):
+            app.confirm_project_update()
+        app.process_events()
+        self.assertTrue(app.project_update_unknown)
+        self.assertTrue(app.project_edit_valid)
+        self.assertIn("unconfirmed", app.status.set.call_args.args[0])
+
+    def test_project_editor_rejects_stale_selection_and_preserves_draft(self):
+        app = self.project_editor()
+        app.items = [dict(app.project_current)]
+        app.begin_project_edit()
+        self.assertEqual(app.mode, "projects")
+        app.items = [app.project_current]
+        app.begin_project_edit()
+        app.project_edit_description.value = "Unsent draft"
+        app.save_project_edit_draft()
+        app.mode = "projects"
+        fresh = dict(app.project_current, description="Concurrent description")
+        app.project_current = fresh
+        app.items = [fresh]
+        app.begin_project_edit()
+        self.assertEqual(app.project_edit_description.value, "Unsent draft")
+        self.assertEqual(app.project_edit_expected["description"], "Concurrent description")
+
+    def test_project_uncertain_update_requires_explicit_release(self):
+        app = self.project_editor()
+        app.begin_project_edit()
+        app.project_edit_description.value = "Draft"
+        app.prepare_project_update()
+        app.project_update_unknown = True
+        app.submit = Mock()
+        app.confirm_project_update()
+        app.submit.assert_not_called()
+        with patch.object(operator_gui.messagebox, "askyesno", return_value=False):
+            app.release_project_update_lock()
+        self.assertTrue(app.project_update_unknown)
+        with patch.object(operator_gui.messagebox, "askyesno", return_value=True):
+            app.release_project_update_lock()
+        self.assertFalse(app.project_update_unknown)
+        self.assertFalse(app.project_edit_valid)
+        self.assertEqual(app.project_edit_drafts["alpha"]["description"], "Draft")
 
     def test_search_paging_and_full_message_lookup(self):
         app = self.app()
@@ -142,7 +254,7 @@ class MessageSearch(unittest.TestCase):
                 self.target()
         with patch.object(operator_gui, "Client", return_value=client), patch.object(operator_gui.threading, "Thread", InlineThread):
             app.submit(operation, Mock(), replying=True)
-        _callback, result, error, _answering, _feedback, replying, _sending, _recovering, _policy_setting, _policy_reading = app.events.get_nowait()
+        _callback, result, error, _answering, _feedback, replying, _sending, _recovering, _policy_setting, _policy_reading, _project_updating = app.events.get_nowait()
         self.assertIsNone(result)
         self.assertIn("invalid reply receipt", error)
         self.assertTrue(replying)
@@ -208,7 +320,7 @@ class MessageSearch(unittest.TestCase):
                 self.target()
         with patch.object(operator_gui, "Client", return_value=client), patch.object(operator_gui.threading, "Thread", InlineThread):
             app.submit(operation, Mock(), sending=True)
-        _callback, result, error, _answering, _feedback, _replying, sending, _recovering, _policy_setting, _policy_reading = app.events.get_nowait()
+        _callback, result, error, _answering, _feedback, _replying, sending, _recovering, _policy_setting, _policy_reading, _project_updating = app.events.get_nowait()
         self.assertIsNone(result)
         self.assertIn("invalid instruction receipt", error)
         self.assertTrue(sending)
@@ -581,7 +693,7 @@ class MessageSearch(unittest.TestCase):
             def start(self): self.target()
         with patch.object(operator_gui, "Client", return_value=client), patch.object(operator_gui.threading, "Thread", InlineThread):
             app.submit(operation, Mock(), recovering=True)
-        _callback, result, error, _answering, _feedback, _replying, _sending, recovering, _policy_setting, _policy_reading = app.events.get_nowait()
+        _callback, result, error, _answering, _feedback, _replying, _sending, recovering, _policy_setting, _policy_reading, _project_updating = app.events.get_nowait()
         self.assertIsNone(result)
         self.assertIn("invalid claim recovery receipt", error)
         self.assertTrue(recovering)

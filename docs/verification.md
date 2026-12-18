@@ -3684,3 +3684,7 @@ replace the pending live terminal and restart checks.
 ### Conditional project update (SYS-072, SYS-074 / T-072, T-074)
 
 `cargo test --locked --bin aviary -- --test-threads=1` passed 188 tests, including two concurrent updates against one snapshot with exactly one winner, stale and no-op rejection, queue-version update and injected rollback. This does not establish transport behavior, GUI editing, ABA detection, remote or representative acceptance; those remain open.
+
+### Graphical conditional project editing (SYS-072, SYS-074 / T-072, T-074)
+
+`python3 tests/operator_gui_message_search_unit.py` passed 34 display-free mocked checks, including before/after review, stale selection rejection, session draft restoration against a fresh snapshot, malformed receipt handling and explicit release of an uncertain update. Python syntax compilation passed. The extended `tests/operator_gui.py` live Tk/service scenario was not run because displays and loopback sockets are unavailable in this execution. Visual layout, actual transport, restart, remote and representative operator acceptance remain open. Conditional value comparison cannot detect changes reverted to identical values.

@@ -178,6 +178,18 @@ def main():
             wait(root, lambda: "selected: stale" in app.project_freshness.get())
             app.stale_after = 3600
             assert "Artifact: result.tar" in app.detail.get("1.0", "end")
+            app.project_edit_button.invoke()
+            app.project_edit_status.set("in_progress")
+            app.project_prepare_button.invoke()
+            assert '"blocked"' in app.project_edit_review.get("1.0", "end")
+            assert '"in_progress"' in app.project_edit_review.get("1.0", "end")
+            app.project_confirm_button.invoke()
+            wait(root, lambda: not app.busy and not app.project_edit_valid)
+            app.set_mode("projects")
+            wait(root, lambda: not app.busy and len(app.items) == 1)
+            assert app.items[0]["status"] == "in_progress"
+            app.listbox.selection_set(0)
+            app.select()
             app.project_reply_update_button.invoke()
             app.reply_text.insert("1.0", "Project report response")
             app.reply_button.invoke()
