@@ -56,6 +56,9 @@ class MessageSearch(unittest.TestCase):
         app.agent_page_loaded = False
         app.agent_age = Mock()
         app.show_completed_projects = False
+        app.attention_projects = False
+        app.attention_as_of = None
+        app.project_attention_button = Mock()
         app.project_page_loaded = True
         app.project_query = ""
         app.project_search_entry = Mock()
@@ -574,6 +577,40 @@ class MessageSearch(unittest.TestCase):
         app.open_project_decision()
         self.assertEqual(app.current["id"], 7)
         self.assertIn("Proceed?", app.show_detail.call_args.args[0])
+
+    def test_attention_projects_uses_stable_clock_across_pages(self):
+        app = self.app()
+        app.mode = "projects"
+        app.stale_after = 10
+        app.project_query = "needle"
+        calls = []
+        def submit(operation, callback):
+            calls.append(operation)
+            callback({"as_of": operation["as_of"], "stale_after": 10, "query": "needle", "projects": [{"id":"p", "description":"needle", "priority":1, "status":"blocked", "reported_at":None}], "next_offset": 1 if operation["offset"] == 0 else None})
+        app.submit = submit
+        with patch.object(operator_gui.time, "time", side_effect=[100, 101, 102]):
+            app.toggle_attention_projects()
+            app.next()
+        self.assertEqual(calls[0]["as_of"], 100)
+        self.assertEqual(calls[1]["as_of"], 100)
+        self.assertEqual(calls[1]["offset"], 1)
+        self.assertIn("refresh for newly stale", app.status.set.call_args.args[0])
+
+    def test_attention_projects_rejects_wrong_filter_and_bad_clock(self):
+        app = self.app()
+        app.mode = "projects"
+        app.stale_after = 10
+        app.attention_projects = True
+        app.submit = lambda operation, callback: callback({"as_of": 99, "stale_after": 10, "query": None, "projects": [], "next_offset": None})
+        with patch.object(operator_gui.time, "time", return_value=100):
+            app.load_page(0)
+        self.assertFalse(app.project_page_loaded)
+        self.assertIn("did not match", app.status.set.call_args.args[0])
+        app.submit = Mock()
+        with patch.object(operator_gui.time, "time", return_value=-1):
+            app.load_page(0)
+        app.submit.assert_not_called()
+        self.assertIn("invalid clock", app.status.set.call_args.args[0])
 
     def test_project_search_checks_filter_and_continues_paging(self):
         app = self.app()

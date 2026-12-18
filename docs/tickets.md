@@ -205,7 +205,7 @@ Independent V1 follow-up tickets. The [verification plan](verification.md#planne
 
 | ID | Priority | Depends on | Release | Work | Acceptance | Status |
 |---|---|---|---|---|---|---|
-| P-17.1 | P1 | P-13.3 | V1 | Dedicated Projects pane in Decisions with stale projects discoverable across pages | SYS-145 / T-154 | Projects pane exercised locally with a stale project beyond page one and narrow terminal navigation. Broader operator acceptance OPEN. |
+| P-17.1 | P1 | P-13.3 | V1 | Dedicated Projects pane in Decisions with stale projects discoverable across pages | SYS-145 / T-154 | Projects pane exercised locally with a stale project beyond page one and narrow terminal navigation. Filtered cross-page stale/unknown project discovery has storage and graphical mock checks; live and broader operator acceptance OPEN. |
 | P-17.2 | P2 | P-13.1 | V1 | Readable agent status | SYS-146 / T-155 | OPEN |
 | P-17.3 | P2 | V1-13 | V1 | Automatic terminal refresh and recovery | SYS-147 / T-156 | OPEN |
 | P-17.4 | P2 | P-13.2 | V1 | Explain overview work categories | SYS-148 / T-157 | OPEN |

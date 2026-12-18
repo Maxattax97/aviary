@@ -324,6 +324,14 @@ pub enum Operation {
         #[serde(default)]
         offset: usize,
     },
+    AttentionProjectsPage {
+        as_of: i64,
+        stale_after: i64,
+        #[serde(default)]
+        query: Option<String>,
+        #[serde(default)]
+        offset: usize,
+    },
     ReportProjectWork {
         identity: String,
         project_id: String,

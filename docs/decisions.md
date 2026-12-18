@@ -1592,3 +1592,12 @@ decision question, destination and body review before confirmation. It uses
 identity and exact fields for retry during the session. Drafts are kept per
 source in memory. Live GUI, restart, remote and representative acceptance
 remain open.
+
+For SYS-099 and SYS-145, `attention_projects_page` filters stale or unknown
+active projects before priority-ordered pagination, optionally combining a
+literal ID/description search. Callers supply a nonnegative reference time
+and positive age threshold and reuse them across pages; the response echoes
+the filter. Missing and future report times remain unknown. Database pages
+are independent snapshots, newly stale work requires a fresh clock reference,
+and clock disagreement can affect classification. The graphical reference
+provides this filter; live GUI and representative acceptance remain open.

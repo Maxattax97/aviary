@@ -240,6 +240,14 @@ def main():
             assert "selected: fresh" in app.project_freshness.get()
             app.stale_after = 1
             wait(root, lambda: "selected: stale" in app.project_freshness.get())
+            app.project_attention_button.invoke()
+            wait(root, lambda: not app.busy and len(app.items) == 1)
+            assert app.items[0]["id"] == "gui-project"
+            assert "Stale or unknown" in app.list_title.get()
+            app.project_attention_button.invoke()
+            wait(root, lambda: not app.busy and len(app.items) == 1)
+            app.listbox.selection_set(0)
+            app.select()
             app.stale_after = 3600
             assert "Artifact: result.tar" in app.detail.get("1.0", "end")
             app.project_edit_button.invoke()

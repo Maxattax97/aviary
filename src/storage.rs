@@ -846,10 +846,10 @@ impl Storage {
             } => self.update_project_if(id, expected, replacement).await,
             Operation::ListProjects => self.list_projects().await,
             Operation::ActiveProjectsPage { offset } => {
-                self.project_page(offset, false, None).await
+                self.project_page(offset, false, None, None).await
             }
             Operation::CompletedProjectsPage { offset } => {
-                self.project_page(offset, true, None).await
+                self.project_page(offset, true, None, None).await
             }
             Operation::SearchProjects {
                 query,
@@ -859,10 +859,35 @@ impl Storage {
                 if query.trim().is_empty() || query.chars().count() > 256 {
                     return Err(AppError::InvalidRequest);
                 }
-                let mut page = self.project_page(offset, completed, Some(&query)).await?;
+                let mut page = self
+                    .project_page(offset, completed, Some(&query), None)
+                    .await?;
                 let object = page.as_object_mut().ok_or(AppError::InvalidFrame)?;
                 object.insert("query".into(), json!(query));
                 object.insert("completed".into(), json!(completed));
+                Ok(page)
+            }
+            Operation::AttentionProjectsPage {
+                as_of,
+                stale_after,
+                query,
+                offset,
+            } => {
+                if as_of < 0
+                    || stale_after <= 0
+                    || query
+                        .as_ref()
+                        .is_some_and(|q| q.trim().is_empty() || q.chars().count() > 256)
+                {
+                    return Err(AppError::InvalidRequest);
+                }
+                let mut page = self
+                    .project_page(offset, false, query.as_deref(), Some((as_of, stale_after)))
+                    .await?;
+                let object = page.as_object_mut().ok_or(AppError::InvalidFrame)?;
+                object.insert("as_of".into(), json!(as_of));
+                object.insert("stale_after".into(), json!(stale_after));
+                object.insert("query".into(), json!(query));
                 Ok(page)
             }
             Operation::ReportProjectWork {
@@ -1477,7 +1502,10 @@ impl Storage {
         offset: usize,
         completed: bool,
         query: Option<&str>,
+        attention: Option<(i64, i64)>,
     ) -> Result<Value> {
+        let as_of = attention.map(|(now, _)| now);
+        let cutoff = attention.map(|(now, threshold)| now.saturating_sub(threshold));
         let sql_offset = i64::try_from(offset).map_err(|_| AppError::InvalidRequest)?;
         let mut rows = sqlx::query_as::<_, (String, String, String, i64, i64, i64, Option<String>, Option<String>, Option<i64>, Option<i64>, Option<String>, Option<String>, Option<i64>, Option<i64>)>(
             "SELECT p.id,p.description,p.status,p.priority,
@@ -1499,8 +1527,9 @@ impl Storage {
                  WHERE r.project_id=p.id AND json_type(sk.payload,'$.result')='text' ORDER BY r.id DESC LIMIT 1)
              LEFT JOIN submission_keys final ON final.identity=final_report.identity
              WHERE (p.status='completed') = ? AND (? IS NULL OR instr(lower(p.id),lower(?)) > 0 OR instr(lower(p.description),lower(?)) > 0)
+               AND (? IS NULL OR w.reported_at IS NULL OR w.reported_at > ? OR w.reported_at <= ?)
              ORDER BY p.priority DESC,p.id LIMIT 101 OFFSET ?"
-        ).bind(completed).bind(query).bind(query).bind(query).bind(sql_offset).fetch(&self.pool);
+        ).bind(completed).bind(query).bind(query).bind(query).bind(as_of).bind(as_of).bind(cutoff).bind(sql_offset).fetch(&self.pool);
         let mut page = PageBuilder::new(offset);
         let mut count = 0;
         while let Some((
@@ -3677,6 +3706,67 @@ mod tests {
                 .fetch_one(&storage.pool)
                 .await?;
         assert_eq!(after_failure, after);
+        storage.pool.close().await;
+        std::fs::remove_dir_all(directory)?;
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn attention_projects_filter_before_pagination_and_keep_unknowns(
+    ) -> std::result::Result<(), Box<dyn std::error::Error>> {
+        let directory =
+            std::env::temp_dir().join(format!("aviary-attention-projects-{}", std::process::id()));
+        std::fs::create_dir_all(&directory)?;
+        let path = directory.join("state.sqlite");
+        let storage = Storage::open(path.to_str().ok_or("invalid path")?).await?;
+        for n in 0..101 {
+            let id = format!("fresh-{n:03}");
+            storage.handle(serde_json::from_value(json!({"op":"create_project","id":id,"description":"fresh","status":"in_progress","priority":5}))?).await?;
+            sqlx::query("INSERT INTO project_work_reports(identity,project_id,owners,update_text,reported_at) VALUES(?,?,?, ?,?)")
+                .bind(format!("report-{n}")).bind(id).bind("[]").bind("fresh").bind(991_i64).execute(&storage.pool).await?;
+        }
+        for n in 0..103 {
+            storage.handle(serde_json::from_value(json!({"op":"create_project","id":format!("unknown-{n:03}"),"description":"needle","status":"blocked","priority":1}))?).await?;
+        }
+        for (id, state, timestamp) in [
+            ("boundary", "blocked", 990_i64),
+            ("future", "blocked", 1001),
+            ("finished", "completed", 900),
+        ] {
+            storage.handle(serde_json::from_value(json!({"op":"create_project","id":id,"description":"needle","status":state,"priority":2}))?).await?;
+            sqlx::query("INSERT INTO project_work_reports(identity,project_id,owners,update_text,reported_at) VALUES(?,?,?, ?,?)")
+                .bind(format!("report-{id}")).bind(id).bind("[]").bind("report").bind(timestamp).execute(&storage.pool).await?;
+        }
+        let operation = |offset| {
+            serde_json::from_value(
+                json!({"op":"attention_projects_page","as_of":1000,"stale_after":10,"query":null,"offset":offset}),
+            )
+        };
+        let first = storage.handle(operation(0)?).await?;
+        assert_eq!(first["projects"].as_array().ok_or("projects")?.len(), 100);
+        assert_eq!(first["next_offset"], 100);
+        assert_eq!(first["projects"][0]["id"], "boundary");
+        assert_eq!(first["projects"][1]["id"], "future");
+        let second = storage.handle(operation(100)?).await?;
+        assert_eq!(second["projects"].as_array().ok_or("projects")?.len(), 5);
+        assert!(second["next_offset"].is_null());
+        assert_eq!(first["as_of"], 1000);
+        assert_eq!(first["stale_after"], 10);
+        let searched = storage.handle(serde_json::from_value(json!({"op":"attention_projects_page","as_of":1000,"stale_after":10,"query":"boundary"}))?).await?;
+        assert_eq!(searched["projects"].as_array().ok_or("projects")?.len(), 1);
+        assert_eq!(searched["projects"][0]["id"], "boundary");
+        assert!(storage
+            .handle(serde_json::from_value(
+                json!({"op":"attention_projects_page","as_of":-1,"stale_after":10})
+            )?)
+            .await
+            .is_err());
+        assert!(storage
+            .handle(serde_json::from_value(
+                json!({"op":"attention_projects_page","as_of":1000,"stale_after":0})
+            )?)
+            .await
+            .is_err());
         storage.pool.close().await;
         std::fs::remove_dir_all(directory)?;
         Ok(())

@@ -3724,3 +3724,7 @@ The focused locked proposal tests passed against disposable SQLite storage, comp
 ### Graphical linked decision replies (SYS-151 / T-160)
 
 `python3 tests/operator_gui_message_search_unit.py` passed 46 display-free mocked checks, including exact source and destination review, unchanged retry, stale-selection rejection and preserving the draft on refresh. Python syntax compilation passed. The extended Tk/service scenario for linked delivery and an independently pending decision was not run because displays and loopback sockets are unavailable. Live GUI, restart, remote and representative acceptance remain open.
+
+### Filtered project freshness (SYS-099, SYS-145 / T-108, T-154)
+
+`cargo test --locked --bin aviary -- --test-threads=1` passed 192 tests, including filtering before pagination past 101 higher-priority fresh projects, exact stale threshold, unknown and future timestamps, completed exclusion, query and invalid arguments. `python3 tests/operator_gui_message_search_unit.py` passed 48 display-free mocked checks, including fixed paging time, mismatched filters and invalid clocks; Python syntax compilation passed. The extended live Tk/service scenario remains unrun because display and loopback access are unavailable. Remote and representative acceptance remain open.
