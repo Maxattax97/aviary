@@ -21,11 +21,20 @@ def main() -> None:
         run_examples(directory, skill)
 
 
-def run_examples(directory: str, skill: str) -> None:
+def extract_examples(skill: str) -> list[str]:
     blocks = re.findall(r"```sh\n(.*?)\n```", skill, re.DOTALL)
-    if len(blocks) != 6:
-        raise AssertionError(f"Expected six executable examples, found {len(blocks)}")
+    markers = ('"op":"submit"', 'report_project_work', 'inspect-proposal', 'join-all',
+               'send_message', 'inbox_next', 'report_project_work')
+    if len(blocks) != len(markers):
+        raise AssertionError(f"Expected {len(markers)} executable examples, found {len(blocks)}")
+    for index, marker in enumerate(markers):
+        if marker not in blocks[index]:
+            raise AssertionError(f"Example {index} must contain {marker!r}")
+    return blocks
 
+
+def run_examples(directory: str, skill: str) -> None:
+    blocks = extract_examples(skill)
     with Service() as service:
         service.call(
             {
@@ -80,11 +89,27 @@ def run_examples(directory: str, skill: str) -> None:
         assert result["author"] == "agent-a"
         assert result["result"] == "Passed; artifact: build.tar"
 
-        setup = run_example(2, "unused")
+        setup = run_example(3, "unused")
         assert setup == [{"channel": "all", "participant": "agent-a"}]
-        assert run_example(2, "unused") == setup
+        assert run_example(3, "unused") == setup
 
-        message = run_example(3, "skill-message")
+        proposal_root = service.call({"op": "submit", "request": {"identity": "skill-proposal-root", "agent": "agent-a", "question": "Original question?", "options": ["yes", "no"]}})["id"]
+        proposal_id = service.call({"op": "propose_decision_revision", "identity": "skill-proposal", "decision_id": proposal_root, "recipient": "agent-a", "proposal": {"question": "Revised question?", "explanation": None, "context": None, "action_detail": None, "options": ["yes", "no"], "recommendation": None, "reason": None}})["id"]
+        env["AVIARY_MESSAGE_ID"] = str(proposal_id)
+        [proposal] = run_example(2, "unused")
+        assert proposal["message_id"] == proposal_id and proposal["decision_id"] == proposal_root
+        assert proposal["proposal"]["question"] == "Revised question?"
+        assert proposal["original"]["request"]["question"] == "Original question?"
+        assert proposal["original"]["answer"] is None
+
+        env.update(AVIARY_AFTER="0", AVIARY_EVENT_AFTER="0", AVIARY_DECISION_ID=str(proposal_root), AVIARY_REQUEST_ID=str(proposal_id))
+        inbox_next, events, decision_status, response = run_example(5, "unused")
+        assert inbox_next["message"]["id"] == proposal_id
+        assert isinstance(events["events"], list)
+        assert decision_status["id"] == proposal_root and decision_status["answer"] is None
+        assert response["id"] == proposal_id and response["response"] is None
+
+        message = run_example(4, "skill-message")
         assert message[0]["id"] == message[1]["messages"][0]["id"]
         assert message[1]["messages"][0]["message"]["body"] == "Please review"
 
@@ -120,10 +145,10 @@ def run_examples(directory: str, skill: str) -> None:
         installed_call({"op": "create_project", "id": "release", "description": "Release", "status": "blocked", "priority": 3})
         env["AVIARY_PROJECT"] = "release"
         env["AVIARY_NEXT_OWNER"] = "agent-b"
-        handoff = run_example(5, "skill-project-handoff")
+        handoff = run_example(6, "skill-project-handoff")
         assert handoff[0]["projects"][0]["status"] == "blocked"
         assert handoff[1]["owners"] == ["agent-b"]
-        assert run_example(5, "skill-project-handoff")[1] == handoff[1]
+        assert run_example(6, "skill-project-handoff")[1] == handoff[1]
         current = installed_call({"op": "active_projects_page"})["projects"][0]
         assert current["status"] == "blocked" and current["owners"] == ["agent-b"]
         assert current["latest_update"] == "Review complete; agent-b owns the release handoff"
@@ -132,7 +157,7 @@ def run_examples(directory: str, skill: str) -> None:
             assert db.execute("SELECT COUNT(*) FROM project_work_reports WHERE identity=?", ("skill-project-handoff",)).fetchone()[0] == 1
         failure = service.run({"op": "get", "id": 999999})
         assert failure.returncode != 0 and "request not found" in failure.stderr
-    print("Skill examples: decision, project result, message, peer exchange, capability and project handoff passed")
+    print("Skill examples: decision, project result, proposal inspection, message recovery, peer exchange, capability and project handoff passed")
 
 
 if __name__ == "__main__":

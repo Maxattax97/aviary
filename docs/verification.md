@@ -3716,3 +3716,7 @@ replace the pending live terminal and restart checks.
 ### Original decision in proposal inspection (SYS-111 / T-120)
 
 The focused locked proposal tests passed against disposable SQLite storage, comparing proposed and original fields and observing both pending and later answered snapshots. They reject a mismatched original ID or requester. This does not exercise transport, a real terminal, remote operation or representative acceptance.
+
+### Portable skill example alignment (SYS-024, SYS-089, SYS-111 / T-024, T-098, T-120)
+
+`tests/skill_smoke.py` now includes the proposal-inspection block and the single-pass restart-recovery block and uses the current seven example indexes. Python syntax compilation, static block-to-operation mapping and `sh -n` for all seven snippets passed. The live smoke test remains unrun because loopback socket creation is unavailable in this execution; these offline checks do not establish service interoperability.
