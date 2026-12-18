@@ -137,3 +137,19 @@ newer enforcement.
 No item above is evidence that these requirements are met. The principal model,
 channel policy, gateway trust boundary, transport library, credential lifecycle,
 legacy compatibility and migration procedure require review before deployment.
+
+## Isolated TLS identity experiment
+
+`examples/tls_identity_probe.py` is a socket-free feasibility experiment, not a
+service, gateway or security boundary. It uses Python's standard `ssl` memory
+BIO interface to run a TLS 1.3 handshake and map the verified client
+certificate fingerprint to an in-memory workspace/participant assignment. A
+small in-memory policy illustration rejects caller-selected identity fields,
+checks sender assignment, and looks up a record by workspace and intended
+participant. Nothing in this example is connected to Aviary operations or its
+SQLite store. Fingerprint lifecycle, authorization policy, session resumption,
+subscriber isolation, trusted bridge binding, process isolation, concurrency,
+backpressure and network transport remain design and review work. Python's
+[`SSLContext.wrap_bio`](https://docs.python.org/3/library/ssl.html#ssl.SSLContext.wrap_bio)
+is used for the experiment; a deployment must choose and review its actual
+transport implementation.

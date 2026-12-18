@@ -3763,3 +3763,16 @@ exchange test passed. The exchange accepts matching NULL and rejects PLAIN and
 CURVE greetings. Real sockets, peer interoperability, remote security and
 representative acceptance were not exercised because loopback access is denied;
 this is not authentication or encryption evidence.
+
+### Isolated TLS identity experiment (L-13–L-15)
+
+`python3 tests/tls_identity_probe.py` passed on Python 3.14.10 with OpenSSL
+3.5.9 using disposable one-day test certificates and in-memory TLS BIOs. It
+exercised TLS 1.3 certificate validation and mapped identities for two test
+workspaces; missing, untrusted and unmapped clients, a wrong server name, an
+untrusted server, tampered ciphertext and caller-selected identity fields were
+rejected. A small in-memory lookup illustrated workspace and audience scoping.
+The test uses no real socket, service, database, gateway, process boundary or
+subscription and does not test resumption, revocation, credential lifecycle,
+production policy or remote operation. It is feasibility evidence only, not
+acceptance of SYS-034, SYS-035 or SYS-037.

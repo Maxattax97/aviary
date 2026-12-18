@@ -1655,3 +1655,8 @@ proposes authenticated workspace/principal binding, object-level authorization
 and separate workspace stores. It is a review proposal, not an approved
 design or implemented security. The gateway bridge, operation policy,
 credential lifecycle and legacy-data mapping remain open gates.
+
+The V3 candidate has a separate in-memory Python TLS identity experiment for
+feasibility. It is not connected to the service and selects no production
+transport or authorization policy. Its results do not close the gateway,
+principal binding, credential lifecycle or security-review gates.
