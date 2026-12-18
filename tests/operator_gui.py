@@ -220,7 +220,10 @@ def main():
             app.select()
             assert "Building release" in app.detail.get("1.0", "end")
             assert "not presence or health" in app.agent_age.get()
+            service.call({"op": "set_work_policy", "policy": "multiple"})
             shared_id = service.call({"op": "submit_work", "work": {"identity": "gui-shared", "body": "Shared GUI work"}})["id"]
+            claim_a = service.call({"op": "claim_work", "id": shared_id, "participant": "a", "identity": "gui-claim-a"})
+            claim_b = service.call({"op": "claim_work", "id": shared_id, "participant": "b", "identity": "gui-claim-b"})
             work_decision = service.call({"op": "submit", "request": {"identity": "gui-work-decision", "agent": "a", "question": "Unblock work?", "options": ["yes"]}})["id"]
             service.call({"op": "report_shared_work", "identity": "gui-shared-report", "id": shared_id, "owners": ["a"], "status": "blocked", "update": "Waiting on decision", "decision_id": work_decision})
             service.call({"op": "report_independent_work", "identity": "gui-independent", "work_key": "gui-task", "description": "Standalone GUI task", "owners": ["a"], "status": "completed", "update": "Artifact: gui.txt"})
@@ -229,6 +232,25 @@ def main():
             app.listbox.selection_set(0)
             app.select()
             assert "Waiting on decision" in app.detail.get("1.0", "end")
+            app.work_claims_button.invoke()
+            wait(root, lambda: not app.busy and len(app.items) == 2)
+            app.listbox.selection_set(0)
+            app.select()
+            assert app.claim_current["generation"] == claim_a["generation"]
+            old_confirm = operator_gui.messagebox.askyesno
+            operator_gui.messagebox.askyesno = lambda *args, **kwargs: True
+            try:
+                app.recover_claim_button.invoke()
+            finally:
+                operator_gui.messagebox.askyesno = old_confirm
+            wait(root, lambda: not app.busy and app.claim_retry is None)
+            claims = service.call({"op": "work_claims_page", "id": shared_id})["claims"]
+            assert next(item for item in claims if item["generation"] == claim_a["generation"])["state"] == "recovered"
+            assert next(item for item in claims if item["generation"] == claim_b["generation"])["state"] == "active"
+            app.set_mode("work")
+            wait(root, lambda: not app.busy and len(app.items) == 1)
+            app.listbox.selection_set(0)
+            app.select()
             app.work_decision_button.invoke()
             wait(root, lambda: not app.busy and app.current is not None)
             assert app.current["id"] == work_decision

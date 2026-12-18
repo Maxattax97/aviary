@@ -24,6 +24,10 @@ class MessageSearch(unittest.TestCase):
         app.feedback_retry = None
         app.reply_retry = None
         app.compose_retry = None
+        app.claim_retry = None
+        app.claim_current = None
+        app.claims_work_id = None
+        app.claims_work_description = ""
         app.message_current = None
         app.reply_drafts = {}
         app.project_current = None
@@ -135,7 +139,7 @@ class MessageSearch(unittest.TestCase):
                 self.target()
         with patch.object(operator_gui, "Client", return_value=client), patch.object(operator_gui.threading, "Thread", InlineThread):
             app.submit(operation, Mock(), replying=True)
-        _callback, result, error, _answering, _feedback, replying, _sending = app.events.get_nowait()
+        _callback, result, error, _answering, _feedback, replying, _sending, _recovering = app.events.get_nowait()
         self.assertIsNone(result)
         self.assertIn("invalid reply receipt", error)
         self.assertTrue(replying)
@@ -179,7 +183,7 @@ class MessageSearch(unittest.TestCase):
                 self.target()
         with patch.object(operator_gui, "Client", return_value=client), patch.object(operator_gui.threading, "Thread", InlineThread):
             app.submit(operation, Mock(), sending=True)
-        _callback, result, error, _answering, _feedback, _replying, sending = app.events.get_nowait()
+        _callback, result, error, _answering, _feedback, _replying, sending, _recovering = app.events.get_nowait()
         self.assertIsNone(result)
         self.assertIn("invalid instruction receipt", error)
         self.assertTrue(sending)
@@ -462,6 +466,100 @@ class MessageSearch(unittest.TestCase):
         app.open_work_decision()
         self.assertIsNone(app.current)
         self.assertIn("unavailable", app.status.set.call_args.args[0])
+
+    def test_claim_recovery_targets_generation_and_retries_unchanged(self):
+        app = self.app()
+        app.mode = "claims"
+        app.claims_work_id = 42
+        app.root = Mock()
+        app.claim_current = {"participant": "agent-a", "generation": 3, "state": "active"}
+        app.items = [app.claim_current]
+        calls = []
+        app.submit = lambda operation, callback, **kwargs: calls.append((operation.copy(), callback, kwargs))
+        with patch.object(operator_gui.messagebox, "askyesno", return_value=False):
+            app.recover_selected_claim()
+        self.assertEqual(calls, [])
+        with patch.object(operator_gui.messagebox, "askyesno", return_value=True):
+            app.recover_selected_claim()
+        action = calls[0][0]
+        self.assertEqual((action["id"], action["participant"], action["generation"]), (42, "agent-a", 3))
+        self.assertTrue(calls[0][2]["recovering"])
+        app.claim_current = {"participant": "replacement", "generation": 4, "state": "active"}
+        app.retry_claim_recovery()
+        self.assertEqual(calls[1][0], action)
+        calls[1][1]({"id": 42, "released": True, "resolved": True})
+        self.assertIsNone(app.claim_retry)
+        self.assertIn("item resolved", app.status.set.call_args.args[0])
+
+    def test_claim_page_rejects_wrong_or_unordered_targets(self):
+        app = self.app()
+        app.mode = "claims"
+        app.claims_work_id = 42
+        for result in (
+            {"id": 43, "policy": "multiple", "history_complete": True, "claims": [], "next_after": None},
+            {"id": 42, "policy": "multiple", "history_complete": True, "claims": [{"participant": "a", "generation": 2, "state": "active"}, {"participant": "b", "generation": 1, "state": "active"}], "next_after": None},
+            {"id": 42, "policy": "single", "history_complete": True, "claims": [], "next_after": None},
+        ):
+            app.submit = lambda _operation, callback, value=result: callback(value)
+            app.load_page(0)
+            self.assertEqual(app.items, [])
+            self.assertIsNone(app.claim_current)
+            self.assertIn("Invalid claim page", app.status.set.call_args.args[0])
+
+    def test_claim_page_paging_and_inactive_claim(self):
+        app = self.app()
+        app.mode = "claims"
+        app.claims_work_id = 42
+        calls = []
+        def submit(operation, callback):
+            calls.append(operation)
+            if operation["after"] == 0:
+                callback({"id": 42, "policy": "multiple", "history_complete": True,
+                          "claims": [{"participant": "a", "generation": 2, "state": "completed", "result": "done"}], "next_after": 2})
+            else:
+                callback({"id": 42, "policy": "multiple", "history_complete": True, "claims": [], "next_after": None})
+        app.submit = submit
+        app.load_page(0)
+        self.assertEqual(app.next_offset, 2)
+        app.select()
+        app.recover_selected_claim()
+        self.assertEqual(len(calls), 1)
+        app.next()
+        self.assertEqual(calls[-1]["after"], 2)
+
+    def test_claim_selection_change_during_confirmation_is_not_retargeted(self):
+        app = self.app()
+        app.mode = "claims"
+        app.claims_work_id = 42
+        app.root = Mock()
+        app.claim_current = {"participant": "a", "generation": 1, "state": "active"}
+        app.items = [app.claim_current, {"participant": "b", "generation": 2, "state": "active"}]
+        app.submit = Mock()
+        def change_selection(*_args, **_kwargs):
+            app.listbox.curselection.return_value = (1,)
+            return True
+        with patch.object(operator_gui.messagebox, "askyesno", side_effect=change_selection):
+            app.recover_selected_claim()
+        self.assertIsNone(app.claim_retry)
+        app.submit.assert_not_called()
+        self.assertIn("Selection changed", app.status.set.call_args.args[0])
+
+    def test_bad_claim_receipt_remains_unconfirmed(self):
+        app = self.app()
+        app.address = "unused"
+        app.events = queue.Queue()
+        client = Mock()
+        client.call.return_value = {"id": 43, "released": True}
+        operation = {"op": "recover_claim", "id": 42, "participant": "a", "generation": 1, "identity": "same"}
+        class InlineThread:
+            def __init__(self, target, daemon): self.target = target
+            def start(self): self.target()
+        with patch.object(operator_gui, "Client", return_value=client), patch.object(operator_gui.threading, "Thread", InlineThread):
+            app.submit(operation, Mock(), recovering=True)
+        _callback, result, error, _answering, _feedback, _replying, _sending, recovering = app.events.get_nowait()
+        self.assertIsNone(result)
+        self.assertIn("invalid claim recovery receipt", error)
+        self.assertTrue(recovering)
 
     def test_wrong_root_is_not_displayed(self):
         app = self.app()

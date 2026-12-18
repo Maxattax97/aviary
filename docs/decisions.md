@@ -1505,3 +1505,13 @@ cached-page freshness from report timestamps, not claim or health inference;
 unknown and unavailable remain explicit. Linked decisions use the same exact-ID
 and pending-status check as project links. Pages are independent snapshots.
 Live GUI, remote and representative acceptance remain open.
+
+For SYS-094–096, the graphical reference inspects bounded shared-work claim
+pages and explicitly confirms recovery of a selected participant and generation.
+It validates the work ID, page ordering and policy/history markers, and uses
+`recover_claim`, never untargeted recovery. An unconfirmed outcome retains the
+exact retry identity and target in memory; confirmed discard clears the page
+and requires a fresh read. Recovery can resolve a multiple-claim item if its
+completion condition is met. Single-claim history may be incomplete; pages are
+independent snapshots. Live GUI, concurrency, remote and representative
+acceptance remain open.

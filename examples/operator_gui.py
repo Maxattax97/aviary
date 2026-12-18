@@ -95,6 +95,10 @@ class OperatorApp:
         self.feedback_retry = None
         self.reply_retry = None
         self.compose_retry = None
+        self.claim_retry = None
+        self.claim_current = None
+        self.claims_work_id = None
+        self.claims_work_description = ""
         self.message_current = None
         self.reply_drafts = {}
         self.project_current = None
@@ -158,6 +162,15 @@ class OperatorApp:
         self.work_completed_button.pack(side="left")
         self.work_decision_button = ttk.Button(self.work_frame, text="Open linked decision", command=self.open_work_decision)
         self.work_decision_button.pack(side="left")
+        self.work_claims_button = ttk.Button(self.work_frame, text="Inspect claims", command=self.open_work_claims)
+        self.work_claims_button.pack(side="left")
+        self.claim_frame = ttk.Frame(outer)
+        self.recover_claim_button = ttk.Button(self.claim_frame, text="Recover selected claim", command=self.recover_selected_claim)
+        self.recover_claim_button.pack(side="left")
+        self.retry_claim_button = ttk.Button(self.claim_frame, text="Retry unchanged", command=self.retry_claim_recovery)
+        self.retry_claim_button.pack(side="left")
+        self.discard_claim_button = ttk.Button(self.claim_frame, text="Discard retry", command=self.discard_claim_retry)
+        self.discard_claim_button.pack(side="left")
         self.work_freshness = tk.StringVar(value="")
         self.work_freshness_label = ttk.Label(outer, textvariable=self.work_freshness)
         self.draft_frame = ttk.Frame(outer)
@@ -259,7 +272,7 @@ class OperatorApp:
         self.root.after(1000, self.freshness_tick)
         self.refresh()
 
-    def submit(self, operation, callback, *, answering=False, feedback=False, replying=False, sending=False):
+    def submit(self, operation, callback, *, answering=False, feedback=False, replying=False, sending=False, recovering=False):
         if self.busy:
             return
         self.busy = True
@@ -285,9 +298,11 @@ class OperatorApp:
                         raise RuntimeError("invalid reply receipt")
                 if sending and (type(result.get("id")) is not int or result["id"] <= 0 or ("audience_size" in result and (type(result["audience_size"]) is not int or result["audience_size"] <= 0)) or ("listener_presence" in result and result["listener_presence"] != "unknown")):
                     raise RuntimeError("invalid instruction receipt")
-                self.events.put((callback, result, None, answering, feedback, replying, sending))
+                if recovering and (type(result.get("id")) is not int or result["id"] != operation["id"] or result.get("released") is not True or ("resolved" in result and type(result["resolved"]) is not bool)):
+                    raise RuntimeError("invalid claim recovery receipt")
+                self.events.put((callback, result, None, answering, feedback, replying, sending, recovering))
             except Exception as exc:
-                self.events.put((callback, None, str(exc), answering, feedback, replying, sending))
+                self.events.put((callback, None, str(exc), answering, feedback, replying, sending, recovering))
             finally:
                 if client is not None:
                     client.close()
@@ -296,13 +311,13 @@ class OperatorApp:
     def process_events(self):
         try:
             while True:
-                callback, result, error, answering, feedback, replying, sending = self.events.get_nowait()
+                callback, result, error, answering, feedback, replying, sending, recovering = self.events.get_nowait()
                 self.busy = False
                 self.update_controls()
                 if error:
                     if answering:
                         self.unknown_id = self.current["id"]
-                    self.status.set(("Answer outcome may be unknown; check status before retrying: " if answering else "Feedback outcome may be unknown; retry unchanged: " if feedback else "Reply outcome may be unknown; retry unchanged: " if replying else "Instruction outcome may be unknown; retry unchanged: " if sending else "Request failed: ") + error)
+                    self.status.set(("Answer outcome may be unknown; check status before retrying: " if answering else "Feedback outcome may be unknown; retry unchanged: " if feedback else "Reply outcome may be unknown; retry unchanged: " if replying else "Instruction outcome may be unknown; retry unchanged: " if sending else "Claim recovery outcome may be unknown; retry unchanged: " if recovering else "Request failed: ") + error)
                 else:
                     callback(result)
                 self.update_controls()
@@ -319,6 +334,11 @@ class OperatorApp:
             self.compose_frame.pack_forget()
             if self.content.winfo_manager() != "pack":
                 self.content.pack(fill="both", expand=True, pady=8)
+        if self.mode == "claims":
+            if self.claim_frame.winfo_manager() != "pack":
+                self.claim_frame.pack(fill="x", before=self.content)
+        else:
+            self.claim_frame.pack_forget()
         if self.mode == "work":
             if self.work_frame.winfo_manager() != "pack":
                 self.work_frame.pack(fill="x", before=self.content)
@@ -363,7 +383,7 @@ class OperatorApp:
                 self.feedback_frame.pack(fill="x")
         else:
             self.feedback_frame.pack_forget()
-        locked = self.busy or self.unknown_id is not None or self.feedback_retry is not None or self.reply_retry is not None or self.compose_retry is not None
+        locked = self.busy or self.unknown_id is not None or self.feedback_retry is not None or self.reply_retry is not None or self.compose_retry is not None or self.claim_retry is not None
         for widget in (self.decisions_button, self.waiting_button, self.failures_button, self.drafts_button, self.agents_button, self.work_button, self.projects_button, self.compose_button, self.messages_button, self.sources_button, self.listbox, self.options, self.custom, self.feedback_note, self.search_query, self.search_button):
             widget.configure(state="disabled" if locked else "normal")
         self.refresh_button.configure(state="normal" if not locked and self.mode != "compose" else "disabled")
@@ -374,6 +394,12 @@ class OperatorApp:
         self.work_completed_button.configure(state="normal" if not locked and self.mode == "work" else "disabled")
         work_link = self.work_current.get("pending_decision") if self.work_current else None
         self.work_decision_button.configure(state="normal" if not locked and self.mode == "work" and type(work_link) is int and work_link > 0 else "disabled")
+        work_id = self.work_current.get("id") if self.work_current else None
+        self.work_claims_button.configure(state="normal" if not locked and self.mode == "work" and not self.work_independent and type(work_id) is int and work_id > 0 else "disabled")
+        active_claim = self.claim_current is not None and self.claim_current.get("state") == "active"
+        self.recover_claim_button.configure(state="normal" if not locked and self.mode == "claims" and active_claim else "disabled")
+        self.retry_claim_button.configure(state="normal" if not self.busy and self.claim_retry is not None else "disabled")
+        self.discard_claim_button.configure(state="normal" if not self.busy and self.claim_retry is not None else "disabled")
         self.project_toggle.configure(state="normal" if not locked and self.mode == "projects" else "disabled")
         for widget in (self.project_search_entry, self.project_search_button, self.project_clear_button):
             widget.configure(state="normal" if not locked and self.mode == "projects" else "disabled")
@@ -480,7 +506,7 @@ class OperatorApp:
             self.reply_drafts[(self.message_current.get("kind", "message"), self.message_current["id"])] = self.reply_text.get("1.0", "end-1c")
 
     def set_mode(self, mode):
-        if self.busy or self.unknown_id is not None or self.feedback_retry is not None or self.reply_retry is not None or self.compose_retry is not None:
+        if self.busy or self.unknown_id is not None or self.feedback_retry is not None or self.reply_retry is not None or self.compose_retry is not None or self.claim_retry is not None:
             return
         if self.mode != mode:
             self.save_reply_draft()
@@ -503,13 +529,14 @@ class OperatorApp:
             self.agent_page_loaded = False
             self.work_current = None
             self.work_page_loaded = False
+            self.claim_current = None
             self.offset = 0
             self.next_offset = None
             self.listbox.delete(0, "end")
             self.options.delete(0, "end")
             self.custom.delete(0, "end")
             self.show_detail("")
-            self.list_title.set({"decisions": "Pending decisions", "waiting": "Awaiting responses (not delivery failures)", "failures": "Reported delivery failures", "sources": "Source activity", "messages": "Retained messages", "projects": "Projects", "drafts": "Unsent decision drafts", "agents": "Agent reports", "work": "Work reports"}[mode])
+            self.list_title.set({"decisions": "Pending decisions", "waiting": "Awaiting responses (not delivery failures)", "failures": "Reported delivery failures", "sources": "Source activity", "messages": "Retained messages", "projects": "Projects", "drafts": "Unsent decision drafts", "agents": "Agent reports", "work": "Work reports", "claims": "Shared-work claims"}[mode])
             self.update_controls()
         if mode == "messages":
             if not self.message_query:
@@ -547,6 +574,16 @@ class OperatorApp:
         self.project_toggle.configure(text="Show active projects" if self.show_completed_projects else "Show completed projects")
         self.load_page(0)
 
+    def open_work_claims(self):
+        if self.busy or self.mode != "work" or self.work_independent or self.work_current is None:
+            return
+        work_id = self.work_current.get("id")
+        if type(work_id) is not int or work_id <= 0:
+            return
+        self.claims_work_id = work_id
+        self.claims_work_description = self.work_current.get("body") or ""
+        self.set_mode("claims")
+
     def toggle_work_kind(self):
         if self.busy or self.mode != "work":
             return
@@ -576,6 +613,43 @@ class OperatorApp:
                 self.listbox.insert("end", f'Decision #{item["id"]}: {item["draft"][:100]}')
             self.status.set("Session drafts; select one to inspect or explicitly discard")
             self.update_controls()
+            return
+        if self.mode == "claims":
+            work_id = self.claims_work_id
+            if type(work_id) is not int or work_id <= 0:
+                self.status.set("No shared work selected")
+                return
+            self.claim_current = None
+            self.current = None
+            self.items = []
+            self.next_offset = None
+            self.listbox.delete(0, "end")
+            self.options.delete(0, "end")
+            self.show_detail("")
+            def loaded_claims(result):
+                claims = result.get("claims")
+                next_after = result.get("next_after")
+                valid = (type(result.get("id")) is int and result["id"] == work_id
+                         and result.get("policy") in ("single", "multiple") and type(result.get("history_complete")) is bool
+                         and isinstance(claims, list) and len(claims) <= 100
+                         and result["history_complete"] is (result["policy"] == "multiple")
+                         and all(isinstance(c, dict) and isinstance(c.get("participant"), str) and bool(c["participant"])
+                                 and type(c.get("generation")) is int and c["generation"] > offset
+                                 and c.get("state") in ("active", "completed", "released", "recovered") for c in claims)
+                         and all(a["generation"] < b["generation"] for a, b in zip(claims, claims[1:]))
+                         and (next_after is None or (bool(claims) and type(next_after) is int and next_after == claims[-1]["generation"])))
+                if not valid:
+                    self.status.set("Invalid claim page; recovery unavailable")
+                    return
+                self.offset = offset
+                self.next_offset = next_after
+                self.items = claims
+                self.list_title.set(f'Claims for shared work #{work_id}')
+                for claim in claims:
+                    self.listbox.insert("end", f'{claim["participant"]!r} · generation {claim["generation"]} · {claim["state"]}')
+                completeness = "history retained; follow all pages" if result["history_complete"] else "earlier single-claim history unavailable"
+                self.status.set(f'{completeness}; pages are separate snapshots')
+            self.submit({"op": "work_claims_page", "id": work_id, "after": offset}, loaded_claims)
             return
         if self.mode == "work":
             self.work_page_loaded = False
@@ -724,14 +798,18 @@ class OperatorApp:
 
     def select(self, _event=None):
         selection = self.listbox.curselection()
-        if self.busy or self.unknown_id is not None or self.feedback_retry is not None or self.reply_retry is not None or not selection:
+        if self.busy or self.unknown_id is not None or self.feedback_retry is not None or self.reply_retry is not None or self.claim_retry is not None or not selection:
             return
         selected_item = self.items[selection[0]]
         if self.mode != "decisions":
             self.save_answer_draft()
             self.current = None
             self.options.delete(0, "end")
-            if self.mode == "work":
+            if self.mode == "claims":
+                self.claim_current = selected_item
+                self.show_detail(f'Shared work #{self.claims_work_id}\n\nWork: {self.claims_work_description}\n\nParticipant: {selected_item["participant"]!r}\nGeneration: {selected_item["generation"]}\nState: {selected_item["state"]}\n\nResult: {selected_item.get("result") if selected_item.get("result") is not None else "unreported"}')
+                self.status.set("Claim state is a snapshot; recovery targets this exact generation")
+            elif self.mode == "work":
                 self.work_current = selected_item
                 self.show_detail(work_detail(selected_item, self.work_independent))
                 self.refresh_work_freshness()
@@ -845,6 +923,56 @@ class OperatorApp:
         self.reply_text.delete("1.0", "end")
         self.reply_text.insert("1.0", self.reply_drafts.get(("project_report", report_id), ""))
         self.update_controls()
+
+    def recover_selected_claim(self):
+        if self.busy or self.claim_retry is not None or self.mode != "claims" or self.claim_current is None:
+            return
+        claim = self.claim_current
+        selection = self.listbox.curselection()
+        if (claim.get("state") != "active" or not selection or selection[0] >= len(self.items)
+                or self.items[selection[0]] is not claim):
+            self.status.set("Review the selected claim before recovery")
+            return
+        work_id = self.claims_work_id
+        participant, generation = claim["participant"], claim["generation"]
+        prompt = f'Recover participant {participant!r}, generation {generation}, on shared work #{work_id}? Recovery does not release other active claims. The item may resolve if its completion condition is met.'
+        if not messagebox.askyesno("Recover claim?", prompt, parent=self.root):
+            return
+        selection = self.listbox.curselection()
+        if (self.mode != "claims" or self.claims_work_id != work_id or self.claim_current is not claim
+                or not selection or selection[0] >= len(self.items) or self.items[selection[0]] is not claim):
+            self.status.set("Selection changed; review the claim again")
+            return
+        self.claim_retry = {"op": "recover_claim", "id": work_id, "participant": participant, "generation": generation, "identity": uuid.uuid4().hex}
+        self.retry_claim_recovery()
+
+    def retry_claim_recovery(self):
+        if self.claim_retry is None or self.busy:
+            return
+        def accepted(result):
+            self.claim_retry = None
+            self.claim_current = None
+            self.items = []
+            self.offset = 0
+            self.next_offset = None
+            self.listbox.delete(0, "end")
+            self.show_detail("")
+            self.status.set("Claim recovery accepted; item resolved" if result.get("resolved") is True else "Claim recovery accepted; refresh to inspect current state")
+        self.submit(self.claim_retry, accepted, recovering=True)
+
+    def discard_claim_retry(self):
+        if self.busy or self.claim_retry is None:
+            return
+        if messagebox.askyesno("Discard recovery retry?", "Recovery may already have been accepted. Discard the retry identity and refresh before further action?", parent=self.root):
+            self.claim_retry = None
+            self.claim_current = None
+            self.items = []
+            self.offset = 0
+            self.next_offset = None
+            self.listbox.delete(0, "end")
+            self.show_detail("")
+            self.status.set("Recovery outcome may be unknown; refresh claims before acting")
+            self.update_controls()
 
     def open_project_decision(self):
         if self.busy or self.mode != "projects" or self.project_current is None:
