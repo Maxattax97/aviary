@@ -3595,3 +3595,11 @@ broader platform and remote checks remain open.
 The integration suite now seeds legacy notices directly before exercising
 their retained reads and retries through the service. Strict Clippy still
 reports repository lints, including indexing and type-complexity diagnostics.
+
+### Configurable clarification shortcut (SYS-114 / T-123)
+
+`cargo test --locked configured_ --bin aviary` passed five contextual shortcut
+checks, including the configured clarification hint, action, old-key suppression,
+other-view isolation and preservation of an open draft. Live terminal and
+configuration restart checks for this addition remain unverified: socket creation
+failed with EPERM in this execution. T-123 remains OPEN.

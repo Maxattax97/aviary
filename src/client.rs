@@ -10689,7 +10689,7 @@ fn display<B: Backend>(screen: &mut Terminal<B>, view: &mut View) -> Result<()> 
     }
     if view.help {
         let help = format!("Mouse: drag across text; release copies the selection
-Decisions: h/l request; j/k or 1-9 choose; Enter confirms; {} Reply; C clarify; X supersede; {} workspace
+Decisions: h/l request; j/k or 1-9 choose; Enter confirms; {} Reply; {} clarify; X supersede; {} workspace
 {} filter decisions by maximum importance; 0-5 applies, a clears
 G inspect grouped requesters; each answer targets only the displayed request
 {} defer; U retry unconfirmed deferral; p importance; c context; o answer detail
@@ -10712,7 +10712,7 @@ Instruction: Enter sends; Ctrl-N newline; Ctrl-X editor; Ctrl-W transcribe; Shif
 Reply: Enter continues/confirms; Esc cancels
 Custom: Enter submits; Ctrl-X editor; Ctrl-W transcribe; Shift-arrows select; Ctrl-O suspends/resumes
 ? opens help outside text entry
-! inspection states; Ctrl-G opens help anywhere; Ctrl-C quits", view.keybindings.label("linked_reply"), view.keybindings.label("workspace"), view.keybindings.label("filter"), view.keybindings.label("defer"), view.keybindings.label("resurfacing"), view.keybindings.label("defer"), view.keybindings.label("compose"), view.keybindings.label("overview"), view.keybindings.label("search"), view.keybindings.label("history"), view.keybindings.label("lookup"));
+! inspection states; Ctrl-G opens help anywhere; Ctrl-C quits", view.keybindings.label("linked_reply"), view.keybindings.label("clarify"), view.keybindings.label("workspace"), view.keybindings.label("filter"), view.keybindings.label("defer"), view.keybindings.label("resurfacing"), view.keybindings.label("defer"), view.keybindings.label("compose"), view.keybindings.label("overview"), view.keybindings.label("search"), view.keybindings.label("history"), view.keybindings.label("lookup"));
         view.rendered = Some(draw_with_selection(
             screen,
             view.mouse_selection.clone(),
@@ -12924,8 +12924,9 @@ fn display_queue_at<B: Backend>(
             } else {
                 if view.current().is_some() && view.suspended_instruction.is_none() {
                     format!(
-                        "{} Reply · C clarify · X supersede · Tab · Enter · ?",
-                        view.keybindings.label("linked_reply")
+                        "{} Reply · {} clarify · X supersede · Tab · Enter · ?",
+                        view.keybindings.label("linked_reply"),
+                        view.keybindings.label("clarify")
                     )
                 } else {
                     "Tab focus · ↑↓ · Enter confirms · ?".to_owned()
@@ -14478,6 +14479,46 @@ mod tests {
             .as_ref()
             .is_some_and(|c| c.reply_to == Some(9)));
         assert_eq!(view.keybindings.label("linked_reply"), "F10");
+        Ok(())
+    }
+
+    #[test]
+    fn configured_clarify_is_contextual_and_preserves_draft() -> Result<()> {
+        let mut view = View::new();
+        view.keybindings = serde_json::from_value(serde_json::json!({"clarify":"F10"}))?;
+        view.update_request_page(RequestPage {
+            requests: vec![request(None, 0)],
+            next_offset: None,
+            newest_id: None,
+        });
+        let mut screen = ratatui::Terminal::new(ratatui::backend::TestBackend::new(100, 24))?;
+        display_queue_at(&mut screen, &mut view, Some(100))?;
+        let rendered: String = screen
+            .backend()
+            .buffer()
+            .content
+            .iter()
+            .map(|c| c.symbol())
+            .collect();
+        assert!(rendered.contains("F10 clarify"));
+        assert!(matches!(view.key(key(KeyCode::Char('C'))), Action::None));
+        view.key(key(KeyCode::F(10)));
+        assert!(view.composer.as_ref().is_some_and(|c| c.clarification));
+        view.key(key(KeyCode::Char('x')));
+        let fields = view
+            .composer
+            .as_ref()
+            .expect("clarification draft")
+            .fields
+            .clone();
+        view.key(key(KeyCode::F(10)));
+        assert_eq!(
+            view.composer.as_ref().expect("clarification draft").fields,
+            fields
+        );
+        view.composer = None;
+        view.notice_view = true;
+        assert!(matches!(view.key(key(KeyCode::F(10))), Action::None));
         Ok(())
     }
 

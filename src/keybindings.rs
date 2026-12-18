@@ -17,6 +17,7 @@ pub struct KeyBindings {
     search: Option<String>,
     resurfacing: Option<String>,
     linked_reply: Option<String>,
+    clarify: Option<String>,
     defer: Option<String>,
     dismiss: Option<String>,
     inbox_reply: Option<String>,
@@ -80,7 +81,7 @@ impl KeyBindings {
         Ok(config)
     }
 
-    fn entries(&self) -> [(&'static str, Option<&String>); 18] {
+    fn entries(&self) -> [(&'static str, Option<&String>); 19] {
         [
             ("inbox", self.inbox.as_ref()),
             ("notices", self.notices.as_ref()),
@@ -92,6 +93,7 @@ impl KeyBindings {
             ("search", self.search.as_ref()),
             ("resurfacing", self.resurfacing.as_ref()),
             ("linked_reply", self.linked_reply.as_ref()),
+            ("clarify", self.clarify.as_ref()),
             ("defer", self.defer.as_ref()),
             ("dismiss", self.dismiss.as_ref()),
             ("inbox_reply", self.inbox_reply.as_ref()),
@@ -115,6 +117,7 @@ impl KeyBindings {
             "search" => self.search.as_deref().unwrap_or("/"),
             "resurfacing" => self.resurfacing.as_deref().unwrap_or("r"),
             "linked_reply" => self.linked_reply.as_deref().unwrap_or("f"),
+            "clarify" => self.clarify.as_deref().unwrap_or("C"),
             "defer" => self.defer.as_deref().unwrap_or("d"),
             "dismiss" => self.dismiss.as_deref().unwrap_or("d"),
             "inbox_reply" => self.inbox_reply.as_deref().unwrap_or("r"),
@@ -141,6 +144,7 @@ impl KeyBindings {
             if (action == "resurfacing" && !decision_view)
                 || (action == "filter" && (!decision_view || resurfacing))
                 || (action == "linked_reply" && inbox_view)
+                || (action == "clarify" && !decision_view)
                 || (action == "defer" && !decision_view)
                 || (action == "dismiss" && (decision_view || inbox_view))
                 || (action == "workspace" && !(decision_view || inbox_view))
@@ -166,6 +170,7 @@ impl KeyBindings {
                 "search" => '/',
                 "resurfacing" => 'r',
                 "linked_reply" => 'f',
+                "clarify" => 'C',
                 "defer" | "dismiss" => 'd',
                 "inbox_reply" => 'r',
                 "inbox_handle" => 'D',

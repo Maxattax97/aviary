@@ -1421,3 +1421,8 @@ reports while preserving decision and legacy notice links. Retained message
 history supports correlated replies. Delivery rejection reports have a
 dedicated read view, and the legacy notice operation recovers committed
 identities while rejecting first-time submissions.
+
+For SYS-114 and SYS-111, the optional `clarify` function-key binding replaces
+`C` in the decision view. The queue hint and help show the selected key;
+text editors and other views retain their existing input behavior. Configured
+keys share the existing uniqueness validation.
