@@ -29,7 +29,7 @@ def main() -> None:
             check=True,
         )
         output = json.loads(result.stdout)
-        assert output["answer"] == {"type": "suggested", "index": 1, "value": "Yes"}
+        assert output["answer"] == {"type": "suggested", "index": 1, "value": "Agent-a starts the release check"}
         assert all(
             isinstance(output[field], int)
             for field in ("decision_id", "message_id", "reply_id")

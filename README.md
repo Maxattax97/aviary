@@ -44,10 +44,10 @@ Use an address assigned to the host and a trusted network. Keep the service runn
 
 ## Ask for a decision
 
-In another terminal, submit a request. Choose a new deployment-wide `identity` for each new submission; the recommendation is a zero-based index.
+In another terminal, submit a request. Choose a new deployment-wide `identity` for each new submission; the recommendation is a zero-based index. Name who will take each action. Use a custom answer for other directions.
 
 ```sh
-./target/debug/aviary call 127.0.0.1:7432 '{"op":"submit","request":{"identity":"example-decision-1","agent":"agent-1","question":"Proceed?","options":["No","Yes"],"recommendation":1,"reason":"Checks passed"}}'
+./target/debug/aviary call 127.0.0.1:7432 '{"op":"submit","request":{"identity":"example-decision-1","agent":"agent-1","question":"Should agent-1 publish the report?","options":["Agent-1 holds the report until the operator reviews it","Agent-1 publishes the report"],"recommendation":1,"reason":"Checks passed"}}'
 ./target/debug/aviary tui 127.0.0.1:7432
 ```
 

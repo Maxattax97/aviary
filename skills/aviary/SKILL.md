@@ -46,25 +46,29 @@ service; participant labels and structured markers do not authenticate anyone.
 A decision may include a nonempty `reason` as agent context even when it has no recommendation. If you provide a `recommendation`, also provide a nonempty `reason` explaining it; the index must identify an existing option. The operator can inspect standalone reason/context in full decision details.
 
 When authoring a decision, name the actor in the question and in each choice:
-say which action the operator, a named person, or a named agent would take.
-Avoid ambiguous first- or second-person wording such as “I will proceed” or
-“you should retry.” Keep the recommended choice explicit too. For example,
-ask “Should agent-a rerun the checks?” with choices “Agent-a reruns the checks”
-and “Operator reviews the results first”; either choice can be recommended with
-a reason. An operator can instead enter a custom answer such as “Agent-a reruns
-the integration checks only.” This guides new agent-authored text; preserve
-submitted questions, choices, and operator answers exactly as received.
+each offered choice must say who will do what. For a pause, name the work
+being paused and, when known, what would let it resume. Omit generic choices
+such as “Yes,” “No,” “Revise the plan,” or “Other.” Offer only the concrete
+directions available, even if that leaves one or zero suggested options.
+The built-in custom answer lets the operator supply a different direction.
+
+For example, ask “What should agent-a do with the release checks?” Offer
+“Agent-a reruns the release checks now” or “Agent-a pauses release checks
+until the operator reviews the failure log.” A custom answer could say
+“Agent-a reruns the integration checks only.” Apply this guidance to new
+requests and revision proposals. Preserve submitted questions, choices, and
+operator answers exactly as received.
 
 Pending decisions have importance 0–5 (default 0). Higher importance appears first; items of equal importance retain their queue order. The operator can change importance, and deferral keeps a decision pending while moving it to the bottom of its importance group. Post informational updates on the work record. For an action on a managed project, use `submit_project_decision` with the project ID and the usual decision request. A project blocker can have both a work update and a linked decision.
 
-Suggest importance based on consequences and blocked work, not urgency alone. As an example, 0 can suit routine review, 2 ordinary follow-up, 4 consequential blocked work, and 5 a critical blocker; these are guidance, not a mapping from any external ticket system. The operator's override takes precedence. Offer actions the operator can actually choose. For a successful check, choices might be “Accept the successful check” or “Request another run”; report a discovered failure plainly and allow custom text to describe it rather than hiding it or offering only “not tested.” Put a preferred option in the structured `recommendation` field with its `reason`, rather than adding recommendation markers to option text. A default selection is never a submission.
+Suggest importance based on consequences and blocked work, not urgency alone. As an example, 0 can suit routine review, 2 ordinary follow-up, 4 consequential blocked work, and 5 a critical blocker; these are guidance, not a mapping from any external ticket system. The operator's override takes precedence. Report discovered failures plainly so the operator can choose a concrete response. Put a preferred option in the structured `recommendation` field with its `reason`, rather than adding recommendation markers to option text. A default selection is never a submission.
 
 ## Submit and retrieve a decision
 
 Give every new submission a fresh deployment-wide `identity`; retain it with the exact content. If the result is unknown after timeout or disconnect, retry the same operation with the same identity and content. An identical retry returns the original ID; changed content with that identity fails. Set `AVIARY_ADDR`, `AVIARY_KEY`, and `AVIARY_AGENT` for these examples.
 
 ```sh
-request=$(python3 -c 'import json,os; agent=os.environ["AVIARY_AGENT"]; print(json.dumps({"op":"submit","request":{"identity":os.environ["AVIARY_KEY"],"agent":agent,"question":f"Should {agent} publish the report?","options":[f"{agent} waits for operator review",f"{agent} publishes the report"],"importance":4,"recommendation":1,"reason":"The report checks passed"}}))')
+request=$(python3 -c 'import json,os; agent=os.environ["AVIARY_AGENT"]; print(json.dumps({"op":"submit","request":{"identity":os.environ["AVIARY_KEY"],"agent":agent,"question":f"Should {agent} publish the report?","options":[f"{agent} holds the report unpublished until the operator reviews it",f"{agent} publishes the report"],"importance":4,"recommendation":1,"reason":"The report checks passed"}}))')
 accepted=$(aviary call "$AVIARY_ADDR" "$request")
 printf '%s\n' "$accepted"
 id=$(printf '%s' "$accepted" | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])')

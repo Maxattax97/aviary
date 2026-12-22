@@ -3525,6 +3525,16 @@ confirmation assertion on both the predecessor and current builds, before
 its group messaging step. The isolated composer and portable skill checks
 above cover that workflow for T-093.
 
+### Actionable decision choices (2026-12-21)
+
+After operator feedback in inbox #137, the skill and request examples use
+concrete actions and allow explicit pauses. The operator can enter a custom
+answer for another direction. `cargo build --locked`,
+`tests/skill_smoke.py`, and `tests/cli_reference.py` passed locally.
+The checks verify the exact example choices, structured recommendation,
+and suggested and custom answer round trips. This is authoring guidance.
+Previously submitted choices and the protocol are unchanged.
+
 ### Explicit agent notice priority guidance (2026-12-15)
 
 The bundled skill and CLI reference examples now submit ordinary notices

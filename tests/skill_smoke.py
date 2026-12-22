@@ -73,7 +73,10 @@ def run_examples(directory: str, skill: str) -> None:
         assert decision[1]["answer"] is None
         authored = service.call({"op": "operator_record_snapshot", "kind": "decision", "id": decision[0]["id"]})["record"]["request"]
         assert authored["question"] == "Should agent-a publish the report?"
-        assert authored["options"] == ["agent-a waits for operator review", "agent-a publishes the report"]
+        assert authored["options"] == [
+            "agent-a holds the report unpublished until the operator reviews it",
+            "agent-a publishes the report",
+        ]
         assert authored["recommendation"] == 1 and authored["reason"] == "The report checks passed"
         custom = "Operator asks agent-a to publish only the summary."
         service.call({"op": "answer_custom", "id": decision[0]["id"], "value": custom})
