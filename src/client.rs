@@ -12632,30 +12632,56 @@ Custom: Enter submits; Ctrl-X editor; Ctrl-W transcribe; Shift-arrows select; Ct
     render(screen, view, &output)
 }
 
-// Preserve every printable scalar while wrapping to the available terminal cells.
+// Keep source character offsets for scroll anchors, styles, and the editor.
 fn wrap_visible(text: &str, width: usize) -> Vec<(String, usize)> {
+    wrap_detail(text, width, 0)
+}
+
+// Prefer breaking before a word in read-only prose. A long token still
+// breaks at grapheme boundaries. The editable tail keeps cell-based wrapping.
+fn wrap_detail(text: &str, width: usize, word_wrap_before: usize) -> Vec<(String, usize)> {
     let mut lines = Vec::new();
     let mut line = String::new();
     let mut used = 0;
     let mut start = 0;
     let mut offset = 0;
+    let mut boundary = None;
+    let mut seen_word = false;
+    let mut after_space = false;
     for grapheme in text.graphemes(true) {
         if grapheme == "\n" {
             lines.push((std::mem::take(&mut line), start));
             used = 0;
             offset += 1;
             start = offset;
+            boundary = None;
+            seen_word = false;
+            after_space = false;
             continue;
         }
+        let space = grapheme.chars().all(char::is_whitespace);
+        if offset < word_wrap_before && !space && seen_word && after_space {
+            boundary = Some((line.len(), used, offset));
+        }
         let cells = UnicodeWidthStr::width(grapheme);
-        if used + cells > width && !line.is_empty() {
-            lines.push((std::mem::take(&mut line), start));
-            used = 0;
-            start = offset;
+        if used + cells > width {
+            if let Some((byte, prefix_width, next_start)) = boundary.take() {
+                let rest = line.split_off(byte);
+                lines.push((std::mem::replace(&mut line, rest), start));
+                used -= prefix_width;
+                start = next_start;
+            }
+            if used + cells > width && !line.is_empty() {
+                lines.push((std::mem::take(&mut line), start));
+                used = 0;
+                start = offset;
+            }
         }
         line.push_str(grapheme);
         used += cells;
         offset += grapheme.chars().count();
+        seen_word |= !space;
+        after_space = space;
     }
     lines.push((line, start));
     lines
@@ -12675,6 +12701,31 @@ fn append_property(text: &mut String, labels: &mut Vec<(usize, usize)>, label: &
     text.push(' ');
     text.push_str(value);
     text.push('\n');
+}
+
+fn append_decision_section(
+    text: &mut String,
+    labels: &mut Vec<(usize, usize)>,
+    label: &str,
+    value: &str,
+) {
+    // Keep the source layout stable across pane resizes so scroll offsets
+    // still identify the same text.
+    const INLINE_SECTION_WIDTH: usize = 48;
+    let block = value.contains('\n')
+        || label.len() + 1 + UnicodeWidthStr::width(value) > INLINE_SECTION_WIDTH;
+    if block && !text.ends_with("\n\n") {
+        text.push('\n');
+    }
+    let start = text.chars().count();
+    text.push_str(label);
+    labels.push((start, start + label.len()));
+    text.push(if block { '\n' } else { ' ' });
+    text.push_str(value);
+    text.push('\n');
+    if block {
+        text.push('\n');
+    }
 }
 
 // Queue contents remain bounded to the current backend page. Page transitions
@@ -12699,6 +12750,7 @@ fn display_queue_at<B: Backend>(
     };
     let mut selected_option_range = None;
     let mut custom_cursor_offset = None;
+    let mut decision_editor_start = usize::MAX;
     let mut custom_selection_ranges = Vec::new();
     let mut property_labels = Vec::new();
     let (title, list_title, detail_title, rows, selected, more, loaded, detail) = if view.inbox_view
@@ -12885,22 +12937,41 @@ fn display_queue_at<B: Backend>(
                     );
                 }
                 if let Some(explanation) = &r.explanation {
-                    text.push_str(&format!("Explanation: {}\n", safe_multiline(explanation)));
+                    append_decision_section(
+                        &mut text,
+                        &mut property_labels,
+                        "Explanation:",
+                        &safe_multiline(explanation),
+                    );
                 }
                 if let Some(context) = &r.context {
-                    text.push_str(&format!("Context: {}\n", safe_multiline(context)));
+                    append_decision_section(
+                        &mut text,
+                        &mut property_labels,
+                        "Context:",
+                        &safe_multiline(context),
+                    );
                 }
                 if let Some(detail) = &r.action_detail {
-                    text.push_str(&format!(
-                        "Action details (escaped): {}\n",
-                        detail.escape_debug()
-                    ));
+                    append_decision_section(
+                        &mut text,
+                        &mut property_labels,
+                        "Action details (escaped):",
+                        &detail.escape_debug().to_string(),
+                    );
                 }
-                if r.recommendation.is_some() {
-                    text.push_str(&format!(
-                        "Recommendation reason: {}\n",
-                        safe_multiline(r.reason.as_deref().unwrap_or(""))
-                    ));
+                if let Some(reason) = &r.reason {
+                    let label = if r.recommendation.is_some() {
+                        "Recommendation reason:"
+                    } else {
+                        "Agent reason/context:"
+                    };
+                    append_decision_section(
+                        &mut text,
+                        &mut property_labels,
+                        label,
+                        &safe_multiline(reason),
+                    );
                 }
                 text.push_str("Answers:\n");
                 for (position, index) in view.choices().iter().enumerate() {
@@ -12936,6 +13007,7 @@ fn display_queue_at<B: Backend>(
                     view.choices().len() + 1
                 ));
                 if view.editing {
+                    decision_editor_start = custom_start;
                     text.push_str(": ");
                     let (preview, offset, selected) = preview_at_cursor(
                         &view.custom,
@@ -13216,7 +13288,11 @@ fn display_queue_at<B: Backend>(
             let inner_width = usize::from(panes[1].width.saturating_sub(2)).max(1);
             let inner_height = usize::from(panes[1].height.saturating_sub(2)).max(1);
             view.detail_page_step.set(inner_height);
-            let lines = wrap_visible(&detail, inner_width);
+            let lines = if view.inbox_view || view.notice_view {
+                wrap_visible(&detail, inner_width)
+            } else {
+                wrap_detail(&detail, inner_width, decision_editor_start)
+            };
             let max_scroll = lines.len().saturating_sub(inner_height);
             let (saved_scroll, saved_anchor) = if view.inbox_view {
                 (&view.inbox_scroll, &view.inbox_anchor)
@@ -17632,6 +17708,29 @@ mod tests {
     }
 
     #[test]
+    fn decision_prose_wraps_words_and_keeps_source_offsets() {
+        let text = "  - alpha beta 鳥\n\n  run-me";
+        let lines = wrap_detail(text, 12, usize::MAX);
+        assert_eq!(
+            lines,
+            vec![
+                ("  - alpha ".into(), 0),
+                ("beta 鳥".into(), 10),
+                (String::new(), 17),
+                ("  run-me".into(), 18),
+            ]
+        );
+        assert_eq!(
+            wrap_detail("  exact draft", 8, 0),
+            vec![("  exact ".into(), 0), ("draft".into(), 8)]
+        );
+        assert_eq!(
+            wrap_detail("a longtoken", 5, usize::MAX),
+            vec![("a ".into(), 0), ("longt".into(), 2), ("oken".into(), 7)]
+        );
+    }
+
+    #[test]
     fn decision_paragraphs_preserve_lines_and_resize_anchor() -> Result<()> {
         use ratatui::backend::TestBackend;
         let mut item = request(None, 1);
@@ -17659,6 +17758,7 @@ mod tests {
                 .expect("fixture text visible")
         };
         assert_eq!(row_for("Second line"), row_for("Question: First line") + 1);
+        assert_eq!(row_for("Paragraph one"), row_for("Explanation:") + 1);
         assert_eq!(row_for("- first bullet"), row_for("Paragraph one") + 2);
         assert_eq!(row_for("- second bullet"), row_for("- first bullet") + 1);
         assert!(rows.iter().all(|row| !row.contains('\u{1b}')));

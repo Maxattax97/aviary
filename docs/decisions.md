@@ -708,6 +708,17 @@ continue to wrap in the existing detail pane; supplied text is never used to
 determine which spans receive label emphasis. The design does not claim
 physical-terminal or representative-operator acceptance.
 
+## Readable decision prose (operator decisions #54 and message #218)
+
+In the Decisions pane, display long or multiline explanation, context,
+reason, and escaped action details as separate sections. Short fields can
+share their heading line. Prefer whitespace boundaries for terminal word
+wrapping, and split a token that exceeds the pane width at a grapheme
+boundary. Keep source character offsets for the resize anchor and selected
+answer styling. Use cell wrapping for the editable custom answer to match
+its cursor and selection. These are presentation rules for SYS-064 and
+SYS-136. Stored text and decision actions use the existing contract.
+
 ## Build identity (2026-12-05)
 
 The executable embeds its package version and, when supplied by its builder, a

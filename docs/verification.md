@@ -3525,6 +3525,21 @@ confirmation assertion on both the predecessor and current builds, before
 its group messaging step. The isolated composer and portable skill checks
 above cover that workflow for T-093.
 
+### Readable decision prose (SYS-064, SYS-136 / T-145)
+
+The first ergonomics increment from decision #54 separates long content
+in the Decisions pane. An isolated PTY walkthrough at 100 and 40 columns
+observed separate headings, whole-word wrapping, and preserved list and
+command indentation. The Rust binary suite passed 198 tests, covering word
+and grapheme wrapping, offsets, resizing, cursor and answer selection.
+`tests/decision_suggestions_workflow.py`, `tests/decision_slice.py` and
+`tests/action_detail_terminal.py` passed locally. The last test now waits
+for the selected detail after answering before checking that the prior
+command disappeared. The wider attention and draft-navigation smoke
+scripts reached retired Notices and Inbox behavior respectively. This
+increment does not establish operator acceptance or cover Projects and
+History rendering.
+
 ### Actionable decision choices (2026-12-21)
 
 After operator feedback in inbox #137, the skill and request examples use

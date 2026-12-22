@@ -21,7 +21,9 @@ def main():
             terminal.expect("Approve action?")
             terminal.send("\r")
             service.wait_for(lambda: service.call({"op": "get", "id": first})["answer"] is not None, "decision answer")
-            screen = terminal.expect("Plain question?")
+            # The list already contains the second question before the answer
+            # refresh. Wait for its selected detail before checking its fields.
+            screen = terminal.expect("Question: Plain question?")
             assert b"Action details (escaped)" not in screen and detail.encode() not in screen
             assert service.call({"op": "get", "id": second})["answer"] is None
             terminal.send("\r")
