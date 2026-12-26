@@ -155,6 +155,10 @@ See the [notice retirement disposition](requirements.md#notice-retirement-dispos
 - **US-127 [V1]** As an agent responsible for a managed project, I want to know when to update its record and report progress, so the operator and the next owner have current context.
 - **US-128 [V1]** As an operator reading a split queue, I want to cycle through records from the detail pane with the same end-to-end wrapping as the list, so I can keep reading without switching focus.
 
+- **US-131 [V1]** As an agent supervisor, I want a native CLI to wake only for durable addressed inbox work, so direct and group messages survive restart without scheduled prompts or a harness-specific bridge.
+- **US-132 [V1]** As the agent responsible for an outstanding request, I want to register decision and reply IDs, including decisions submitted under a delegated requester label, so I can reconcile answers, deferrals, supersessions and replies when I resume.
+- **US-133 [V1]** As an agent about to dispatch an external effect, I want to drain concurrent inbox directives and record cancellations and effects, so I can hold canceled or uncertain work and avoid duplicate execution after replay.
+
 ## Decisions and boundaries carried forward
 
 - The product is a standalone, model- and orchestration-agnostic Rust system. Agents can participate from any harness or orchestrator using Aviary's documented interface.

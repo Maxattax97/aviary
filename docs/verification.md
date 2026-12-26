@@ -3801,3 +3801,23 @@ The test uses no real socket, service, database, gateway, process boundary or
 subscription and does not test resumption, revocation, credential lifecycle,
 production policy or remote operation. It is feasibility evidence only, not
 acceptance of SYS-034, SYS-035 or SYS-037.
+
+## Native agent coordination verification plan
+
+- **T-170:** Use disposable stores and direct, group and unrelated messages.
+  Confirm a single durable batch reservation even for concurrent waits. A
+  new store with the same address cannot advance the existing cursor.
+- **T-171:** Interrupt after reservation and after commit but before receiving
+  acknowledgment. Inspect pending, record handling receipts and acknowledge
+  the entire reserved batch. Retry the same acknowledgment and reopen.
+- **T-172:** Exercise explicit decision and reply registration, including a
+  different requester label. Compare durable answer, deferral, supersession
+  and reply data with direct reads, across repeats and restarts.
+- **T-173:** Cancel a tracked item before and after it has an outcome awaiting
+  processing. Check inbox drain and preflight holds before dispatch. Restart
+  with a recorded or uncertain effect and verify that the consumer reconciles
+  it before acting again.
+- **T-174:** Follow the bundled guide from a fresh agent. Wait at an isolated
+  endpoint, observe optional listener presence, then verify retained receipts
+  independently. Interrupt the service. Verify event-driven reconnect,
+  durable replay, no idle model prompts and a full CLI lifecycle.

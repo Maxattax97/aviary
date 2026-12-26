@@ -232,3 +232,12 @@ V1-11, P-14.4, P-16.4 and L-20.3 are retired. Earlier evidence remains in
 | P-18.3 | P1 | P-11.3, P-18.1 | V1 | Send a linked reply to the author of a work report | SYS-159 / T-168 | Authored project result reply and retained link exercised locally through restart. Broader acceptance OPEN. |
 | P-18.4 | P1 | P-18.1, P-18.2, P-18.3, V1-24, V1-25, P-17.9 | V1 | Cut over clients and guidance to work reports and retire the Notices queue with legacy history and retry recovery | SYS-158 / T-167 | Legacy receipt recovery, retirement error, history and separate delivery failure view exercised locally. Broader acceptance OPEN. |
 | P-18.5 | P1 | P-18.2, V1-24, V1-25, P-17.10 | V1 | Retire the operator Inbox and keep retained message lookup, correlated replies and agent inbox delivery | SYS-160 / T-169 | Operator queue cutover, retained message reply and agent delivery exercised locally. Broader acceptance OPEN. |
+
+## Native agent coordination delivery
+
+| ID | Priority | Depends on | Work | Trace |
+|---|---|---|---|---|
+| P-19.1 | P0 | P-10.2, P-11.1 | Store identity and durable participant inbox batch lifecycle, including native commands and unchanged acknowledgment retry | SYS-161–162 / T-170–171 |
+| P-19.2 | P0 | P-19.1, P-11.3 | Durable decision and requested-reply registration, event reconciliation, and delegated requester labels | SYS-163 / T-172 |
+| P-19.3 | P0 | P-19.2 | Cancellation precedence, inbox drain before effect, and retained effect reconciliation | SYS-164 / T-173 |
+| P-19.4 | P0 | P-19.1, P-19.2, P-19.3, V1-14 | Reconnect and portable agent workflow including skill, Chief contract review, and real CLI walkthrough | SYS-165 / T-174 |

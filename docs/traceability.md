@@ -169,6 +169,12 @@
 | SYS-159 | US-107, US-129 | V1 | T-168 | P-18.3 | Authored project result reply and retained link exercised locally through restart. Broader acceptance OPEN. |
 | SYS-160 | US-130 | V1 | T-169 | P-18.5 | Operator queue cutover, retained message reply and agent delivery exercised locally. Broader acceptance OPEN. |
 
+| SYS-161 | US-131, US-103, US-053 | V1 | T-170 | P-19.1 | Planned |
+| SYS-162 | US-131, US-133, US-053 | V1 | T-171 | P-19.1 | Planned |
+| SYS-163 | US-132, US-016, US-022, US-053 | V1 | T-172 | P-19.2 | Planned |
+| SYS-164 | US-133, US-132 | V1 | T-173 | P-19.3 | Planned |
+| SYS-165 | US-131, US-132, US-133, US-053 | V1 | T-174 | P-19.4 | Planned |
+
 ## Stories to requirements
 
 Every active story traces to at least one requirement. Requirements inherited from earlier work can support later releases without changing their existing release assignment.
@@ -279,6 +285,10 @@ Every active story traces to at least one requirement. Requirements inherited fr
 | US-128 | V1 | SYS-155 |
 | US-129 | V1 | SYS-145, SYS-156, SYS-157, SYS-158, SYS-159 |
 | US-130 | V1 | SYS-160 |
+
+| US-131 | V1 | SYS-161, SYS-162, SYS-165 |
+| US-132 | V1 | SYS-163, SYS-164, SYS-165 |
+| US-133 | V1 | SYS-162, SYS-164, SYS-165 |
 
 ## Historical integration evidence
 

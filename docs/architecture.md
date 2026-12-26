@@ -252,3 +252,21 @@ values rather than a revision, so an intervening change restored to identical
 values is not detected. Existing `update_project` remains unconditional and
 older services reject the new operation. It has no retry identity: an unknown
 outcome requires reconciliation, and a delayed request can still complete.
+
+## Native agent coordination
+
+One participant stream in each Aviary store has an acknowledged inbox
+position, pending batch, and durable track registrations. The service
+allocates batches in one write transaction and publishes JSON only after
+commit. The CLI uses a stable store ID and holds one change subscription
+per supervised wait. Change hints trigger durable reconciliation. A
+deployment can optionally announce listener presence or connect the
+JSON result to a chat or terminal supervisor. The supervisor owns prompt
+delivery and task execution. A stable batch ID distinguishes a new wake,
+explicit replay, and uncertain delivery after a process failure.
+
+The agent drains addressed inbox work before dispatch. Typed cancellations
+are durable. A free-text directive remains a message for the agent to
+interpret. Before effects, the CLI exposes retained decision/reply status
+and outstanding inbox work so the harness can hold conflicts. An effect
+whose outcome is unknown requires reconciliation with its external target.

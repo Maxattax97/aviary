@@ -1671,3 +1671,25 @@ The V3 candidate has a separate in-memory Python TLS identity experiment for
 feasibility. It is not connected to the service and selects no production
 transport or authorization policy. Its results do not close the gateway,
 principal binding, credential lifecycle or security-review gates.
+
+## Agent workflow stream and effects (CLI coordination goal)
+
+Use one store-backed stream per participant, with an explicit expected store
+ID on stream operations. Before returning a new batch, commit its identity,
+delivery description, and cursor boundary. Read status and replay pending
+explicitly after uncertain notification. A second wait observes pending
+work without emitting a new wake. This replaces the portable persistence,
+fencing and rearm responsibilities in Chief's `inbox.py`; the caller
+continues to manage optional Herdr routing and model prompt admission.
+Persist stable acknowledgment receipts. Inbox work keeps its existing
+per-recipient handled state, which must be recorded before checkpoint.
+
+Track decision and request IDs explicitly. A requester label differs from
+the stream owner for delegated work. Use authoritative decision and reply
+records and their durable event sequence for reconciliation. The legacy
+`decision_events` operation retains its deferral-only contract. Terminal
+resolution takes precedence over obsolete pending deferral state. A later
+typed cancellation remains in force through resolution. The agent interprets
+concurrent free-text directives before dispatch and checks for previously
+recorded effects. No database receipt guarantees exactly-once effects in an
+external program.
