@@ -416,6 +416,10 @@ pub async fn serve(database_path: &str, address: &str, ready: bool) -> Result<()
             &request.operation,
             Operation::Submit { .. }
                 | Operation::SubmitProjectDecision { .. }
+                | Operation::AgentWorkflow {
+                    action: crate::protocol::AgentWorkflowAction::Track { .. },
+                    ..
+                }
                 | Operation::PublishCapabilities { .. }
                 | Operation::DelegateWork { .. }
                 | Operation::RespondDelegation { .. }

@@ -1693,3 +1693,13 @@ typed cancellation remains in force through resolution. The agent interprets
 concurrent free-text directives before dispatch and checks for previously
 recorded effects. No database receipt guarantees exactly-once effects in an
 external program.
+
+Coalesce an addressed response or superseding message with its active
+track when reserving that inbox item. The one batch checks its message
+handling receipt and advances both checkpoints. Deliver a tracked
+transition without an addressed message independently of the inbox cursor.
+Record deferral progress by event ID and terminal progress by original
+request ID. Read current outcomes at reservation, so registration after
+an answer or reply still recovers it. This keeps old deferral consumers
+compatible and works even for terminal outcomes recorded before timeline
+transitions existed.

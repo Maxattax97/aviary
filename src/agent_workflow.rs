@@ -7,7 +7,7 @@ use serde_json::Value;
 use crate::{
     error::{AppError, Result},
     network,
-    protocol::{AgentWorkflowAction, Operation},
+    protocol::{AgentTrackKind, AgentWorkflowAction, Operation},
 };
 
 #[derive(Subcommand)]
@@ -29,6 +29,17 @@ pub(crate) enum Command {
         #[arg(long)]
         announce_presence: bool,
     },
+    /// Register a decision or the ID of a message requesting a reply.
+    Track {
+        #[arg(value_enum)]
+        target: AgentTrackKind,
+        id: i64,
+    },
+    /// Inspect registered decisions and replies, including delegated requesters.
+    Tracks {
+        #[arg(long, default_value_t = 0)]
+        offset: usize,
+    },
     /// Acknowledge an entire handled batch, retrying by the same batch ID.
     Ack { batch: i64 },
 }
@@ -48,6 +59,8 @@ pub(crate) async fn run(
         Command::Init { after } => AgentWorkflowAction::Init { after },
         Command::Status => AgentWorkflowAction::Status,
         Command::Pending => AgentWorkflowAction::Pending,
+        Command::Track { target, id } => AgentWorkflowAction::Track { target, id },
+        Command::Tracks { offset } => AgentWorkflowAction::Tracks { offset },
         Command::Ack { batch } => AgentWorkflowAction::Ack { batch },
         Command::Wait { announce_presence } => {
             let operation = Operation::AgentWorkflow {
@@ -96,7 +109,9 @@ async fn wait(
                 .await
                 .map_err(|_| AppError::Task("change subscription closed".into()))?;
         }
-        match network::call(address, reserve).await {
+        // A daemon can disappear after the request was written. Bound this
+        // attempt so a re-armed subscription can reconcile promptly.
+        match network::call_with_timeout(address, reserve, 2_000).await {
             Ok(value) => match value.get("state").and_then(Value::as_str) {
                 Some("new" | "pending") => return Ok(value),
                 Some("idle") => {}

@@ -27,6 +27,9 @@ copy per deployment.
 | `init --after ID` | Create a stream starting after the last processed inbox ID. Default is zero. An identical init is safe. A different initial position conflicts. |
 | `wait [--announce-presence]` | Subscribe and reconcile. On new addressed work, persist and return `state:"new"` with the batch ID, cursor, through ID and message items. A second waiter that finds a pending batch returns `state:"pending"` and its ID without a second wake. Reconnect on transient loss. |
 | `status` | Read the durable cursor and pending batch ID. |
+| `track decision ID` | Idempotently register a retained decision ID. Returns its original requester, which can be a delegated participant label. |
+| `track reply ID` | Idempotently register the original message ID for a requested reply. Returns the original sender as requester. |
+| `tracks [--offset N]` | Read up to 100 registrations and their acknowledged deferral and terminal progress. Follow `next_offset`. |
 | `pending` | Return the retained batch with `state:"replay"` for explicit reconciliation after uncertain delivery. |
 | `ack BATCH` | Commit the checkpoint for the whole pending batch after every message has a handled receipt. Repeating the batch ID returns its original receipt even after later batches. |
 
@@ -39,6 +42,18 @@ presence reports a live subscription and expires with it. It is independent
 of delivery, pending state and durable acknowledgments. This client
 does not invoke a model or require a particular supervisor or chat
 transport. Existing `wait-inbox` and inbox commands remain available.
+
+Decisions first emit retained deferral event IDs while still pending. An
+answer or supersession takes precedence over undelivered deferrals.
+A decision answer, supersession, or requested reply can be discovered when
+registered after the outcome committed. Their events have distinct kinds
+and preserve the original requester label and request ID. An addressed
+response or superseding message already in the inbox lane of the stream
+is delivered together with its tracked outcome when that ID is registered
+before reservation. An `inbox_id` requires the usual handled receipt;
+tracked outcomes without an inbox item do not advance the inbox position.
+The legacy `decision_events` operation continues to return deferrals only.
+
 
 ## Invocation and results
 

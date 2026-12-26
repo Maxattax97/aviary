@@ -1,0 +1,191 @@
+use super::{Batch, Item, BATCH_ITEMS};
+use crate::{
+    error::{AppError, Result},
+    protocol::AgentTrackKind,
+};
+use futures_util::TryStreamExt;
+use serde_json::{json, Value};
+use sqlx::SqliteConnection;
+
+const TRACK_PAGE_ITEMS: usize = 100;
+
+fn kind_name(kind: AgentTrackKind) -> &'static str {
+    match kind {
+        AgentTrackKind::Decision => "decision",
+        AgentTrackKind::Reply => "reply",
+    }
+}
+
+pub(super) async fn track(
+    tx: &mut SqliteConnection,
+    participant: &str,
+    target: AgentTrackKind,
+    id: i64,
+) -> Result<Value> {
+    if id <= 0 {
+        return Err(AppError::InvalidRequest);
+    }
+    let requester: String = match target {
+        AgentTrackKind::Decision => {
+            sqlx::query_scalar("SELECT json_extract(payload,'$.agent') FROM requests WHERE id=?")
+                .bind(id)
+                .fetch_optional(&mut *tx)
+                .await?
+                .ok_or(AppError::RequestNotFound)?
+        }
+        AgentTrackKind::Reply => {
+            let (requester, expects_reply): (String, bool) = sqlx::query_as(
+                "SELECT json_extract(payload,'$.sender'), coalesce(json_extract(payload,'$.expects_reply'),0)
+                 FROM messages WHERE id=?",
+            )
+            .bind(id)
+            .fetch_optional(&mut *tx)
+            .await?
+            .ok_or(AppError::RequestNotFound)?;
+            if !expects_reply {
+                return Err(AppError::InvalidRequest);
+            }
+            requester
+        }
+    };
+    let kind = kind_name(target);
+    sqlx::query("INSERT INTO agent_workflow_tracks(participant,kind,record_id,requester) VALUES (?,?,?,?) ON CONFLICT(participant,kind,record_id) DO NOTHING")
+        .bind(participant).bind(kind).bind(id).bind(&requester).execute(tx).await?;
+    Ok(json!({"state":"tracked","target":target,"id":id,"requester":requester}))
+}
+
+pub(super) async fn list(
+    tx: &mut SqliteConnection,
+    participant: &str,
+    offset: usize,
+) -> Result<Value> {
+    let start = i64::try_from(offset).map_err(|_| AppError::InvalidRequest)?;
+    let mut rows: Vec<(String, i64, String, i64, bool)> = sqlx::query_as(
+        "SELECT kind,record_id,requester,deferred_through,terminal FROM agent_workflow_tracks
+         WHERE participant=? ORDER BY kind,record_id LIMIT ? OFFSET ?",
+    )
+    .bind(participant)
+    .bind(TRACK_PAGE_ITEMS as i64 + 1)
+    .bind(start)
+    .fetch_all(tx)
+    .await?;
+    let next = (rows.len() > TRACK_PAGE_ITEMS).then_some(offset.saturating_add(TRACK_PAGE_ITEMS));
+    rows.truncate(TRACK_PAGE_ITEMS);
+    let tracks: Vec<_> = rows
+        .into_iter()
+        .map(|(target, id, requester, deferred_through, terminal)| {
+            json!({"target":target,"id":id,"requester":requester,"deferred_through":deferred_through,
+                "terminal_acknowledged":terminal})
+        })
+        .collect();
+    Ok(json!({"tracks":tracks,"next_offset":next}))
+}
+
+pub(super) async fn fill_outcomes(
+    tx: &mut SqliteConnection,
+    participant: &str,
+    batch: &mut Batch,
+) -> Result<()> {
+    {
+        let mut rows = sqlx::query_as::<_, (i64, String, Option<String>, Option<i64>)>(
+            "SELECT t.record_id,t.requester,r.answer,
+                    (SELECT MIN(e.id) FROM decision_events e
+                      WHERE e.request_id=t.record_id AND e.id>t.deferred_through) AS next_deferral
+             FROM agent_workflow_tracks t JOIN requests r ON r.id=t.record_id
+             WHERE t.participant=? AND t.kind='decision' AND t.terminal=0
+               AND (r.answer IS NOT NULL OR next_deferral IS NOT NULL)
+             ORDER BY t.record_id LIMIT ?",
+        )
+        .bind(participant)
+        .bind(BATCH_ITEMS as i64)
+        .fetch(&mut *tx);
+        while let Some((decision_id, requester, answer, deferral)) = rows.try_next().await? {
+            let item = if let Some(answer) = answer {
+                let value: Value = serde_json::from_str(&answer)?;
+                if value.get("type").and_then(Value::as_str) == Some("superseded") {
+                    let message_id = value
+                        .get("message_id")
+                        .and_then(Value::as_i64)
+                        .filter(|id| *id > 0)
+                        .ok_or(AppError::InvalidFrame)?;
+                    Item::DecisionSuperseded {
+                        decision_id,
+                        requester,
+                        message_id,
+                        inbox_id: None,
+                        message: None,
+                    }
+                } else {
+                    Item::DecisionAnswered {
+                        decision_id,
+                        requester,
+                        answer: value,
+                    }
+                }
+            } else {
+                Item::DecisionDeferred {
+                    decision_id,
+                    requester,
+                    event_id: deferral.ok_or(AppError::InvalidFrame)?,
+                }
+            };
+            if !batch.push(item)? {
+                return Ok(());
+            }
+        }
+    }
+    let mut rows = sqlx::query_as::<_, (i64, String, i64, String)>(
+        "SELECT t.record_id,t.requester,r.response_id,m.payload
+         FROM agent_workflow_tracks t JOIN message_responses r ON r.request_id=t.record_id
+         JOIN messages m ON m.id=r.response_id
+         WHERE t.participant=? AND t.kind='reply' AND t.terminal=0
+         ORDER BY t.record_id LIMIT ?",
+    )
+    .bind(participant)
+    .bind(BATCH_ITEMS as i64)
+    .fetch(tx);
+    while let Some((request_id, requester, response_id, payload)) = rows.try_next().await? {
+        if !batch.push(Item::Reply {
+            request_id,
+            requester,
+            response_id,
+            inbox_id: None,
+            message: serde_json::from_str(&payload)?,
+        })? {
+            break;
+        }
+    }
+    Ok(())
+}
+
+pub(super) async fn acknowledge(
+    tx: &mut SqliteConnection,
+    participant: &str,
+    item: &Item,
+) -> Result<()> {
+    let (kind, id) = match item {
+        Item::Message { .. } => return Ok(()),
+        Item::DecisionDeferred {
+            decision_id,
+            event_id,
+            ..
+        } => {
+            sqlx::query(
+                "UPDATE agent_workflow_tracks SET deferred_through=max(deferred_through,?)
+                 WHERE participant=? AND kind='decision' AND record_id=?",
+            )
+            .bind(event_id)
+            .bind(participant)
+            .bind(decision_id)
+            .execute(tx)
+            .await?;
+            return Ok(());
+        }
+        Item::DecisionAnswered { decision_id, .. }
+        | Item::DecisionSuperseded { decision_id, .. } => ("decision", decision_id),
+        Item::Reply { request_id, .. } => ("reply", request_id),
+    };
+    sqlx::query("UPDATE agent_workflow_tracks SET terminal=1 WHERE participant=? AND kind=? AND record_id=?")
+        .bind(participant).bind(kind).bind(id).execute(tx).await?;
+    Ok(())
+}

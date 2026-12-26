@@ -3837,3 +3837,20 @@ The locked Rust suite passed with 197 binary tests and 45 integration
 tests. The standing approval and timeline deferral process tests passed
 with the updated migration version. These checks use local disposable
 data. The installed service was not upgraded.
+
+### Native tracked outcomes (P-19.2 / T-172)
+
+`tests/agent_workflow_tracks.py` exercised the real CLI on a disposable
+store. It registered a delegated decision, acknowledged a deferral, then
+observed the terminal answer in preference to a later undelivered
+deferral. It covered an unrelated answer, an addressed inbox item before
+a tracked answer, replay across restart, a late delegated-reply registration
+waking an existing listener, and exact combination of supersession and
+reply events with their addressed inbox records. Duplicate registrations
+and acknowledged outcomes did not produce a second wake. The inbox
+test also preserved a pending schema 29 batch through migration to schema
+30. A restart check initially timed out while a reserve call was still
+waiting for the old service. The reserve read now has a shorter bound.
+Repeated isolated inbox/reconnect runs and the disclosure of listener
+presence separate from receipts passed. This does not verify remote
+acceptance or the upcoming cancellation and effect contract.

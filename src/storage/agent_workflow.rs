@@ -1,17 +1,107 @@
-//! Store-bound durable inbox reservation and acknowledgment.
+//! Store-bound durable inbox reservation and tracked outcomes.
+mod tracks;
 use super::Storage;
 use crate::{
     error::{AppError, Result},
     protocol::AgentWorkflowAction,
 };
 use futures_util::TryStreamExt;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sqlx::{Sqlite, SqliteConnection, Transaction};
 
 const BATCH_ITEMS: usize = 25;
 const BATCH_BYTES: usize = 900 * 1024;
 
+#[derive(Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+enum Item {
+    Message {
+        id: i64,
+        message: Value,
+    },
+    DecisionDeferred {
+        decision_id: i64,
+        requester: String,
+        event_id: i64,
+    },
+    DecisionAnswered {
+        decision_id: i64,
+        requester: String,
+        answer: Value,
+    },
+    DecisionSuperseded {
+        decision_id: i64,
+        requester: String,
+        message_id: i64,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        inbox_id: Option<i64>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        message: Option<Value>,
+    },
+    Reply {
+        request_id: i64,
+        requester: String,
+        response_id: i64,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        inbox_id: Option<i64>,
+        message: Value,
+    },
+}
+
+impl Item {
+    fn inbox_id(&self) -> Option<i64> {
+        match self {
+            Self::Message { id, .. } => Some(*id),
+            Self::DecisionSuperseded { inbox_id, .. } | Self::Reply { inbox_id, .. } => *inbox_id,
+            Self::DecisionDeferred { .. } | Self::DecisionAnswered { .. } => None,
+        }
+    }
+}
+
+#[derive(Default)]
+struct Batch {
+    items: Vec<Item>,
+    bytes: usize,
+}
+
+impl Batch {
+    fn push(&mut self, item: Item) -> Result<bool> {
+        let size = serde_json::to_vec(&item)?.len();
+        if !self.items.is_empty()
+            && (self.items.len() >= BATCH_ITEMS || self.bytes + size > BATCH_BYTES)
+        {
+            return Ok(false);
+        }
+        self.bytes += size;
+        self.items.push(item);
+        Ok(true)
+    }
+}
+
 impl Storage {
+    pub(super) async fn migrate_agent_tracks(tx: &mut Transaction<'_, Sqlite>) -> Result<()> {
+        sqlx::query(
+            "CREATE TABLE IF NOT EXISTS agent_workflow_tracks (
+                participant TEXT NOT NULL REFERENCES agent_workflow_streams(participant),
+                kind TEXT NOT NULL CHECK(kind IN ('decision','reply')),
+                record_id INTEGER NOT NULL CHECK(record_id > 0),
+                requester TEXT NOT NULL,
+                deferred_through INTEGER NOT NULL DEFAULT 0 CHECK(deferred_through >= 0),
+                terminal INTEGER NOT NULL DEFAULT 0 CHECK(terminal IN (0,1)),
+                PRIMARY KEY(participant,kind,record_id)
+            )",
+        )
+        .execute(&mut **tx)
+        .await?;
+        sqlx::query(
+            "CREATE INDEX IF NOT EXISTS agent_workflow_deferrals ON decision_events(request_id,id)",
+        )
+        .execute(&mut **tx)
+        .await?;
+        Ok(())
+    }
+
     pub(super) async fn migrate_agent_workflow(tx: &mut Transaction<'_, Sqlite>) -> Result<()> {
         // Historical downgrade fixtures may leave additive tables in place.
         for sql in [
@@ -46,6 +136,7 @@ impl Storage {
             action,
             AgentWorkflowAction::Init { .. }
                 | AgentWorkflowAction::Reserve
+                | AgentWorkflowAction::Track { .. }
                 | AgentWorkflowAction::Ack { .. }
         );
         let mut tx = if writes {
@@ -92,6 +183,12 @@ impl Storage {
                 }
             }
             AgentWorkflowAction::Reserve => reserve(&mut tx, participant, cursor).await?,
+            AgentWorkflowAction::Track { target, id } => {
+                tracks::track(&mut tx, participant, target, id).await?
+            }
+            AgentWorkflowAction::Tracks { offset } => {
+                tracks::list(&mut tx, participant, offset).await?
+            }
             AgentWorkflowAction::Ack { batch } => {
                 acknowledge(&mut tx, participant, cursor, batch).await?
             }
@@ -120,30 +217,70 @@ async fn reserve(tx: &mut SqliteConnection, participant: &str, cursor: i64) -> R
     if let Some((batch, _, _)) = pending(tx, participant).await? {
         return Ok(json!({"state":"pending","batch":batch,"cursor":cursor}));
     }
-    let mut items = Vec::new();
+    let mut contents = Batch::default();
     let mut through = cursor;
-    let mut bytes = 0;
     {
-        let mut rows = sqlx::query_as::<_, (i64, String)>(
-            "SELECT m.id,m.payload FROM message_recipients r JOIN messages m ON m.id=r.message_id
+        let mut rows = sqlx::query_as::<
+            _,
+            (
+                i64,
+                String,
+                Option<i64>,
+                Option<String>,
+                Option<i64>,
+                Option<String>,
+            ),
+        >(
+            "SELECT m.id,m.payload,rt.record_id,rt.requester,dt.record_id,dt.requester
+             FROM message_recipients r JOIN messages m ON m.id=r.message_id
+             LEFT JOIN message_responses mr ON mr.response_id=m.id
+             LEFT JOIN agent_workflow_tracks rt ON rt.participant=r.participant
+               AND rt.kind='reply' AND rt.record_id=mr.request_id AND rt.terminal=0
+             LEFT JOIN message_followups f ON f.message_id=m.id AND f.source_kind='decision'
+             LEFT JOIN requests d ON d.id=f.source_id
+               AND json_extract(d.answer,'$.type')='superseded'
+               AND json_extract(d.answer,'$.message_id')=m.id
+             LEFT JOIN agent_workflow_tracks dt ON dt.participant=r.participant
+               AND dt.kind='decision' AND dt.record_id=d.id AND dt.terminal=0
              WHERE r.participant=? AND r.message_id>? ORDER BY r.message_id LIMIT ?",
         )
         .bind(participant)
         .bind(cursor)
         .bind(BATCH_ITEMS as i64)
         .fetch(&mut *tx);
-        while let Some((id, payload)) = rows.try_next().await? {
+        while let Some((id, payload, reply_id, sender, decision_id, requester)) =
+            rows.try_next().await?
+        {
             let message: Value = serde_json::from_str(&payload)?;
-            let item = json!({"kind":"message","id":id,"message":message});
-            let size = serde_json::to_vec(&item)?.len();
-            if !items.is_empty() && bytes + size > BATCH_BYTES {
+            let item = match (reply_id.zip(sender), decision_id.zip(requester)) {
+                (Some((request_id, requester)), None) => Item::Reply {
+                    request_id,
+                    requester,
+                    response_id: id,
+                    inbox_id: Some(id),
+                    message,
+                },
+                (None, Some((decision_id, requester))) => Item::DecisionSuperseded {
+                    decision_id,
+                    requester,
+                    message_id: id,
+                    inbox_id: Some(id),
+                    message: Some(message),
+                },
+                _ => Item::Message { id, message },
+            };
+            if !contents.push(item)? {
                 break;
             }
-            bytes += size;
             through = id;
-            items.push(item);
         }
     }
+    // Drain addressed work first, so inbox stop instructions can be applied
+    // before unrelated tracked outcomes are offered for dispatch.
+    if contents.items.is_empty() {
+        tracks::fill_outcomes(tx, participant, &mut contents).await?;
+    }
+    let items = contents.items;
     if items.is_empty() {
         return Ok(json!({"state":"idle","cursor":cursor}));
     }
@@ -183,25 +320,33 @@ async fn acknowledge(
     .await?
     .ok_or(AppError::RequestNotFound)?;
     if let Some(items) = items {
-        if through <= cursor {
+        let items: Vec<Item> = serde_json::from_str(&items)?;
+        let inbox_ids: Vec<i64> = items.iter().filter_map(Item::inbox_id).collect();
+        if items.is_empty()
+            || through < cursor
+            || inbox_ids.last().copied().unwrap_or(cursor) != through
+        {
             return Err(AppError::InvalidFrame);
         }
         let unfinished: bool = sqlx::query_scalar(
             "SELECT EXISTS(
                  SELECT 1 FROM json_each(?2) item
                  LEFT JOIN message_recipient_state s
-                   ON s.message_id=json_extract(item.value,'$.id') AND s.participant=?1
+                   ON s.message_id=item.value AND s.participant=?1
                  WHERE coalesce(s.state,0) != 2
              )",
         )
         .bind(participant)
-        .bind(items)
+        .bind(serde_json::to_string(&inbox_ids)?)
         .fetch_one(&mut *tx)
         .await?;
         if unfinished {
             return Err(AppError::Task(
                 "record handling for every message before acknowledging the batch".into(),
             ));
+        }
+        for item in &items {
+            tracks::acknowledge(tx, participant, item).await?;
         }
         sqlx::query("UPDATE agent_workflow_streams SET cursor=? WHERE participant=?")
             .bind(through)

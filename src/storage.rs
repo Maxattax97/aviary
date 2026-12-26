@@ -152,7 +152,7 @@ impl Storage {
     }
 
     async fn migrate(pool: &SqlitePool) -> Result<()> {
-        const CURRENT_SCHEMA_VERSION: i64 = 29;
+        const CURRENT_SCHEMA_VERSION: i64 = 30;
         let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
         let version: i64 = sqlx::query_scalar("PRAGMA user_version")
             .fetch_one(&mut *tx)
@@ -577,6 +577,12 @@ impl Storage {
         if version < 29 {
             Self::migrate_agent_workflow(&mut tx).await?;
             sqlx::query("PRAGMA user_version = 29")
+                .execute(&mut *tx)
+                .await?;
+        }
+        if version < 30 {
+            Self::migrate_agent_tracks(&mut tx).await?;
+            sqlx::query("PRAGMA user_version = 30")
                 .execute(&mut *tx)
                 .await?;
         }
@@ -6364,7 +6370,7 @@ mod tests {
         )
         .fetch_one(&second.pool)
         .await?;
-        assert_eq!(version, 29);
+        assert_eq!(version, 30);
         assert_eq!(keys, 1);
         assert_eq!(positions, 1);
         let (a, b) = tokio::join!(first.join_all("a".into()), second.join_all("b".into()));

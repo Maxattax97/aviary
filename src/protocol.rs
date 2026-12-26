@@ -1013,7 +1013,16 @@ pub enum AgentWorkflowAction {
     Status,
     Pending,
     Reserve,
+    Track { target: AgentTrackKind, id: i64 },
+    Tracks { offset: usize },
     Ack { batch: i64 },
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, clap::ValueEnum)]
+#[serde(rename_all = "snake_case")]
+pub enum AgentTrackKind {
+    Decision,
+    Reply,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]

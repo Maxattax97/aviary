@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Exercise provider-neutral inbox reservation, replay, and acknowledgment."""
 import json
+import sqlite3
 import subprocess
+from pathlib import Path
 
 from support import BINARY, Service
 from terminal_reconnect import restart, stop
@@ -63,6 +65,11 @@ def main():
         expect_rejected(service, "ack", batch_id, store=store, error="record handling")
 
         stop(service)
+        with sqlite3.connect(Path(service.directory.name) / "state.sqlite") as database:
+            # Schema 29 had the same inbox reservation representation.
+            database.execute("DROP TABLE agent_workflow_tracks")
+            database.execute("DROP INDEX agent_workflow_deferrals")
+            database.execute("PRAGMA user_version=29")
         restart(service)
         assert call(service, "store")["store"] == store
         assert call(service, "pending", store=store) == dict(batch, state="replay")
