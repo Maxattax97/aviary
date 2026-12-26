@@ -708,6 +708,12 @@ pub enum Operation {
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         include_state: bool,
     },
+    AgentWorkflowStore,
+    AgentWorkflow {
+        store: String,
+        participant: String,
+        action: AgentWorkflowAction,
+    },
     SearchMessages {
         query: String,
         #[serde(default)]
@@ -998,6 +1004,16 @@ pub struct NoticeItem {
     pub dismissed: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub operator_seen: Option<OperatorSeen>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum AgentWorkflowAction {
+    Init { after: i64 },
+    Status,
+    Pending,
+    Reserve,
+    Ack { batch: i64 },
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]

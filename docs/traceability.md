@@ -169,8 +169,8 @@
 | SYS-159 | US-107, US-129 | V1 | T-168 | P-18.3 | Authored project result reply and retained link exercised locally through restart. Broader acceptance OPEN. |
 | SYS-160 | US-130 | V1 | T-169 | P-18.5 | Operator queue cutover, retained message reply and agent delivery exercised locally. Broader acceptance OPEN. |
 
-| SYS-161 | US-131, US-103, US-053 | V1 | T-170 | P-19.1 | Planned |
-| SYS-162 | US-131, US-133, US-053 | V1 | T-171 | P-19.1 | Planned |
+| SYS-161 | US-131, US-103, US-053 | V1 | T-170 | P-19.1 | Isolated CLI exercised |
+| SYS-162 | US-131, US-133, US-053 | V1 | T-171 | P-19.1 | Isolated CLI exercised |
 | SYS-163 | US-132, US-016, US-022, US-053 | V1 | T-172 | P-19.2 | Planned |
 | SYS-164 | US-133, US-132 | V1 | T-173 | P-19.3 | Planned |
 | SYS-165 | US-131, US-132, US-133, US-053 | V1 | T-174 | P-19.4 | Planned |

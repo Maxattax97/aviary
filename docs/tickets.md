@@ -237,7 +237,7 @@ V1-11, P-14.4, P-16.4 and L-20.3 are retired. Earlier evidence remains in
 
 | ID | Priority | Depends on | Work | Trace |
 |---|---|---|---|---|
-| P-19.1 | P0 | P-10.2, P-11.1 | Store identity and durable participant inbox batch lifecycle, including native commands and unchanged acknowledgment retry | SYS-161–162 / T-170–171 |
+| P-19.1 | P0 | P-10.2, P-11.1 | Store identity and durable participant inbox batch lifecycle, including native commands and unchanged acknowledgment retry. Isolated CLI batch and reconnect checks exercised. | SYS-161–162 / T-170–171 |
 | P-19.2 | P0 | P-19.1, P-11.3 | Durable decision and requested-reply registration, event reconciliation, and delegated requester labels | SYS-163 / T-172 |
 | P-19.3 | P0 | P-19.2 | Cancellation precedence, inbox drain before effect, and retained effect reconciliation | SYS-164 / T-173 |
 | P-19.4 | P0 | P-19.1, P-19.2, P-19.3, V1-14 | Reconnect and portable agent workflow including skill, Chief contract review, and real CLI walkthrough | SYS-165 / T-174 |

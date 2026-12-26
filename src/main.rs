@@ -1,5 +1,6 @@
 //! Aviary service, command-line client, and operator terminal interface.
 
+mod agent_workflow;
 mod build_info;
 mod client;
 mod error;
@@ -108,6 +109,15 @@ enum Command {
     },
     /// Print the offline legacy-data transition guide.
     DataTransition,
+    /// Consume a store-bound, durable agent workflow.
+    AgentWorkflow {
+        address: String,
+        participant: String,
+        #[arg(long)]
+        store: Option<String>,
+        #[command(subcommand)]
+        command: agent_workflow::Command,
+    },
     /// Wait for a message response.
     WaitMessage { address: String, id: i64 },
     /// Wait for the next retained message addressed to a participant.
@@ -295,6 +305,12 @@ impl Command {
                 print!("{}", include_str!("../docs/data-transition.md"));
                 Ok(())
             }
+            Self::AgentWorkflow {
+                address,
+                participant,
+                store,
+                command,
+            } => agent_workflow::run(&address, participant, store, command).await,
             Self::WaitMessage { address, id } => {
                 client::wait_for_message_response(&address, id).await
             }

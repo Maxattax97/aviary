@@ -1,3 +1,4 @@
+mod agent_workflow;
 mod capabilities;
 mod corrections;
 mod delegation;
@@ -151,7 +152,7 @@ impl Storage {
     }
 
     async fn migrate(pool: &SqlitePool) -> Result<()> {
-        const CURRENT_SCHEMA_VERSION: i64 = 28;
+        const CURRENT_SCHEMA_VERSION: i64 = 29;
         let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
         let version: i64 = sqlx::query_scalar("PRAGMA user_version")
             .fetch_one(&mut *tx)
@@ -573,6 +574,12 @@ impl Storage {
                 .execute(&mut *tx)
                 .await?;
         }
+        if version < 29 {
+            Self::migrate_agent_workflow(&mut tx).await?;
+            sqlx::query("PRAGMA user_version = 29")
+                .execute(&mut *tx)
+                .await?;
+        }
         Self::add_all_member(&mut tx, "operator").await?;
         tx.commit().await?;
         Ok(())
@@ -584,6 +591,12 @@ impl Storage {
             | Operation::SubscribeInboxChanges { .. }
             | Operation::ListenerPresence { .. } => Err(AppError::InvalidRequest),
             Operation::ServiceInfo => Err(AppError::InvalidRequest),
+            Operation::AgentWorkflowStore => self.agent_workflow_store().await,
+            Operation::AgentWorkflow {
+                store,
+                participant,
+                action,
+            } => self.agent_workflow(&store, &participant, action).await,
             Operation::PublishCapabilities {
                 identity,
                 kind,
@@ -6351,7 +6364,7 @@ mod tests {
         )
         .fetch_one(&second.pool)
         .await?;
-        assert_eq!(version, 28);
+        assert_eq!(version, 29);
         assert_eq!(keys, 1);
         assert_eq!(positions, 1);
         let (a, b) = tokio::join!(first.join_all("a".into()), second.join_all("b".into()));

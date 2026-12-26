@@ -14,6 +14,32 @@ It also retains `report_agent_status`, `report_project_work`, `report_shared_wor
 
 `publish_capabilities` can likewise be staged, including an empty capability list to withdraw a declaration. The same acceptance-order rule applies to previously unaccepted declarations for one participant or group. The service checks that a group channel exists when the report is sent.
 
+## Native agent workflow
+
+Run `aviary agent-workflow ADDRESS PARTICIPANT store` to read the stable
+SQLite store ID. Pin that ID with `--store ID` on the remaining commands.
+A different store at the same address is an error. A database copy retains
+its store ID and cursor history, so install or restore one authoritative
+copy per deployment.
+
+| Command after `--store ID` | Contract |
+|---|---|
+| `init --after ID` | Create a stream starting after the last processed inbox ID. Default is zero. An identical init is safe. A different initial position conflicts. |
+| `wait [--announce-presence]` | Subscribe and reconcile. On new addressed work, persist and return `state:"new"` with the batch ID, cursor, through ID and message items. A second waiter that finds a pending batch returns `state:"pending"` and its ID without a second wake. Reconnect on transient loss. |
+| `status` | Read the durable cursor and pending batch ID. |
+| `pending` | Return the retained batch with `state:"replay"` for explicit reconciliation after uncertain delivery. |
+| `ack BATCH` | Commit the checkpoint for the whole pending batch after every message has a handled receipt. Repeating the batch ID returns its original receipt even after later batches. |
+
+Reserve and acknowledge one batch at a time. Read a store identity from the
+intended deployment once, then keep it in the supervisor configuration.
+Only `state:"new"` is a fresh wake. Before processing a replay, inspect
+retained effects and per-recipient handling so a previously attempted
+effect is reconciled. Record effects before marking handled. Listener
+presence reports a live subscription and expires with it. It is independent
+of delivery, pending state and durable acknowledgments. This client
+does not invoke a model or require a particular supervisor or chat
+transport. Existing `wait-inbox` and inbox commands remain available.
+
 ## Invocation and results
 
 `aviary serve [DB] [BIND]` starts the service, defaulting to the per-user database and `127.0.0.1:7432`; an explicit DB remains supported. `aviary paths` prints the database and detached-service log paths as JSON. They use absolute `XDG_DATA_HOME` and `XDG_STATE_HOME` bases, falling back to `HOME/.local/share` and `HOME/.local/state`. Default startup refuses when legacy SQLite files are found in the current directory; `aviary data-transition` prints the non-overwriting offline backup guide. `aviary tui` starts or reuses a local service at `127.0.0.1:7432`; `aviary tui --local-address 127.0.0.1:PORT` selects another IPv4 loopback endpoint. Both verify service protocol and canonical database path. An explicit positional `aviary tui ADDRESS` only connects and never starts a service. The local child continues after TUI exit and logs to the per-user state path. A startup timeout is an unknown outcome: the child may still start. `aviary call ADDRESS JSON` sends one operation; ADDRESS is `host:port`, and JSON is one serialized object. Use `aviary call ADDRESS - < operation.json` to read one JSON operation from standard input until EOF; this avoids operating-system command-line argument limits. Input is limited to 1 MiB including whitespace, and the serialized wire envelope must also fit the request frame limit. Malformed or oversized input exits nonzero before sending. `aviary wait ADDRESS ID` waits for a decision answer or deferral event, while `aviary wait-message ADDRESS ID` waits for a direct message response. Both subscribe to change hints and reread durable state; they exit on a connection or service error. Restart with the retained ID and, for a consumed deferral, its event cursor after an interruption.

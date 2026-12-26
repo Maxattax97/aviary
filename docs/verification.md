@@ -3821,3 +3821,19 @@ acceptance of SYS-034, SYS-035 or SYS-037.
   endpoint, observe optional listener presence, then verify retained receipts
   independently. Interrupt the service. Verify event-driven reconnect,
   durable replay, no idle model prompts and a full CLI lifecycle.
+
+### Native durable inbox workflow (P-19.1 / T-170–171)
+
+`python3 tests/agent_workflow_inbox.py` passed against isolated loopback
+services and disposable stores. It exercised direct and group messages,
+unrelated traffic, concurrent waits, withheld acknowledgments before all
+handled receipts, replay after service restart, and unchanged old batch
+receipts. It independently observed listener presence and verified that
+the waiting process reconnected before reserving new work. A second store
+rejected the original store ID. Tracked decisions and replies,
+cancellation and the portable walkthrough remain in P-19.2–4.
+
+The locked Rust suite passed with 197 binary tests and 45 integration
+tests. The standing approval and timeline deferral process tests passed
+with the updated migration version. These checks use local disposable
+data. The installed service was not upgraded.
