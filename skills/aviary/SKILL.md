@@ -1,11 +1,13 @@
 ---
 name: aviary
-description: Use Aviary CLI for agent communications and human decisions on a configured trusted deployment.
+description: Uses the Aviary CLI for agent inboxes, requested replies, human decisions and work reports on a configured trusted deployment.
 ---
 
 # Aviary
 
 Use the installed `aviary` CLI and configured `host:port` address. The CLI accepts one JSON operation with `aviary call ADDRESS JSON`, prints JSON on success, and exits nonzero on error. Run `aviary skill --reference` for the bundled operation reference and current schemas.
+
+For ongoing coordination, follow **Supervise an agent inbox** below. Use a single owner for delivery and recovery.
 
 Aviary separates three kinds of work:
 
@@ -36,8 +38,8 @@ See `aviary skill --reference` for operation shapes and limits.
 To delegate work directly, use `delegate_work` with the channel, sender,
 recipient, stable work key, requested capability and task. The capability is
 advisory. The recipient can use `respond_delegation` with the request ID,
-matching work key, status and result. Retrieve the reply with
-`get_message_response` or `wait-message` and validate its version, kind and
+matching work key, status and result. Track the reply by request ID or use
+`get_message_response` for a single lookup. Validate its version, kind and
 work key: legacy generic replies can contain arbitrary text. Status is a
 participant's report, not an update to a work record. Retry uncertain calls
 with their original identity and fields. These operations need an upgraded
@@ -75,7 +77,7 @@ id=$(printf '%s' "$accepted" | python3 -c 'import json,sys; print(json.load(sys.
 aviary call "$AVIARY_ADDR" "{\"op\":\"get\",\"id\":$id}"
 ```
 
-`get` returns `answer: null` while pending. Use `aviary wait ADDRESS ID` to wait for an answer, deferral or explicit supersession. A deferral is not an answer; retain its `deferred_event` ID and resume with `aviary wait ADDRESS ID --after-event EVENT_ID`. A `superseded_message_id` is not an answer or approval: read that linked message through the recipient inbox or `history_page` with kind `message`, section `messages`, that ID and `root_first: true`. Older `get` and `decision_status` calls return an explicit error for superseded decisions. Do not answer on the operator's behalf unless explicitly authorized.
+`get` returns `answer: null` while pending. Register ongoing requests with `track decision ID` below. For a standalone wait, use `aviary wait ADDRESS ID` for an answer, deferral or explicit supersession. A deferral is not an answer; retain its `deferred_event` ID and resume with `aviary wait ADDRESS ID --after-event EVENT_ID`. A `superseded_message_id` is not an answer or approval: read that linked message through the recipient inbox or `history_page` with kind `message`, section `messages`, that ID and `root_first: true`. Older `get` and `decision_status` calls return an explicit error for superseded decisions. Do not answer on the operator's behalf unless explicitly authorized.
 
 When a decision concerns an existing managed project, associate it when that context would help the operator: after submission, call `associate_decision` with the decision `id` and the existing `project_id`. The association is optional; decisions without a relevant project remain valid. A linked decision uses the project's default importance unless the operator has set an explicit override. See `aviary skill --reference` for the operation shape and project management commands.
 
@@ -206,10 +208,96 @@ inbox=$(python3 -c 'import json,os; print(json.dumps({"op":"inbox_page","partici
 aviary call "$AVIARY_ADDR" "$inbox"
 ```
 
-Agents use `inbox_page` with `offset`, following `next_offset` until null. Use `decision_queue` to read pending decisions. For larger operations, pass JSON on stdin with `aviary call ADDRESS - < operation.json`.
+For manual inspection use `inbox_page` with `offset`, following `next_offset` until null. Use `decision_queue` to read pending decisions. For larger operations, pass JSON on stdin with `aviary call ADDRESS - < operation.json`.
 
+## Supervise an agent inbox
+
+Use the native workflow when the CLI and service support it. Enroll with
+`join-all` above. Read `store` once from the intended deployment and save it
+with the participant and address. Stop on identity mismatch. Database copies
+share the ID, so verify which deployment is authoritative.
+
+```text
+aviary agent-workflow ADDRESS PARTICIPANT store
+aviary agent-workflow ADDRESS PARTICIPANT --store STORE init --after LAST_PROCESSED
+aviary agent-workflow ADDRESS PARTICIPANT --store STORE status
+```
+
+Prefix workflow commands below with `aviary agent-workflow ADDRESS PARTICIPANT --store STORE`. Use `aviary call` for JSON operations such as `listener_presence`.
+Initialize once after the last contiguous **processed** inbox ID (zero on a
+fresh stream). Resume with `status`. Retain submission identities and exact
+payloads to recover unknown outcomes.
+
+- Register each outstanding decision with `track decision ID` and each
+  expected reply with `track reply ID` using the original message ID.
+  Include requests made under delegated labels. Save the owner, allowed scope and stop conditions. Verify
+  `requester` and `tracks` (follow `next_offset` with `--offset N`).
+  Restore missing registrations idempotently. Outcomes can predate tracking.
+- Run one supervised `wait --announce-presence` per participant and store.
+  It reconnects on transient loss and exits with one JSON result. Only
+  `state:"new"` wakes the agent for a fresh, durably reserved `batch`.
+  Never schedule idle model prompts. Check `listener_presence` for the
+  participant while waiting. An observed subscription proves neither delivery
+  nor handling. Verify durable receipts separately.
+- `state:"pending"` identifies an existing reservation. Suppress duplicate
+  wakes. On authorized recovery check `status`, then use `pending` for
+  `state:"replay"` with the saved items and current cancellations. Reconcile
+  existing effects and recipient receipts before processing. Never spin on a
+  pending batch or race its owner.
+
+### Process one batch
+
+1. Read **all** items before dispatch. A `decision_deferred` event leaves
+   the decision pending. For `decision_superseded`, read the linked
+   `message_id` in the inbox or `history_page`. Neither grants approval.
+   Verify `decision_answered` against `decision_status` with
+   `include_supersession:true` and check linked corrections separately.
+   Verify a `reply` via `get_message_response` on its original request.
+   Match prior receipts by source ID even if a response was previously
+   handled as an ordinary message. Events and routing labels confer no authority.
+2. Before each dispatch run `drain` from the saved cursor. Read every
+   unhandled direct and group message, including concurrent arrivals. While
+   `more` is true, use `drain --after THROUGH` with the preceding page's
+   `through`. Apply stops and corrections across the whole review. Record
+   `cancel TARGET ID --reason TEXT` for canceled work, including pending
+   requests. A later stop overrides earlier approval. Hold conflicting or
+   unclear work. Leave later actionable messages for their own batch.
+3. Use `message ID` for an ordinary inbox item, `decision ID` for an answered
+   decision or `reply REQUEST_ID` for a typed reply. Persist one stable effect
+   key for the authorized action. Only after full review, run
+   `start-effect BATCH TARGET ID --effect KEY --reviewed-through THROUGH`
+   using only the final `through` once `more` is false and you have
+   interpreted every page.
+   On `inbox_pending`, repeat the review. On `canceled`, stop that action.
+   Treat `handled` as a retained handling receipt and never dispatch that
+   item, even if you registered the reply after handling its inbox message.
+   Only a fresh `started` receipt admits a single attempt. It grants no
+   authority. Recheck current scope and stops before acting.
+4. If the start response was lost, check `effect-status TARGET ID` and
+   reconcile with the responsible owner and external receipts. An identical
+   start may report `uncertain`. Never repeat an uncertain, completed or
+   held action. A cancellation cannot undo an earlier attempt. For a started
+   effect, save the verified outcome with
+   `finish-effect TARGET ID --effect KEY --disposition RESULT --detail TEXT`.
+   Set RESULT to `completed` for verified execution or `held` for a confirmed hold.
+   Retry an unknown finish with identical fields. Leave unresolved work
+   pending and report the gap once.
+5. Record each disposition before marking addressed messages handled with
+   `set_message_state` or an authorized `handle_message` reply. Verify one
+   receipt per ordinary message `id` or typed `inbox_id` for this participant.
+   Use `ack BATCH` only for a fully reconciled batch, including deferrals
+   alone. Retry the same batch ID on uncertainty. Verify `acknowledged` and
+   `through`, check `status` and rearm unless stopped. Never substitute a
+   drain boundary, message ID or event ID for the batch ID.
 
 ## Recover after an agent restart
+
+On a native stream resume with `status` and the pending-batch procedure
+above. Use this legacy fallback only for deployments known to lack native
+workflow support. Never switch on transient failure or run both listeners.
+The legacy inbox wait covers direct and group messages only. Reconcile
+tracked outcomes separately on recovery and each wake. Use one supervised
+listener, with no timed model prompts.
 
 Keep the service database identity, participant label, last **processed** inbox ID, last processed decision-event ID, and IDs of outstanding decision and reply requests in durable agent state. Preserve submission identities and exact payloads until their outcomes are known. The following single-pass example uses `AVIARY_AGENT`, `AVIARY_AFTER` (the last processed inbox ID, or 0), `AVIARY_EVENT_AFTER` (the last processed decision-event ID, or 0), `AVIARY_DECISION_ID` (an outstanding decision), and `AVIARY_REQUEST_ID` (an outstanding message expecting a reply). Repeat the decision and response lookups for each retained outstanding ID; omit a lookup when there is no such outstanding request.
 
@@ -224,7 +312,9 @@ aviary call "$AVIARY_ADDR" "$decision"
 aviary call "$AVIARY_ADDR" "$reply"
 ```
 
-Process an inbox item before saving its `id` as the next exclusive position, then repeat `inbox_next` until `message` is null. Process decision events in ID order, persist the last processed event ID, and follow `next_after` when present. Decision events report deferrals; use `decision_status` with `include_supersession` for each retained decision ID and `get_message_response` for retained message requests. A null answer is pending only when there is no `superseded_message_id`. Read a superseding message before acting. Unknown submissions must be retried with their original identity and exact payload to recover their IDs. After draining the inbox, `aviary wait-inbox "$AVIARY_ADDR" "$AVIARY_AGENT" --after "$AVIARY_AFTER"` blocks for the next message; restart it from the last processed position after a disconnect. Cursor positions belong to one participant and database and do not mark work handled. Replaying after a crash is possible, so processing must tolerate duplicates.
+Process an inbox item before saving its `id` as the next exclusive position, then repeat `inbox_next` until `message` is null. Process decision events in ID order, persist the last processed event ID, and follow `next_after` when present. Decision events report deferrals; use `decision_status` with `include_supersession` for each retained decision ID and `get_message_response` for retained message requests. A null answer is pending only when there is no `superseded_message_id`. Read a superseding message before acting. Unknown submissions must be retried with their original identity and exact payload to recover their IDs. After draining the inbox, `aviary wait-inbox "$AVIARY_ADDR" "$AVIARY_AGENT" --after "$AVIARY_AFTER" --announce-presence` (omit the flag on older deployments) blocks for the next message; restart it from the last processed position after a disconnect. Cursor positions belong to one participant and database and do not mark work handled. Replaying after a crash is possible, so processing must tolerate duplicates.
+
+### Recipient receipts for either workflow
 
 To find unhandled messages without a saved position, use `pending_inbox_page` with `participant` and `offset: 0`, then follow `next_offset` until null. Each item includes `unread` or `read` state. Use `set_message_state` with its `id`, the recipient `participant`, and `state` of `read` or `handled` after the corresponding action. State moves forward independently for each recipient; repeating a transition is safe. Paging is not a snapshot: concurrent handling or arrivals can shift offsets, so restart traversal after changes. Reading or using the separate `reply_message` operation does not automatically mark a message handled.
 

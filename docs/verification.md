@@ -3869,3 +3869,17 @@ without admitting another effect after inbox handling. The bounded drain
 and reservation checks covered two batches. The locked suite passed 197
 binary and 45 integration tests. The three workflow checks and the
 standing-approval and timeline upgrade process checks passed locally.
+
+### Installed native workflow guidance (P-19.4 / T-174)
+
+`tests/skill_smoke.py` copied the built binary into an isolated install
+directory, read its embedded skill and exercised the native workflow with
+the copied executable. It checked a tracked delegated answer, pending
+suppression, replay, a reviewed inbox, effect status and a repeatable
+acknowledgment, plus the seven portable examples. The separate native
+inbox process check verified no output on unrelated activity, optional
+presence, restart reconciliation, and store fencing when the exact same
+address was reused for another database. Native waiting invokes no
+provider or model. Chief's deployment selects its own supervisor and
+prompt adapter. No live upgrade, representative supervisor cutover,
+remote operation or OS-crash behavior was verified.

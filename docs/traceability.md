@@ -173,7 +173,7 @@
 | SYS-162 | US-131, US-133, US-053 | V1 | T-171 | P-19.1 | Isolated CLI exercised |
 | SYS-163 | US-132, US-016, US-022, US-053 | V1 | T-172 | P-19.2 | Isolated CLI exercised |
 | SYS-164 | US-133, US-132 | V1 | T-173 | P-19.3 | Isolated CLI exercised |
-| SYS-165 | US-131, US-132, US-133, US-053 | V1 | T-174 | P-19.4 | Planned |
+| SYS-165 | US-131, US-132, US-133, US-053 | V1 | T-174 | P-19.4 | Installed skill and isolated workflow exercised |
 
 ## Stories to requirements
 

@@ -19,6 +19,58 @@ def main() -> None:
         shutil.copy2(BINARY, installed)
         skill = subprocess.run([str(installed), "skill"], cwd=directory, text=True, capture_output=True, check=True).stdout
         run_examples(directory, skill)
+        run_native_workflow(installed, skill)
+
+
+def run_native_workflow(installed: Path, skill: str) -> None:
+    guidance = skill.split("## Supervise an agent inbox", 1)[1].split("## Recover after", 1)[0]
+    for command in ("track decision", "wait --announce-presence", "start-effect",
+                    "effect-status", "finish-effect", "ack BATCH"):
+        assert command in guidance, command
+    with Service() as service:
+        def workflow(*args, store=None):
+            prefix = [str(installed), "agent-workflow", service.address, "skill-agent"]
+            if store is not None:
+                prefix.extend(["--store", store])
+            return json.loads(subprocess.check_output([*prefix, *args], timeout=10))
+
+        subprocess.run([str(installed), "join-all", service.address, "skill-agent"],
+                       check=True, capture_output=True, timeout=10)
+        store = workflow("store")["store"]
+        assert workflow("init", "--after", "0", store=store)["cursor"] == 0
+        decision = service.call({"op": "submit", "request": {
+            "identity": "native-skill-delegated", "agent": "delegate",
+            "question": "Should skill-agent record the result?", "options": [],
+        }})["id"]
+        registration = workflow("track", "decision", str(decision), store=store)
+        assert registration["requester"] == "delegate"
+        service.call({"op": "answer_custom", "id": decision, "value": "Record the result"})
+        wake = workflow("wait", "--announce-presence", store=store)
+        assert wake["state"] == "new"
+        [item] = wake["items"]
+        assert item["kind"] == "decision_answered" and item["decision_id"] == decision
+        assert workflow("wait", store=store)["state"] == "pending"
+        assert workflow("pending", store=store)["items"] == wake["items"]
+        reviewed = workflow("drain", store=store)
+        assert not reviewed["more"] and not reviewed["items"]
+        start = ("start-effect", str(wake["batch"]), "decision", str(decision),
+                 "--effect", "record-once", "--reviewed-through", str(reviewed["through"]))
+        assert workflow(*start, store=store)["state"] == "started"
+        assert workflow(*start, store=store)["state"] == "uncertain"
+        # An external fixture with a stable destination stands in for actual work.
+        fixture = installed.parent / "native-skill-result"
+        with fixture.open("x") as output:
+            output.write("verified")
+        assert fixture.read_text() == "verified"
+        workflow("finish-effect", "decision", str(decision), "--effect", "record-once",
+                 "--disposition", "completed", "--detail", "Verified fixture", store=store)
+        effect = workflow("effect-status", "decision", str(decision), store=store)
+        assert effect["state"] == "completed"
+        receipt = workflow("ack", str(wake["batch"]), store=store)
+        assert receipt["state"] == "acknowledged"
+        assert workflow("ack", str(wake["batch"]), store=store) == receipt
+        assert workflow("status", store=store)["state"] == "idle"
+    print("Installed native skill workflow: delegated decision, replay, effect receipt and acknowledgment passed")
 
 
 def extract_examples(skill: str) -> list[str]:
