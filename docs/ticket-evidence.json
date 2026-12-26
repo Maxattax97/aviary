@@ -1,5 +1,5 @@
 {
-  "denominator_change": "The prior baseline had 112 countable tickets. The 11 P-17 workflow tickets bring the total to 123. V1-32 remains excluded pending baseline approval. Notices retirement removes four queue-only tickets and adds four project workflow tickets; the denominator is unchanged. Operator Inbox retirement adds P-18.5, bringing the countable backlog to 124.",
+  "denominator_change": "The prior baseline had 112 countable tickets. The 11 P-17 workflow tickets bring the total to 123. V1-32 remains excluded pending baseline approval. Notices retirement removes four queue-only tickets and adds four project workflow tickets; the denominator is unchanged. Operator Inbox retirement adds P-18.5, bringing the countable backlog to 124. Native agent coordination adds P-19.1 through P-19.4, bringing the countable inventory to 128.",
   "snapshot_date": "2026-12-12",
   "tickets": [
     {
@@ -5323,6 +5323,194 @@
       "id": "P-18.5",
       "release": "V1",
       "scope_sha256": "d8fc8829e00e0967b760cb0788208ea4c2d805b54aeaea051bec278c8f22ea9a"
+    },
+    {
+      "backlog_state": "Isolated native CLI checks exercised",
+      "backlog_trace": "SYS-161, SYS-162 / T-170, T-171",
+      "blocker": "Representative supervisor, remote deployment, and OS-crash acceptance remain open.",
+      "criteria": [
+        {
+          "description": "Reserve one addressed batch, replay it on restart, and acknowledge only handled work on the pinned store.",
+          "evidence": [
+            {
+              "affected_paths": [
+                "Cargo.toml",
+                "Cargo.lock",
+                "src/main.rs",
+                "src/agent_workflow.rs",
+                "src/network.rs",
+                "src/protocol.rs",
+                "src/storage.rs",
+                "src/storage/agent_workflow.rs",
+                "src/storage/agent_workflow",
+                "tests/support.py",
+                "docs/requirements.md",
+                "docs/tickets.md",
+                "docs/verification.md",
+                "docs/cli.md",
+                "tests/agent_workflow_inbox.py"
+              ],
+              "environment": "Linux local loopback; disposable SQLite and service processes",
+              "procedure": "python3 tests/agent_workflow_inbox.py",
+              "record": "docs/verification.md#native-durable-inbox-workflow-p-191--t-170171",
+              "result": "PASS",
+              "revision": "60a71c34a653a5a19b47a6ef4f854341698402a7"
+            }
+          ],
+          "requirements": [
+            "SYS-161",
+            "SYS-162"
+          ],
+          "tests": [
+            "T-170",
+            "T-171"
+          ]
+        }
+      ],
+      "criteria_reviewed": false,
+      "id": "P-19.1",
+      "release": "V1",
+      "scope_sha256": "41c15faccf4455109a8a6ffc0ab764518d7544178bf9b9d7636f1288ff0bd97a"
+    },
+    {
+      "backlog_state": "Isolated native CLI checks exercised",
+      "backlog_trace": "SYS-163 / T-172",
+      "blocker": "Representative supervisor, remote deployment, and OS-crash acceptance remain open.",
+      "criteria": [
+        {
+          "description": "Recover delegated and owned outcomes, with terminal precedence and acknowledged-event suppression.",
+          "evidence": [
+            {
+              "affected_paths": [
+                "Cargo.toml",
+                "Cargo.lock",
+                "src/main.rs",
+                "src/agent_workflow.rs",
+                "src/network.rs",
+                "src/protocol.rs",
+                "src/storage.rs",
+                "src/storage/agent_workflow.rs",
+                "src/storage/agent_workflow",
+                "tests/support.py",
+                "docs/requirements.md",
+                "docs/tickets.md",
+                "docs/verification.md",
+                "docs/cli.md",
+                "tests/agent_workflow_tracks.py"
+              ],
+              "environment": "Linux local loopback; disposable SQLite and service processes",
+              "procedure": "python3 tests/agent_workflow_tracks.py",
+              "record": "docs/verification.md#native-tracked-outcomes-p-192--t-172",
+              "result": "PASS",
+              "revision": "60a71c34a653a5a19b47a6ef4f854341698402a7"
+            }
+          ],
+          "requirements": [
+            "SYS-163"
+          ],
+          "tests": [
+            "T-172"
+          ]
+        }
+      ],
+      "criteria_reviewed": false,
+      "id": "P-19.2",
+      "release": "V1",
+      "scope_sha256": "6b1440f237c4685a00a575e3564682935d0b2885cd85db27ced6e6924579756c"
+    },
+    {
+      "backlog_state": "Isolated native CLI checks exercised",
+      "backlog_trace": "SYS-164 / T-173",
+      "blocker": "Representative supervisor, remote deployment, and OS-crash acceptance remain open.",
+      "criteria": [
+        {
+          "description": "Hold newly arrived inbox work, honor cancellations, and reconcile a durable effect admission before acknowledgment.",
+          "evidence": [
+            {
+              "affected_paths": [
+                "Cargo.toml",
+                "Cargo.lock",
+                "src/main.rs",
+                "src/agent_workflow.rs",
+                "src/network.rs",
+                "src/protocol.rs",
+                "src/storage.rs",
+                "src/storage/agent_workflow.rs",
+                "src/storage/agent_workflow",
+                "tests/support.py",
+                "docs/requirements.md",
+                "docs/tickets.md",
+                "docs/verification.md",
+                "docs/cli.md",
+                "tests/agent_workflow_effects.py"
+              ],
+              "environment": "Linux local loopback; disposable SQLite and service processes",
+              "procedure": "python3 tests/agent_workflow_effects.py",
+              "record": "docs/verification.md#native-dispatch-and-cancellation-p-193--t-173",
+              "result": "PASS",
+              "revision": "60a71c34a653a5a19b47a6ef4f854341698402a7"
+            }
+          ],
+          "requirements": [
+            "SYS-164"
+          ],
+          "tests": [
+            "T-173"
+          ]
+        }
+      ],
+      "criteria_reviewed": false,
+      "id": "P-19.3",
+      "release": "V1",
+      "scope_sha256": "0d1444985e87c549a1097a5554ad2c1ff833f4cac4ae6ddb02e53fb3c219b7a4"
+    },
+    {
+      "backlog_state": "Isolated native CLI checks exercised",
+      "backlog_trace": "SYS-165 / T-174",
+      "blocker": "Representative supervisor, remote deployment, and OS-crash acceptance remain open.",
+      "criteria": [
+        {
+          "description": "Follow installed native skill guidance, with reconnect and no model wake during idle or unrelated traffic.",
+          "evidence": [
+            {
+              "affected_paths": [
+                "Cargo.toml",
+                "Cargo.lock",
+                "src/main.rs",
+                "src/agent_workflow.rs",
+                "src/network.rs",
+                "src/protocol.rs",
+                "src/storage.rs",
+                "src/storage/agent_workflow.rs",
+                "src/storage/agent_workflow",
+                "tests/support.py",
+                "docs/requirements.md",
+                "docs/tickets.md",
+                "docs/verification.md",
+                "docs/cli.md",
+                "tests/skill_smoke.py",
+                "skills/aviary/SKILL.md",
+                "tests/agent_workflow_inbox.py"
+              ],
+              "environment": "Linux local loopback; disposable SQLite and service processes",
+              "procedure": "python3 tests/skill_smoke.py and python3 tests/agent_workflow_inbox.py",
+              "record": "docs/verification.md#installed-native-workflow-guidance-p-194--t-174",
+              "result": "PASS",
+              "revision": "60a71c34a653a5a19b47a6ef4f854341698402a7"
+            }
+          ],
+          "requirements": [
+            "SYS-165"
+          ],
+          "tests": [
+            "T-174"
+          ]
+        }
+      ],
+      "criteria_reviewed": false,
+      "id": "P-19.4",
+      "release": "V1",
+      "scope_sha256": "37123b4a539bc7c8af0956520e90760f4f1f05460690b15b7fe2ecfa2399e1d2"
     }
   ]
 }
