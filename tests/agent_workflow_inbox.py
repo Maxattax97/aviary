@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 """Exercise provider-neutral inbox reservation, replay, and acknowledgment."""
 import json
+import select
 import sqlite3
 import subprocess
 from pathlib import Path
 
 from support import BINARY, Service
-from terminal_reconnect import restart, stop
+from terminal_reconnect import listening as endpoint_listening, restart, stop
 
 
 def cli(service, *args, store=None):
@@ -39,6 +40,7 @@ def main():
     with Service() as service:
         service.join_all("agent", "other")
         store = call(service, "store")["store"]
+        expect_rejected(service, "init", "--after", "1", store=store, error="invalid request")
         call(service, "init", "--after", "0", store=store)
         direct = send(service, "direct", {"kind": "participant", "name": "agent"})
         send(service, "unrelated", {"kind": "participant", "name": "other"})
@@ -67,6 +69,8 @@ def main():
         stop(service)
         with sqlite3.connect(Path(service.directory.name) / "state.sqlite") as database:
             # Schema 29 had the same inbox reservation representation.
+            database.execute("DROP TABLE agent_workflow_effects")
+            database.execute("DROP TABLE agent_workflow_cancellations")
             database.execute("DROP TABLE agent_workflow_tracks")
             database.execute("DROP INDEX agent_workflow_deferrals")
             database.execute("PRAGMA user_version=29")
@@ -85,6 +89,7 @@ def main():
                 return service.call({"op": "listener_presence", "participant": "agent"})["presence"] == "observed"
             service.wait_for(listening, "participant presence")
             send(service, "unrelated while waiting", {"kind": "participant", "name": "other"})
+            assert not select.select([watcher.stdout], [], [], 0.25)[0]
             assert watcher.poll() is None
             stop(service)
             restart(service)
@@ -100,9 +105,33 @@ def main():
                 watcher.kill()
                 watcher.wait()
 
-        with Service() as other:
-            assert call(other, "store")["store"] != store
-            expect_rejected(other, "init", store=store, error="store changed")
+        mark_handled(service, fresh)
+        call(service, "ack", str(arrived["batch"]), store=store)
+        backlog = [send(service, f"bounded item {i}", {"kind": "group"}) for i in range(27)]
+        page = call(service, "drain", store=store)
+        assert page["more"] and page["through"] == backlog[24]
+        assert [item["id"] for item in page["items"]] == backlog[:25]
+        tail = call(service, "drain", "--after", str(page["through"]), store=store)
+        assert not tail["more"] and [item["id"] for item in tail["items"]] == backlog[25:]
+        for expected in (backlog[:25], backlog[25:]):
+            portion = call(service, "wait", store=store)
+            assert [item["id"] for item in portion["items"]] == expected
+            mark_handled(service, *expected)
+            call(service, "ack", str(portion["batch"]), store=store)
+        assert call(service, "status", store=store)["cursor"] == backlog[-1]
+
+        # Reusing the exact same endpoint does not make another store safe.
+        stop(service)
+        empty = Path(service.directory.name) / "different.sqlite"
+        service.process = subprocess.Popen([str(BINARY), "serve", str(empty), service.address],
+                                           stderr=subprocess.DEVNULL)
+        host, port = service.address.rsplit(":", 1)
+        service.wait_for(lambda: endpoint_listening(host, int(port)), "different store at same address")
+        assert call(service, "store")["store"] != store
+        expect_rejected(service, "init", store=store, error="store changed")
+        stop(service)
+        restart(service)
+        assert call(service, "status", store=store)["cursor"] == backlog[-1]
 
     print("Native workflow verified direct/group batches, duplicate reservation suppression, handling receipts, replay, reconnect and store fencing")
 

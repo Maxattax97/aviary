@@ -7,7 +7,9 @@ use serde_json::Value;
 use crate::{
     error::{AppError, Result},
     network,
-    protocol::{AgentTrackKind, AgentWorkflowAction, Operation},
+    protocol::{
+        AgentEffectDisposition, AgentEffectTarget, AgentTrackKind, AgentWorkflowAction, Operation,
+    },
 };
 
 #[derive(Subcommand)]
@@ -40,6 +42,49 @@ pub(crate) enum Command {
         #[arg(long, default_value_t = 0)]
         offset: usize,
     },
+    /// Read a bounded page of unhandled inbox work while a batch is pending.
+    Drain {
+        #[arg(long)]
+        after: Option<i64>,
+    },
+    /// Record a durable stop for a tracked request.
+    Cancel {
+        #[arg(value_enum)]
+        target: AgentEffectTarget,
+        id: i64,
+        #[arg(long)]
+        reason: String,
+    },
+    /// Reconcile a durable cancellation or effect receipt.
+    EffectStatus {
+        #[arg(value_enum)]
+        target: AgentEffectTarget,
+        id: i64,
+    },
+    /// Check the inbox and cancellation state, then reserve an effect once.
+    StartEffect {
+        batch: i64,
+        #[arg(value_enum)]
+        target: AgentEffectTarget,
+        id: i64,
+        #[arg(long)]
+        effect: String,
+        /// Last inbox ID from a complete drain that the caller reviewed.
+        #[arg(long)]
+        reviewed_through: Option<i64>,
+    },
+    /// Record the verified result of a started effect or an explicit hold.
+    FinishEffect {
+        #[arg(value_enum)]
+        target: AgentEffectTarget,
+        id: i64,
+        #[arg(long)]
+        effect: String,
+        #[arg(long, value_enum)]
+        disposition: AgentEffectDisposition,
+        #[arg(long)]
+        detail: String,
+    },
     /// Acknowledge an entire handled batch, retrying by the same batch ID.
     Ack { batch: i64 },
 }
@@ -61,6 +106,37 @@ pub(crate) async fn run(
         Command::Pending => AgentWorkflowAction::Pending,
         Command::Track { target, id } => AgentWorkflowAction::Track { target, id },
         Command::Tracks { offset } => AgentWorkflowAction::Tracks { offset },
+        Command::Drain { after } => AgentWorkflowAction::Drain { after },
+        Command::Cancel { target, id, reason } => {
+            AgentWorkflowAction::Cancel { target, id, reason }
+        }
+        Command::EffectStatus { target, id } => AgentWorkflowAction::EffectStatus { target, id },
+        Command::StartEffect {
+            batch,
+            target,
+            id,
+            effect,
+            reviewed_through,
+        } => AgentWorkflowAction::StartEffect {
+            batch,
+            target,
+            id,
+            effect,
+            reviewed_through,
+        },
+        Command::FinishEffect {
+            target,
+            id,
+            effect,
+            disposition,
+            detail,
+        } => AgentWorkflowAction::FinishEffect {
+            target,
+            id,
+            effect,
+            disposition,
+            detail,
+        },
         Command::Ack { batch } => AgentWorkflowAction::Ack { batch },
         Command::Wait { announce_presence } => {
             let operation = Operation::AgentWorkflow {

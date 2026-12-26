@@ -24,14 +24,19 @@ copy per deployment.
 
 | Command after `--store ID` | Contract |
 |---|---|
-| `init --after ID` | Create a stream starting after the last processed inbox ID. Default is zero. An identical init is safe. A different initial position conflicts. |
+| `init --after ID` | Create a stream starting after the last processed inbox ID. Default is zero. The position cannot be newer than the store. An identical init is safe. A different initial position conflicts. |
 | `wait [--announce-presence]` | Subscribe and reconcile. On new addressed work, persist and return `state:"new"` with the batch ID, cursor, through ID and message items. A second waiter that finds a pending batch returns `state:"pending"` and its ID without a second wake. Reconnect on transient loss. |
 | `status` | Read the durable cursor and pending batch ID. |
 | `track decision ID` | Idempotently register a retained decision ID. Returns its original requester, which can be a delegated participant label. |
 | `track reply ID` | Idempotently register the original message ID for a requested reply. Returns the original sender as requester. |
 | `tracks [--offset N]` | Read up to 100 registrations and their acknowledged deferral and terminal progress. Follow `next_offset`. |
 | `pending` | Return the retained batch with `state:"replay"` for explicit reconciliation after uncertain delivery. |
-| `ack BATCH` | Commit the checkpoint for the whole pending batch after every message has a handled receipt. Repeating the batch ID returns its original receipt even after later batches. |
+| `drain [--after ID]` | Read a bounded page of unhandled addressed messages after the stream cursor or the previous page's `through`. Continue until `more:false`. The read does not mark messages or advance the stream. |
+| `cancel TARGET ID --reason TEXT` | Retain an explicit stop for a registered decision or reply, or an addressed message. Repeating the same stop returns its receipt. A later outcome does not clear the stop. |
+| `effect-status TARGET ID` | Inspect a cancellation or durable effect receipt, including an unfinished start shown as `uncertain`. |
+| `start-effect BATCH TARGET ID --effect KEY [--reviewed-through ID]` | Check the active batch, prior receipt, cancellation and unhandled inbox. A fresh `started` receipt admits one attempt. Unseen arrivals report `inbox_pending`, a stop reports `canceled`, and an existing handled inbox receipt reports `handled`. Repeating an unfinished start reports `uncertain`. |
+| `finish-effect TARGET ID --effect KEY --disposition completed\|held --detail TEXT` | Record the verified disposition of the started effect. Identical retries return the same receipt. |
+| `ack BATCH` | Commit the checkpoint after every addressed item has a handled receipt and every started effect in the batch is reconciled. Repeating the batch ID returns its original receipt even after later batches. |
 
 Reserve and acknowledge one batch at a time. Read a store identity from the
 intended deployment once, then keep it in the supervisor configuration.
@@ -53,6 +58,26 @@ is delivered together with its tracked outcome when that ID is registered
 before reservation. An `inbox_id` requires the usual handled receipt;
 tracked outcomes without an inbox item do not advance the inbox position.
 The legacy `decision_events` operation continues to return deferrals only.
+
+Review all items in the pending batch and all pages returned by `drain`.
+Record applicable cancellations before admitting an effect. When drain
+finds later instructions that should stay unhandled for a later batch, the
+caller may explicitly attest to reviewing the final `through` value with
+`--reviewed-through`. Any unhandled arrival beyond that boundary requires
+another review. This is a coordination check on a trusted service. The CLI
+cannot interpret free-text instructions, attest external effects, or undo
+an in-flight effect. No event or effect admission grants authority.
+
+Use target `message` with an ordinary reserved message's ID. Use `decision`
+for an answered decision and `reply` with the original request's ID for a
+typed reply. Deferrals and supersessions admit no effects on their own.
+A reply already handled through the inbox cannot start a second effect
+through late tracking of the request. After an uncertain start reconcile
+the external target before choosing a disposition. The start is durable
+before stdout, so a retry must never dispatch again. Retain one effect key
+for the action. Record the effect result before marking an addressed item
+handled, then acknowledge the complete batch.
+
 
 
 ## Invocation and results

@@ -1,9 +1,10 @@
 //! Store-bound durable inbox reservation and tracked outcomes.
+mod effects;
 mod tracks;
 use super::Storage;
 use crate::{
     error::{AppError, Result},
-    protocol::AgentWorkflowAction,
+    protocol::{AgentEffectTarget, AgentWorkflowAction},
 };
 use futures_util::TryStreamExt;
 use serde::{Deserialize, Serialize};
@@ -50,6 +51,27 @@ enum Item {
 }
 
 impl Item {
+    fn track_target(&self) -> Option<(AgentEffectTarget, i64)> {
+        match self {
+            Self::Message { id, .. } => Some((AgentEffectTarget::Message, *id)),
+            Self::DecisionDeferred { decision_id, .. }
+            | Self::DecisionAnswered { decision_id, .. }
+            | Self::DecisionSuperseded { decision_id, .. } => {
+                Some((AgentEffectTarget::Decision, *decision_id))
+            }
+            Self::Reply { request_id, .. } => Some((AgentEffectTarget::Reply, *request_id)),
+        }
+    }
+
+    fn dispatch_target(&self) -> Option<(AgentEffectTarget, i64)> {
+        match self {
+            Self::DecisionAnswered { .. } | Self::Reply { .. } | Self::Message { .. } => {
+                self.track_target()
+            }
+            _ => None,
+        }
+    }
+
     fn inbox_id(&self) -> Option<i64> {
         match self {
             Self::Message { id, .. } => Some(*id),
@@ -80,6 +102,23 @@ impl Batch {
 }
 
 impl Storage {
+    pub(super) async fn migrate_agent_effects(tx: &mut Transaction<'_, Sqlite>) -> Result<()> {
+        for sql in [
+            "CREATE TABLE IF NOT EXISTS agent_workflow_cancellations (
+                participant TEXT NOT NULL, kind TEXT NOT NULL, record_id INTEGER NOT NULL,
+                reason TEXT NOT NULL, PRIMARY KEY(participant,kind,record_id),
+                FOREIGN KEY(participant) REFERENCES agent_workflow_streams(participant))",
+            "CREATE TABLE IF NOT EXISTS agent_workflow_effects (
+                participant TEXT NOT NULL, kind TEXT NOT NULL, record_id INTEGER NOT NULL,
+                effect TEXT NOT NULL, disposition TEXT CHECK(disposition IN ('completed','held')),
+                detail TEXT, PRIMARY KEY(participant,kind,record_id), UNIQUE(participant,effect),
+                FOREIGN KEY(participant) REFERENCES agent_workflow_streams(participant))",
+        ] {
+            sqlx::query(sql).execute(&mut **tx).await?;
+        }
+        Ok(())
+    }
+
     pub(super) async fn migrate_agent_tracks(tx: &mut Transaction<'_, Sqlite>) -> Result<()> {
         sqlx::query(
             "CREATE TABLE IF NOT EXISTS agent_workflow_tracks (
@@ -137,6 +176,9 @@ impl Storage {
             AgentWorkflowAction::Init { .. }
                 | AgentWorkflowAction::Reserve
                 | AgentWorkflowAction::Track { .. }
+                | AgentWorkflowAction::Cancel { .. }
+                | AgentWorkflowAction::StartEffect { .. }
+                | AgentWorkflowAction::FinishEffect { .. }
                 | AgentWorkflowAction::Ack { .. }
         );
         let mut tx = if writes {
@@ -151,7 +193,10 @@ impl Storage {
             return Err(AppError::Task("agent workflow store changed".into()));
         }
         if let AgentWorkflowAction::Init { after } = action {
-            if after < 0 {
+            let newest: i64 = sqlx::query_scalar("SELECT coalesce(max(id),0) FROM messages")
+                .fetch_one(&mut *tx)
+                .await?;
+            if !(0..=newest).contains(&after) {
                 return Err(AppError::InvalidRequest);
             }
             sqlx::query("INSERT INTO agent_workflow_streams(participant,initial_cursor,cursor) VALUES (?,?,?) ON CONFLICT(participant) DO NOTHING")
@@ -176,8 +221,17 @@ impl Storage {
             }
             AgentWorkflowAction::Pending => {
                 if let Some((batch, through, payload)) = pending(&mut tx, participant).await? {
-                    let items: Value = serde_json::from_str(&payload)?;
-                    json!({"state":"replay","batch":batch,"cursor":cursor,"through":through,"items":items})
+                    let items: Vec<Item> = serde_json::from_str(&payload)?;
+                    batch_result(
+                        &mut tx,
+                        participant,
+                        "replay",
+                        batch,
+                        cursor,
+                        through,
+                        &items,
+                    )
+                    .await?
                 } else {
                     json!({"state":"idle","cursor":cursor})
                 }
@@ -188,6 +242,73 @@ impl Storage {
             }
             AgentWorkflowAction::Tracks { offset } => {
                 tracks::list(&mut tx, participant, offset).await?
+            }
+            AgentWorkflowAction::Drain { after } => {
+                effects::drain(&mut tx, participant, cursor, after).await?
+            }
+            AgentWorkflowAction::EffectStatus { target, id } => {
+                effects::status(
+                    &mut tx,
+                    &effects::Target {
+                        participant,
+                        kind: target,
+                        id,
+                    },
+                )
+                .await?
+            }
+            AgentWorkflowAction::Cancel { target, id, reason } => {
+                effects::cancel(
+                    &mut tx,
+                    &effects::Target {
+                        participant,
+                        kind: target,
+                        id,
+                    },
+                    &reason,
+                )
+                .await?
+            }
+            AgentWorkflowAction::StartEffect {
+                batch,
+                target,
+                id,
+                effect,
+                reviewed_through,
+            } => {
+                effects::start(
+                    &mut tx,
+                    &effects::Target {
+                        participant,
+                        kind: target,
+                        id,
+                    },
+                    batch,
+                    cursor,
+                    &effect,
+                    reviewed_through,
+                )
+                .await?
+            }
+            AgentWorkflowAction::FinishEffect {
+                target,
+                id,
+                effect,
+                disposition,
+                detail,
+            } => {
+                effects::finish(
+                    &mut tx,
+                    &effects::Target {
+                        participant,
+                        kind: target,
+                        id,
+                    },
+                    &effect,
+                    disposition,
+                    &detail,
+                )
+                .await?
             }
             AgentWorkflowAction::Ack { batch } => {
                 acknowledge(&mut tx, participant, cursor, batch).await?
@@ -242,7 +363,9 @@ async fn reserve(tx: &mut SqliteConnection, participant: &str, cursor: i64) -> R
                AND json_extract(d.answer,'$.message_id')=m.id
              LEFT JOIN agent_workflow_tracks dt ON dt.participant=r.participant
                AND dt.kind='decision' AND dt.record_id=d.id AND dt.terminal=0
-             WHERE r.participant=? AND r.message_id>? ORDER BY r.message_id LIMIT ?",
+             LEFT JOIN message_recipient_state s ON s.participant=r.participant AND s.message_id=r.message_id
+             WHERE r.participant=? AND r.message_id>? AND coalesce(s.state,0)!=2
+             ORDER BY r.message_id LIMIT ?",
         )
         .bind(participant)
         .bind(cursor)
@@ -297,9 +420,27 @@ async fn reserve(tx: &mut SqliteConnection, participant: &str, cursor: i64) -> R
     .bind(batch)
     .bind(through)
     .bind(serde_json::to_string(&items)?)
-    .execute(tx)
+    .execute(&mut *tx)
     .await?;
-    Ok(json!({"state":"new","batch":batch,"cursor":cursor,"through":through,"items":items}))
+    batch_result(tx, participant, "new", batch, cursor, through, &items).await
+}
+
+async fn batch_result(
+    tx: &mut SqliteConnection,
+    participant: &str,
+    state: &str,
+    batch: i64,
+    cursor: i64,
+    through: i64,
+    items: &[Item],
+) -> Result<Value> {
+    let mut result =
+        json!({"state":state,"batch":batch,"cursor":cursor,"through":through,"items":items});
+    let cancellations = effects::cancellations(tx, participant, items).await?;
+    if !cancellations.is_empty() {
+        result["cancellations"] = json!(cancellations);
+    }
+    Ok(result)
 }
 
 async fn acknowledge(
@@ -346,6 +487,7 @@ async fn acknowledge(
             ));
         }
         for item in &items {
+            effects::ensure_settled(tx, participant, item).await?;
             tracks::acknowledge(tx, participant, item).await?;
         }
         sqlx::query("UPDATE agent_workflow_streams SET cursor=? WHERE participant=?")

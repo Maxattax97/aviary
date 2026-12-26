@@ -3854,3 +3854,18 @@ waiting for the old service. The reserve read now has a shorter bound.
 Repeated isolated inbox/reconnect runs and the disclosure of listener
 presence separate from receipts passed. This does not verify remote
 acceptance or the upcoming cancellation and effect contract.
+
+### Native dispatch and cancellation (P-19.3 / T-173)
+
+`tests/agent_workflow_effects.py` passed on disposable loopback storage. It
+observed a stop before resolution and a group stop after batch reservation,
+including cancellation across restart without altering the saved items.
+A later unhandled arrival invalidated a previously reviewed drain boundary.
+Two concurrent CLI starts produced one admission and one uncertain receipt.
+Restart, idempotent finish, and held state after cancellation were exercised.
+Acknowledgment rejected an unreconciled effect and an addressed reply
+without its handling receipt. Late reply tracking recovered the outcome
+without admitting another effect after inbox handling. The bounded drain
+and reservation checks covered two batches. The locked suite passed 197
+binary and 45 integration tests. The three workflow checks and the
+standing-approval and timeline upgrade process checks passed locally.

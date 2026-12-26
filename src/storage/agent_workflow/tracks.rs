@@ -60,9 +60,23 @@ pub(super) async fn list(
     offset: usize,
 ) -> Result<Value> {
     let start = i64::try_from(offset).map_err(|_| AppError::InvalidRequest)?;
-    let mut rows: Vec<(String, i64, String, i64, bool)> = sqlx::query_as(
-        "SELECT kind,record_id,requester,deferred_through,terminal FROM agent_workflow_tracks
-         WHERE participant=? ORDER BY kind,record_id LIMIT ? OFFSET ?",
+    type TrackRecord = (
+        String,
+        i64,
+        String,
+        i64,
+        bool,
+        Option<String>,
+        Option<String>,
+        Option<String>,
+        Option<String>,
+    );
+    let mut rows: Vec<TrackRecord> = sqlx::query_as(
+        "SELECT t.kind,t.record_id,t.requester,t.deferred_through,t.terminal,c.reason,e.effect,e.disposition,e.detail
+         FROM agent_workflow_tracks t
+         LEFT JOIN agent_workflow_cancellations c ON c.participant=t.participant AND c.kind=t.kind AND c.record_id=t.record_id
+         LEFT JOIN agent_workflow_effects e ON e.participant=t.participant AND e.kind=t.kind AND e.record_id=t.record_id
+         WHERE t.participant=? ORDER BY t.kind,t.record_id LIMIT ? OFFSET ?",
     )
     .bind(participant)
     .bind(TRACK_PAGE_ITEMS as i64 + 1)
@@ -73,9 +87,10 @@ pub(super) async fn list(
     rows.truncate(TRACK_PAGE_ITEMS);
     let tracks: Vec<_> = rows
         .into_iter()
-        .map(|(target, id, requester, deferred_through, terminal)| {
+        .map(|(target, id, requester, deferred_through, terminal, cancellation, effect, state, detail)| {
+            let effect = effect.map(|id| json!({"id":id,"state":state.as_deref().unwrap_or("uncertain"),"detail":detail}));
             json!({"target":target,"id":id,"requester":requester,"deferred_through":deferred_through,
-                "terminal_acknowledged":terminal})
+                "terminal_acknowledged":terminal,"cancellation":cancellation,"effect":effect})
         })
         .collect();
     Ok(json!({"tracks":tracks,"next_offset":next}))

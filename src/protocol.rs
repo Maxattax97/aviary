@@ -1009,13 +1009,50 @@ pub struct NoticeItem {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum AgentWorkflowAction {
-    Init { after: i64 },
+    Init {
+        after: i64,
+    },
     Status,
     Pending,
     Reserve,
-    Track { target: AgentTrackKind, id: i64 },
-    Tracks { offset: usize },
-    Ack { batch: i64 },
+    Track {
+        target: AgentTrackKind,
+        id: i64,
+    },
+    Tracks {
+        offset: usize,
+    },
+    Drain {
+        #[serde(default)]
+        after: Option<i64>,
+    },
+    Cancel {
+        target: AgentEffectTarget,
+        id: i64,
+        reason: String,
+    },
+    EffectStatus {
+        target: AgentEffectTarget,
+        id: i64,
+    },
+    StartEffect {
+        batch: i64,
+        target: AgentEffectTarget,
+        id: i64,
+        effect: String,
+        #[serde(default)]
+        reviewed_through: Option<i64>,
+    },
+    FinishEffect {
+        target: AgentEffectTarget,
+        id: i64,
+        effect: String,
+        disposition: AgentEffectDisposition,
+        detail: String,
+    },
+    Ack {
+        batch: i64,
+    },
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, clap::ValueEnum)]
@@ -1023,6 +1060,21 @@ pub enum AgentWorkflowAction {
 pub enum AgentTrackKind {
     Decision,
     Reply,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, clap::ValueEnum)]
+#[serde(rename_all = "snake_case")]
+pub enum AgentEffectTarget {
+    Decision,
+    Reply,
+    Message,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, clap::ValueEnum)]
+#[serde(rename_all = "snake_case")]
+pub enum AgentEffectDisposition {
+    Completed,
+    Held,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]

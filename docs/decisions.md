@@ -1703,3 +1703,19 @@ request ID. Read current outcomes at reservation, so registration after
 an answer or reply still recovers it. This keeps old deferral consumers
 compatible and works even for terminal outcomes recorded before timeline
 transitions existed.
+
+### Dispatch, cancellation and reviewed inbox boundary
+
+Admit an effect once for an ordinary inbox message, an answered decision
+or a requested reply in the pending batch. A typed stop is final for its
+target and a supersession has no dispatch path. The agent first reviews
+the entire batch and every page of the unhandled inbox. It records
+applicable stops. If later messages remain unhandled for another batch,
+the agent can attest to reviewing through the last ID returned by drain.
+Admission checks for new arrivals after that boundary in the same write
+transaction as recording the effect start. A start response can be lost
+after commit; an identical retry then reports uncertainty and admits no
+second attempt. Existing handled receipts fence late tracking of an
+already-processed reply. Use a stable effect key, reconcile the external
+outcome, and record the verified disposition before acknowledgment. Keep
+the trusted routing boundary and human approval rules.
