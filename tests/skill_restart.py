@@ -32,7 +32,7 @@ def main():
             "sender": "agent-b", "target": {"kind": "participant", "name": "agent-a"}, "body": "new work"}})
         stop(service)
         restart(service)
-        env = dict(os.environ, PATH=f"{BINARY.parent}:{os.environ.get('PATH', '')}",
+        env = dict(os.environ, PATH=str(BINARY.parent),
                    AVIARY_ADDR=service.address, AVIARY_AGENT="agent-a", AVIARY_AFTER="0", AVIARY_EVENT_AFTER="0",
                    AVIARY_DECISION_ID=str(answered), AVIARY_REQUEST_ID=str(request))
         result = subprocess.run(["/bin/sh", "-eu", "-c", match.group(1)], env=env, text=True,

@@ -75,8 +75,10 @@ def run_native_workflow(installed: Path, skill: str) -> None:
 
 def extract_examples(skill: str) -> list[str]:
     blocks = re.findall(r"```sh\n(.*?)\n```", skill, re.DOTALL)
-    markers = ('"op":"submit"', 'report_project_work', 'inspect-proposal', 'join-all',
-               'send_message', 'inbox_next', 'report_project_work')
+    assert skill.startswith("---\nname: aviary\ndescription: ")
+    assert "python" not in skill.lower()
+    markers = ("join-all", '"op":"submit"', "send_message", "handle_message",
+               "inspect-proposal", "inbox_next", "skill-project-result", "skill-project-handoff")
     if len(blocks) != len(markers):
         raise AssertionError(f"Expected {len(markers)} executable examples, found {len(blocks)}")
     for index, marker in enumerate(markers):
@@ -99,15 +101,12 @@ def run_examples(directory: str, skill: str) -> None:
         )
         env = dict(
             os.environ,
-            PATH=f"{directory}:{os.environ.get('PATH', '')}",
+            PATH=directory,
             AVIARY_ADDR=service.address,
             AVIARY_AGENT="agent-a",
-            AVIARY_CHANNEL="team",
-            AVIARY_RECIPIENT="agent-b",
         )
 
-        def run_example(index: int, identity: str) -> list[dict]:
-            env["AVIARY_KEY"] = identity
+        def run_example(index: int) -> list[dict]:
             result = subprocess.run(
                 ["/bin/sh", "-eu", "-c", blocks[index]],
                 env=env,
@@ -119,11 +118,13 @@ def run_examples(directory: str, skill: str) -> None:
             )
             return [json.loads(line) for line in result.stdout.splitlines()]
 
-        decision = run_example(0, "skill-decision")
-        assert len(decision) == 2
-        assert decision[0]["id"] == decision[1]["id"]
-        assert decision[1]["answer"] is None
-        authored = service.call({"op": "operator_record_snapshot", "kind": "decision", "id": decision[0]["id"]})["record"]["request"]
+        setup = run_example(0)
+        assert setup == [{"channel": "all", "participant": "agent-a"}]
+        assert run_example(0) == setup
+        [decision] = run_example(1)
+        assert run_example(1) == [decision]
+        assert service.call({"op": "get", "id": decision["id"]})["answer"] is None
+        authored = service.call({"op": "operator_record_snapshot", "kind": "decision", "id": decision["id"]})["record"]["request"]
         assert authored["question"] == "Should agent-a publish the report?"
         assert authored["options"] == [
             "agent-a holds the report unpublished until the operator reviews it",
@@ -131,42 +132,49 @@ def run_examples(directory: str, skill: str) -> None:
         ]
         assert authored["recommendation"] == 1 and authored["reason"] == "The report checks passed"
         custom = "Operator asks agent-a to publish only the summary."
-        service.call({"op": "answer_custom", "id": decision[0]["id"], "value": custom})
-        recorded = service.call({"op": "operator_record_snapshot", "kind": "decision", "id": decision[0]["id"]})["record"]
+        service.call({"op": "answer_custom", "id": decision["id"], "value": custom})
+        recorded = service.call({"op": "operator_record_snapshot", "kind": "decision", "id": decision["id"]})["record"]
         assert recorded["request"] == authored
         assert recorded["answer"] == {"type": "custom", "value": custom}
 
         service.call({"op": "create_project", "id": "skill-build",
                       "description": "Skill build", "status": "in_progress", "priority": 2})
-        env["AVIARY_PROJECT"] = "skill-build"
-        [result] = run_example(1, "skill-project-result")
+        [result] = run_example(6)
         assert result["project_id"] == "skill-build"
         assert result["author"] == "agent-a"
         assert result["result"] == "Passed; artifact: build.tar"
 
-        setup = run_example(3, "unused")
-        assert setup == [{"channel": "all", "participant": "agent-a"}]
-        assert run_example(3, "unused") == setup
-
         proposal_root = service.call({"op": "submit", "request": {"identity": "skill-proposal-root", "agent": "agent-a", "question": "Original question?", "options": ["yes", "no"]}})["id"]
         proposal_id = service.call({"op": "propose_decision_revision", "identity": "skill-proposal", "decision_id": proposal_root, "recipient": "agent-a", "proposal": {"question": "Revised question?", "explanation": None, "context": None, "action_detail": None, "options": ["yes", "no"], "recommendation": None, "reason": None}})["id"]
         env["AVIARY_MESSAGE_ID"] = str(proposal_id)
-        [proposal] = run_example(2, "unused")
+        [proposal] = run_example(4)
         assert proposal["message_id"] == proposal_id and proposal["decision_id"] == proposal_root
         assert proposal["proposal"]["question"] == "Revised question?"
         assert proposal["original"]["request"]["question"] == "Original question?"
         assert proposal["original"]["answer"] is None
 
         env.update(AVIARY_AFTER="0", AVIARY_EVENT_AFTER="0", AVIARY_DECISION_ID=str(proposal_root), AVIARY_REQUEST_ID=str(proposal_id))
-        inbox_next, events, decision_status, response = run_example(5, "unused")
+        inbox_next, events, decision_status, response = run_example(5)
         assert inbox_next["message"]["id"] == proposal_id
         assert isinstance(events["events"], list)
         assert decision_status["id"] == proposal_root and decision_status["answer"] is None
         assert response["id"] == proposal_id and response["response"] is None
 
-        message = run_example(4, "skill-message")
-        assert message[0]["id"] == message[1]["messages"][0]["id"]
-        assert message[1]["messages"][0]["message"]["body"] == "Please review"
+        [message] = run_example(2)
+        env["AVIARY_MESSAGE_ID"] = str(message["id"])
+        received = subprocess.run(
+            ["aviary", "wait-inbox", service.address, "agent-b", "--after", "0"],
+            env=env, text=True, capture_output=True, timeout=10, check=True,
+        )
+        assert json.loads(received.stdout)["id"] == message["id"]
+        assert json.loads(received.stdout)["message"]["body"] == "Please review"
+        [handled] = run_example(3)
+        assert run_example(3) == [handled]
+        reply = subprocess.run(
+            ["aviary", "wait-message", service.address, str(message["id"])],
+            env=env, text=True, capture_output=True, timeout=10, check=True,
+        )
+        assert json.loads(reply.stdout)["response"]["id"] == handled["reply_id"]
 
         def installed_call(operation: dict) -> dict:
             result = subprocess.run(
@@ -198,12 +206,10 @@ def run_examples(directory: str, skill: str) -> None:
         found = installed_call({"op": "discover_capabilities", "capability": "review"})["matches"]
         assert len(found) == 1 and found[0]["name"] == "agent-b" and found[0]["availability"] == "unknown"
         installed_call({"op": "create_project", "id": "release", "description": "Release", "status": "blocked", "priority": 3})
-        env["AVIARY_PROJECT"] = "release"
-        env["AVIARY_NEXT_OWNER"] = "agent-b"
-        handoff = run_example(6, "skill-project-handoff")
-        assert handoff[0]["projects"][0]["status"] == "blocked"
-        assert handoff[1]["owners"] == ["agent-b"]
-        assert run_example(6, "skill-project-handoff")[1] == handoff[1]
+        assert installed_call({"op": "active_projects_page"})["projects"][0]["status"] == "blocked"
+        [handoff] = run_example(7)
+        assert handoff["owners"] == ["agent-b"]
+        assert run_example(7) == [handoff]
         current = installed_call({"op": "active_projects_page"})["projects"][0]
         assert current["status"] == "blocked" and current["owners"] == ["agent-b"]
         assert current["latest_update"] == "Review complete; agent-b owns the release handoff"

@@ -3883,3 +3883,17 @@ address was reused for another database. Native waiting invokes no
 provider or model. Chief's deployment selects its own supervisor and
 prompt adapter. No live upgrade, representative supervisor cutover,
 remote operation or OS-crash behavior was verified.
+
+### Portable skill revision, 2026-12-28
+
+On a local build based on efca08b, `cargo test --locked` passed with seven
+ignored checks. The installed skill matched the source byte for byte.
+`tests/skill_smoke.py` ran all eight shell examples with only the copied
+Aviary executable on PATH, including an idempotent handled reply checked
+with native inbox and response waits. `tests/skill_restart.py` recovered
+messages, a deferral, an answer and a reply after a process restart.
+The three `tests/agent_workflow_*.py` scripts, `tests/wait_inbox.py`,
+`tests/correction_service.py` and `tests/decision_slice.py` passed locally.
+The test harness uses Python. The skill examples require only a shell and
+Aviary. These checks do not establish automatic skill selection, host wake
+delivery, remote operation or OS-crash recovery.
