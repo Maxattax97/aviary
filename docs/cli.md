@@ -80,6 +80,57 @@ handled, then acknowledge the complete batch.
 
 
 
+### One wait for inbox, decisions, replies and corrections
+
+Use `store` to verify `workflow_version: 2` on the intended service. This
+capability is independent of the transport envelope. Pass the same address,
+participant and pinned store as above. With one owner and no competing waits,
+run `wait --corrections --announce-presence`. Use `pending --corrections`
+for recovery. A successful reservation attempt enables this mode durably,
+including an idle attempt. Status then includes `corrections: true`. An older
+service without the capability requires separate waits. A timeout or a store
+mismatch is a coverage failure. Never silently switch consumers.
+
+Each reservation starts with the next of four lanes in rotation, skipping
+empty lanes. A continuously ready lane gets a turn within four acknowledged
+batches. Addressed replies and superseding messages keep their inbox position
+and typed outcome together. Review every inbox page before dispatch even if
+the batch contains only a decision. Keep rearming after each acknowledgment.
+Only a new batch triggers a fresh host wake. Recover a lost wake explicitly
+from pending state. A running CLI cannot schedule a host turn by itself.
+
+A `correction` carries `id`, `decision_id`, `recipient` and `text`. The stream
+includes unacknowledged corrections for its participant and for explicitly
+tracked decisions, even after terminal acknowledgment or late registration.
+Assign a single handling owner across delegated and original labels. Retrieve
+the original with `get_correction`, check any work already performed, then
+run `ack-correction BATCH ID` once reviewed. It derives the recipient from
+the reservation and can be retried unchanged while pending. The existing
+`acknowledge_correction` receipt also counts. Batch ack requires every
+correction receipt. It does not reverse or authorize an effect. A fresh
+`start-effect` on a corrected answer returns `corrected` with the latest
+`correction_id` even after receipt. Hold that action and reconcile new
+instructions separately. Reconcile previously started effects as usual.
+
+### Supervisor migration and rollback
+
+Keep the existing bridge as sole owner until an authorized cutover. Test a
+copy offline first. Upgrade the service first. Schema 32 adds a stream mode
+table and retains schema 31 reservations and receipts. Existing clients can
+continue on legacy streams. Quiesce the old owner, account separately for
+inbox and event batches, preserve outstanding IDs, deferrals, cancellations,
+effects and correction receipts. Pin the authoritative deployment. Initialize
+only a new stream at the last contiguous processed inbox ID. Resume existing
+streams with status. Re-register outstanding IDs and reconcile replay by
+source ID against prior dispositions before any dispatch. Never substitute
+a bridge batch number for a message cursor. Verify the host wake and rearm.
+
+Legacy reserve and replay fail on upgraded streams. For an authorized
+rollback, stop the waiter, reconcile pending batches and transfer verified
+positions and separate correction coverage. Run `disable-corrections` with
+no batch pending, verify status and resume one legacy owner. Retain the
+upgraded database. Stop on identity mismatch or uncertain handoff.
+
 ## Invocation and results
 
 `aviary serve [DB] [BIND]` starts the service, defaulting to the per-user database and `127.0.0.1:7432`; an explicit DB remains supported. `aviary paths` prints the database and detached-service log paths as JSON. They use absolute `XDG_DATA_HOME` and `XDG_STATE_HOME` bases, falling back to `HOME/.local/share` and `HOME/.local/state`. Default startup refuses when legacy SQLite files are found in the current directory; `aviary data-transition` prints the non-overwriting offline backup guide. `aviary tui` starts or reuses a local service at `127.0.0.1:7432`; `aviary tui --local-address 127.0.0.1:PORT` selects another IPv4 loopback endpoint. Both verify service protocol and canonical database path. An explicit positional `aviary tui ADDRESS` only connects and never starts a service. The local child continues after TUI exit and logs to the per-user state path. A startup timeout is an unknown outcome: the child may still start. `aviary call ADDRESS JSON` sends one operation; ADDRESS is `host:port`, and JSON is one serialized object. Use `aviary call ADDRESS - < operation.json` to read one JSON operation from standard input until EOF; this avoids operating-system command-line argument limits. Input is limited to 1 MiB including whitespace, and the serialized wire envelope must also fit the request frame limit. Malformed or oversized input exits nonzero before sending. `aviary wait ADDRESS ID` waits for a decision answer or deferral event, while `aviary wait-message ADDRESS ID` waits for a direct message response. Both subscribe to change hints and reread durable state; they exit on a connection or service error. Restart with the retained ID and, for a consumed deferral, its event cursor after an interruption.

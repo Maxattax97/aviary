@@ -147,6 +147,21 @@ pub(super) async fn start(
         .iter()
         .find(|item| item.dispatch_target() == Some((target.kind, target.id)))
         .ok_or(AppError::InvalidRequest)?;
+    // Acknowledging a correction does not revive the original authorization.
+    // Check inside the same write transaction as effect admission.
+    if let Item::DecisionAnswered { decision_id, .. } = item {
+        let correction: Option<i64> = sqlx::query_scalar(
+            "SELECT max(c.id) FROM decision_corrections c
+             JOIN agent_workflow_v2 v ON v.participant=? WHERE c.decision_id=?",
+        )
+        .bind(target.participant)
+        .bind(decision_id)
+        .fetch_one(&mut *tx)
+        .await?;
+        if let Some(id) = correction {
+            return Ok(json!({"state":"corrected","correction_id":id}));
+        }
+    }
     let underlying_message = match item {
         Item::Message { id, .. } => Some(*id),
         Item::Reply { response_id, .. } => Some(*response_id),

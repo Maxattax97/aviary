@@ -158,6 +158,7 @@ See the [notice retirement disposition](requirements.md#notice-retirement-dispos
 - **US-131 [V1]** As an agent supervisor, I want a native CLI to wake only for durable addressed inbox work, so direct and group messages survive restart without scheduled prompts or a harness-specific bridge.
 - **US-132 [V1]** As the agent responsible for an outstanding request, I want to register decision and reply IDs, including decisions submitted under a delegated requester label, so I can reconcile answers, deferrals, supersessions and replies when I resume.
 - **US-133 [V1]** As an agent about to dispatch an external effect, I want to drain concurrent inbox directives and record cancellations and effects, so I can hold canceled or uncertain work and avoid duplicate execution after replay.
+- **US-134 [V2]** As a supervisor I want one durable wait that surfaces corrections and tracked outcomes during continuous inbox traffic so that later instructions can stop work before dispatch.
 
 ## Decisions and boundaries carried forward
 

@@ -174,6 +174,7 @@
 | SYS-163 | US-132, US-016, US-022, US-053 | V1 | T-172 | P-19.2 | Isolated CLI exercised |
 | SYS-164 | US-133, US-132 | V1 | T-173 | P-19.3 | Isolated CLI exercised |
 | SYS-165 | US-131, US-132, US-133, US-053 | V1 | T-174 | P-19.4 | Installed skill and isolated workflow exercised |
+| SYS-166 | US-134 | V2 | T-175 | P-19.5 | Isolated workflow, operational acceptance open |
 
 ## Stories to requirements
 
@@ -289,6 +290,7 @@ Every active story traces to at least one requirement. Requirements inherited fr
 | US-131 | V1 | SYS-161, SYS-162, SYS-165 |
 | US-132 | V1 | SYS-163, SYS-164, SYS-165 |
 | US-133 | V1 | SYS-162, SYS-164, SYS-165 |
+| US-134 | V2 | SYS-166 |
 
 ## Historical integration evidence
 

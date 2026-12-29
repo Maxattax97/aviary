@@ -1015,6 +1015,13 @@ pub enum AgentWorkflowAction {
     Status,
     Pending,
     Reserve,
+    ReserveV2,
+    PendingV2,
+    DisableCorrections,
+    AckCorrection {
+        batch: i64,
+        id: i64,
+    },
     Track {
         target: AgentTrackKind,
         id: i64,

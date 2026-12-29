@@ -24,9 +24,20 @@ pub(crate) enum Command {
     /// Read the checkpoint and pending batch ID.
     Status,
     /// Recover the exact pending batch explicitly after an interruption.
-    Pending,
+    Pending {
+        /// Replay a correction-aware reservation.
+        #[arg(long)]
+        corrections: bool,
+    },
+    /// Return an idle stream to legacy waits after transferring correction coverage.
+    DisableCorrections,
+    /// Confirm a reviewed correction for its retained recipient before batch ack.
+    AckCorrection { batch: i64, id: i64 },
     /// Reserve a newly available batch and return it once as JSON.
     Wait {
+        /// Persistently opt into fair inbox, decision, reply and correction batches.
+        #[arg(long)]
+        corrections: bool,
         /// Announce the connection as a participant inbox listener.
         #[arg(long)]
         announce_presence: bool,
@@ -99,11 +110,25 @@ pub(crate) async fn run(
         return output(network::call(address, &Operation::AgentWorkflowStore).await?);
     }
     let store = store.ok_or_else(|| AppError::Task("pin the service store with --store".into()))?;
+    if matches!(
+        command,
+        Command::Wait {
+            corrections: true,
+            ..
+        } | Command::Pending { corrections: true }
+            | Command::AckCorrection { .. }
+            | Command::DisableCorrections
+    ) {
+        check_version(address, &store).await?;
+    }
     let action = match command {
         Command::Store => return Err(AppError::InvalidRequest),
         Command::Init { after } => AgentWorkflowAction::Init { after },
         Command::Status => AgentWorkflowAction::Status,
-        Command::Pending => AgentWorkflowAction::Pending,
+        Command::Pending { corrections: true } => AgentWorkflowAction::PendingV2,
+        Command::Pending { corrections: false } => AgentWorkflowAction::Pending,
+        Command::AckCorrection { batch, id } => AgentWorkflowAction::AckCorrection { batch, id },
+        Command::DisableCorrections => AgentWorkflowAction::DisableCorrections,
         Command::Track { target, id } => AgentWorkflowAction::Track { target, id },
         Command::Tracks { offset } => AgentWorkflowAction::Tracks { offset },
         Command::Drain { after } => AgentWorkflowAction::Drain { after },
@@ -138,11 +163,18 @@ pub(crate) async fn run(
             detail,
         },
         Command::Ack { batch } => AgentWorkflowAction::Ack { batch },
-        Command::Wait { announce_presence } => {
+        Command::Wait {
+            announce_presence,
+            corrections,
+        } => {
             let operation = Operation::AgentWorkflow {
                 store,
                 participant: participant.clone(),
-                action: AgentWorkflowAction::Reserve,
+                action: if corrections {
+                    AgentWorkflowAction::ReserveV2
+                } else {
+                    AgentWorkflowAction::Reserve
+                },
             };
             return output(wait(address, &participant, announce_presence, &operation).await?);
         }
@@ -162,6 +194,22 @@ pub(crate) async fn run(
 
 fn output(result: Value) -> Result<()> {
     writeln!(std::io::stdout().lock(), "{result}")?;
+    Ok(())
+}
+
+// Older servers can discard an unknown action without a reply. Probe with
+// their existing read operation before entering a retrying wait.
+async fn check_version(address: &str, store: &str) -> Result<()> {
+    let capabilities =
+        network::call_with_timeout(address, &Operation::AgentWorkflowStore, 2_000).await?;
+    if capabilities.get("store").and_then(Value::as_str) != Some(store) {
+        return Err(AppError::Task("agent workflow store changed".into()));
+    }
+    if capabilities.get("workflow_version").and_then(Value::as_u64) != Some(2) {
+        return Err(AppError::Task(
+            "service lacks correction-aware workflow v2".into(),
+        ));
+    }
     Ok(())
 }
 
@@ -194,6 +242,17 @@ async fn wait(
                 _ => return Err(AppError::InvalidFrame),
             },
             Err(AppError::Timeout | AppError::Zmq(_)) => {
+                if let Operation::AgentWorkflow {
+                    store,
+                    action: AgentWorkflowAction::ReserveV2,
+                    ..
+                } = reserve
+                {
+                    match check_version(address, store).await {
+                        Ok(()) | Err(AppError::Timeout | AppError::Zmq(_)) => {}
+                        Err(error) => return Err(error),
+                    }
+                }
                 // Back off only on transport failure. If the reservation
                 // committed, its pending batch survives the retry.
                 tokio::time::sleep(Duration::from_secs(1)).await;

@@ -3897,3 +3897,18 @@ The three `tests/agent_workflow_*.py` scripts, `tests/wait_inbox.py`,
 The test harness uses Python. The skill examples require only a shell and
 Aviary. These checks do not establish automatic skill selection, host wake
 delivery, remote operation or OS-crash recovery.
+
+### T-175 / P-19.5 — Fair waits and migration
+
+On 2026-12-28 the isolated `tests/agent_workflow_corrections.py` passed
+with `AVIARY_V31_BINARY` set to a pre-change 07af822 executable. It verified
+explicit rejection on the old service, pending replay after upgrade and an
+old consumer after rollback on the upgraded service. Without that variable
+the test constructs the prior schema locally. A simulated host dropped a
+wake for an already answered delegated decision without inbox traffic.
+The retained reservation replayed after restart and acknowledged once.
+Continuous inbox arrivals did not starve other lanes. The test checked
+late and repeated corrections, acknowledgment retry and a fresh dispatch
+held by correction. Existing inbox, tracks, effects, correction service,
+standing approval and timeline deferral process checks passed locally.
+This does not verify live bridge migration, OS-crash recovery or real host wake delivery.

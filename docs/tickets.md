@@ -241,3 +241,4 @@ V1-11, P-14.4, P-16.4 and L-20.3 are retired. Earlier evidence remains in
 | P-19.2 | P0 | P-19.1, P-11.3 | Durable decision and requested-reply registration, event reconciliation, and delegated requester labels. Isolated CLI and restart exercised. | SYS-163 / T-172 |
 | P-19.3 | P0 | P-19.2 | Cancellation precedence, inbox drain before effect, and retained effect reconciliation. Isolated CLI exercised, including concurrent arrival and restart. | SYS-164 / T-173 |
 | P-19.4 | P0 | P-19.1, P-19.2, P-19.3, V1-14 | Reconnect and portable agent workflow including the bundled skill, Chief contract handoff, and real CLI walkthrough. Isolated verification exercised. | SYS-165 / T-174 |
+| P-19.5 | P0 | P-19.4, L-03 | Negotiate correction-aware fair waits, preserve pending work and guard effect admission. | SYS-166 / T-175 |

@@ -59,14 +59,22 @@ with `aviary agent-workflow ADDRESS PARTICIPANT --store STORE`.
    `track decision ID` and `track reply ORIGINAL_MESSAGE_ID`, including delegated
    requests. Check `requester`, page through `tracks --offset N` using `next_offset`
    and restore missing registrations. Earlier outcomes are recoverable.
-2. Supervise `wait --announce-presence`. Only `state:"new"` warrants a fresh host
+2. If `store` advertises `workflow_version: 2` and you own the stream, supervise
+   `wait --corrections --announce-presence`. This persists the mode and rotates
+   among inbox, decisions, replies and corrections. Replay with
+   `pending --corrections`. On older native streams use `wait --announce-presence`,
+   `pending` and separate correction coverage. Only `state:"new"` warrants a fresh host
    wake. The CLI reserves a batch and exits. It cannot wake a model on its own.
    On `pending`, avoid duplicate wakes. If delivery was interrupted, verify the
-   owner has stopped and use `pending` to replay. Reconcile prior receipts,
+   owner has stopped and replay in the same mode. Reconcile prior receipts,
    cancellations and external work before acting.
 3. Review the whole batch. Verify answers with `decision_status` including
    supersession and replies with `get_message_response`. Check corrections
-   separately. Before each dispatch run `drain`, then `drain --after THROUGH`
+   separately. For a `correction`, reconcile the original decision and prior
+   work, then run `ack-correction BATCH ID` before batch ack. The original
+   recipient is retained even for delegated decisions. On `corrected`, hold
+   the original effect even if the correction has been acknowledged.
+   Before each dispatch run `drain`, then `drain --after THROUGH`
    while `more` is true. Review all messages for stops, including later arrivals.
    Save the final `through`. Leave later work for its own batch. Record stops
    with `cancel TARGET ID --reason TEXT`. Hold conflicts even after approval.

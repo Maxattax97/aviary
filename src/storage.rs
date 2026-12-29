@@ -152,7 +152,7 @@ impl Storage {
     }
 
     async fn migrate(pool: &SqlitePool) -> Result<()> {
-        const CURRENT_SCHEMA_VERSION: i64 = 31;
+        const CURRENT_SCHEMA_VERSION: i64 = 32;
         let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
         let version: i64 = sqlx::query_scalar("PRAGMA user_version")
             .fetch_one(&mut *tx)
@@ -589,6 +589,18 @@ impl Storage {
         if version < 31 {
             Self::migrate_agent_effects(&mut tx).await?;
             sqlx::query("PRAGMA user_version = 31")
+                .execute(&mut *tx)
+                .await?;
+        }
+        if version < 32 {
+            sqlx::query(
+                "CREATE TABLE IF NOT EXISTS agent_workflow_v2 (
+                participant TEXT PRIMARY KEY REFERENCES agent_workflow_streams(participant)
+            )",
+            )
+            .execute(&mut *tx)
+            .await?;
+            sqlx::query("PRAGMA user_version = 32")
                 .execute(&mut *tx)
                 .await?;
         }
@@ -6376,7 +6388,7 @@ mod tests {
         )
         .fetch_one(&second.pool)
         .await?;
-        assert_eq!(version, 31);
+        assert_eq!(version, 32);
         assert_eq!(keys, 1);
         assert_eq!(positions, 1);
         let (a, b) = tokio::join!(first.join_all("a".into()), second.join_all("b".into()));

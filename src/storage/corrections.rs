@@ -144,34 +144,44 @@ impl Storage {
         id: i64,
         participant: String,
     ) -> Result<Value> {
+        let mut tx = self.pool.begin().await?;
+        let receipt = Self::record_correction_ack(&mut tx, identity, id, participant).await?;
+        tx.commit().await?;
+        Ok(receipt)
+    }
+
+    pub(super) async fn record_correction_ack(
+        tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+        identity: String,
+        id: i64,
+        participant: String,
+    ) -> Result<Value> {
         if identity.trim().is_empty() || identity.len() > 256 || id <= 0 || participant.is_empty() {
             return Err(AppError::InvalidRequest);
         }
         let payload = serde_json::to_string(&json!({"id":id,"participant":participant}))?;
-        let mut tx = self.pool.begin().await?;
         let inserted = sqlx::query("INSERT INTO submission_keys(identity,kind,payload) VALUES (?, 'correction_ack', ?) ON CONFLICT(identity) DO NOTHING")
-            .bind(&identity).bind(&payload).execute(&mut *tx).await?.rows_affected() == 1;
+            .bind(&identity).bind(&payload).execute(&mut **tx).await?.rows_affected() == 1;
         let acknowledged_at: i64 = if inserted {
             let acknowledged: Option<i64> = sqlx::query_scalar("UPDATE decision_corrections SET acknowledged_at=COALESCE(acknowledged_at,unixepoch()) WHERE id=? AND recipient=? RETURNING acknowledged_at")
-                .bind(id).bind(&participant).fetch_optional(&mut *tx).await?;
+                .bind(id).bind(&participant).fetch_optional(&mut **tx).await?;
             let acknowledged = acknowledged.ok_or(AppError::RequestNotFound)?;
             sqlx::query("UPDATE submission_keys SET record_id=? WHERE identity=?")
                 .bind(id)
                 .bind(&identity)
-                .execute(&mut *tx)
+                .execute(&mut **tx)
                 .await?;
             acknowledged
         } else {
-            Self::retry_id(&mut tx, &identity, "correction_ack", &payload).await?;
+            Self::retry_id(tx, &identity, "correction_ack", &payload).await?;
             sqlx::query_scalar(
                 "SELECT acknowledged_at FROM decision_corrections WHERE id=? AND recipient=?",
             )
             .bind(id)
             .bind(&participant)
-            .fetch_one(&mut *tx)
+            .fetch_one(&mut **tx)
             .await?
         };
-        tx.commit().await?;
         Ok(json!({"id":id,"acknowledged_at":acknowledged_at}))
     }
 }

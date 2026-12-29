@@ -417,7 +417,8 @@ pub async fn serve(database_path: &str, address: &str, ready: bool) -> Result<()
             Operation::Submit { .. }
                 | Operation::SubmitProjectDecision { .. }
                 | Operation::AgentWorkflow {
-                    action: crate::protocol::AgentWorkflowAction::Track { .. },
+                    action: crate::protocol::AgentWorkflowAction::Track { .. }
+                        | crate::protocol::AgentWorkflowAction::AckCorrection { .. },
                     ..
                 }
                 | Operation::PublishCapabilities { .. }

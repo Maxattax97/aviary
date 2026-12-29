@@ -37,6 +37,9 @@ jobs:
       - name: Exercise portable skill examples
         run: python3 tests/skill_smoke.py
 
+      - name: Exercise fair waits and correction recovery
+        run: python3 tests/agent_workflow_corrections.py
+
   macos-storage:
     name: macOS storage tests
     runs-on: macos-latest

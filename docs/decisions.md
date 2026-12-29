@@ -1719,3 +1719,16 @@ second attempt. Existing handled receipts fence late tracking of an
 already-processed reply. Use a stable effect key, reconcile the external
 outcome, and record the verified disposition before acknowledgment. Keep
 the trusted routing boundary and human approval rules.
+
+### Correction-aware reservations
+
+Use additive workflow actions `reserve_v2` and `pending_v2` and persist opt-in
+per stream. An older daemon can discard an unfamiliar request, so check the
+existing store response for support first. Preserve the legacy inbox-first
+algorithm for old consumers. Rotate the first eligible lane using the durable
+reservation generation. This also bounds starvation with large payloads that
+cannot share one frame. Retain addressed replies in inbox order. Reuse the
+original correction receipt for delegated handling, with no new global cursor
+that could skip an older correction after registration. In this mode any
+correction fences a fresh effect on that answer. The supervisor reconciles
+prior work and owns delivery to the host.

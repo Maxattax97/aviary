@@ -96,9 +96,10 @@ pub(super) async fn list(
     Ok(json!({"tracks":tracks,"next_offset":next}))
 }
 
-pub(super) async fn fill_outcomes(
+pub(super) async fn fill_decisions(
     tx: &mut SqliteConnection,
     participant: &str,
+    cursor: Option<i64>,
     batch: &mut Batch,
 ) -> Result<()> {
     {
@@ -109,9 +110,15 @@ pub(super) async fn fill_outcomes(
              FROM agent_workflow_tracks t JOIN requests r ON r.id=t.record_id
              WHERE t.participant=? AND t.kind='decision' AND t.terminal=0
                AND (r.answer IS NOT NULL OR next_deferral IS NOT NULL)
-             ORDER BY t.record_id LIMIT ?",
+               AND (?2 IS NULL OR NOT EXISTS (
+                 SELECT 1 FROM message_recipients mr
+                 LEFT JOIN message_recipient_state s ON s.participant=mr.participant AND s.message_id=mr.message_id
+                 WHERE mr.participant=?1 AND mr.message_id=json_extract(r.answer,'$.message_id')
+                   AND mr.message_id>?2 AND coalesce(s.state,0)!=2))
+             ORDER BY t.record_id LIMIT ?3",
         )
         .bind(participant)
+        .bind(cursor)
         .bind(BATCH_ITEMS as i64)
         .fetch(&mut *tx);
         while let Some((decision_id, requester, answer, deferral)) = rows.try_next().await? {
@@ -149,14 +156,28 @@ pub(super) async fn fill_outcomes(
             }
         }
     }
+    Ok(())
+}
+
+pub(super) async fn fill_replies(
+    tx: &mut SqliteConnection,
+    participant: &str,
+    cursor: Option<i64>,
+    batch: &mut Batch,
+) -> Result<()> {
     let mut rows = sqlx::query_as::<_, (i64, String, i64, String)>(
         "SELECT t.record_id,t.requester,r.response_id,m.payload
          FROM agent_workflow_tracks t JOIN message_responses r ON r.request_id=t.record_id
          JOIN messages m ON m.id=r.response_id
          WHERE t.participant=? AND t.kind='reply' AND t.terminal=0
-         ORDER BY t.record_id LIMIT ?",
+           AND (?2 IS NULL OR NOT EXISTS (
+             SELECT 1 FROM message_recipients mr
+             LEFT JOIN message_recipient_state s ON s.participant=mr.participant AND s.message_id=mr.message_id
+             WHERE mr.participant=?1 AND mr.message_id=m.id AND m.id>?2 AND coalesce(s.state,0)!=2))
+         ORDER BY t.record_id LIMIT ?3",
     )
     .bind(participant)
+    .bind(cursor)
     .bind(BATCH_ITEMS as i64)
     .fetch(tx);
     while let Some((request_id, requester, response_id, payload)) = rows.try_next().await? {
@@ -179,6 +200,17 @@ pub(super) async fn acknowledge(
     item: &Item,
 ) -> Result<()> {
     let (kind, id) = match item {
+        Item::Correction { id, recipient, .. } => {
+            let confirmed: bool = sqlx::query_scalar(
+                "SELECT EXISTS(SELECT 1 FROM decision_corrections WHERE id=? AND recipient=? AND acknowledged_at IS NOT NULL)"
+            ).bind(id).bind(recipient).fetch_one(tx).await?;
+            if !confirmed {
+                return Err(AppError::Task(
+                    "acknowledge each correction before batch acknowledgment".into(),
+                ));
+            }
+            return Ok(());
+        }
         Item::Message { .. } => return Ok(()),
         Item::DecisionDeferred {
             decision_id,

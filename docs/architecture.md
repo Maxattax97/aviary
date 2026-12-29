@@ -270,3 +270,11 @@ are durable. A free-text directive remains a message for the agent to
 interpret. Before effects, the CLI exposes retained decision/reply status
 and outstanding inbox work so the harness can hold conflicts. An effect
 whose outcome is unknown requires reconciliation with its external target.
+
+### Correction-aware supervisor
+
+The service owns the reservation generation, opt-in mode, original recipient
+receipts and transactional dispatch guard. The CLI checks the store capability
+and blocks on changes. One external supervisor owns registration, wake delivery,
+lost-wake reconciliation and rearming. It must retain previous dispositions
+when migrating from a separate bridge. See [the CLI migration contract](cli.md#supervisor-migration-and-rollback).
