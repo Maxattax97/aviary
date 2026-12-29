@@ -3912,3 +3912,24 @@ late and repeated corrections, acknowledgment retry and a fresh dispatch
 held by correction. Existing inbox, tracks, effects, correction service,
 standing approval and timeline deferral process checks passed locally.
 This does not verify live bridge migration, OS-crash recovery or real host wake delivery.
+
+### T-176 / P-19.6 — Native submissions
+
+On 2026-12-28 `cargo test --locked` passed with seven ignored checks.
+`python3 tests/agent_writes.py` used disposable services and a libzmq proxy
+to lose a committed receipt and kill a client after acceptance before track.
+Recovery preserved one submission and resumed registration by ID. Checks
+covered Unicode and bounded stdin, invalid options, identity conflicts,
+all report scopes, atomic handling, mismatched checkpoints, explicit bridge
+handoff and an uninitialized tracking owner. A separate disposable service
+running the installed b6f8d39 binary accepted a bridge decision and its
+cached resume. No production stream changed owners.
+
+The installed skill matched its source and all eight shell examples ran
+with only Aviary on PATH. Skill restart, correction-aware wait, local
+decision, legacy inbox wait, CLI stdin and communications outbox checks
+passed. The historical outbox test now expects first-time notice rejection
+while still exercising decision and reply receipt recovery. Standalone
+`cargo clippy --locked` reported 86 errors on lines present in 07af822.
+No new agent command or workflow module appeared in those diagnostics.
+No remote deployment, human acceptance or OS-crash test was performed.

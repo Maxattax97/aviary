@@ -140,6 +140,12 @@ Run `aviary watch ADDRESS` to stream agent-facing connection and change hints; r
 
 The [CLI and operation reference](docs/cli.md) documents every current operation, result shape and an executable workflow. The [portable agent skill](skills/aviary/SKILL.md) contains CLI examples for decisions and messaging and can be copied to a compatible agent or supplied as instructions. An installed binary provides the matching files without a checkout: `aviary skill` prints the skill and `aviary skill --reference` prints the operation reference. It does not require MCP.
 
+Agents can use [ask, send, reply and report](docs/cli.md#native-agent-submissions)
+with an outbox file, then recover an interrupted write with
+`aviary agent-write-resume FILE`. For ongoing delivery, use one supervisor
+with [correction-aware waits](docs/cli.md#one-wait-for-inbox-decisions-replies-and-corrections).
+On an existing bridge, explicitly hand off request IDs and verify tracking.
+
 For larger operations, use `aviary call ADDRESS - < operation.json` to read the JSON from standard input instead of passing it as a command-line argument. The input and wire-frame limits are described in the CLI reference.
 
 ## Reliability and interface limits

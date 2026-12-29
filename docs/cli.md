@@ -14,6 +14,55 @@ It also retains `report_agent_status`, `report_project_work`, `report_shared_wor
 
 `publish_capabilities` can likewise be staged, including an empty capability list to withdraw a declaration. The same acceptance-order rule applies to previously unaccepted declarations for one participant or group. The service checks that a group channel exists when the report is sent.
 
+## Native agent submissions
+
+Each command takes a fresh `--outbox FILE` in a private directory. The CLI
+generates a submission identity unless you supply `--identity KEY`. It stores
+the destination, operation and tracking owner before sending, then writes
+`FILE.receipt` on acceptance. Keep both files together. Use the same service
+database for recovery. Enrollment and stream initialization are separate.
+
+| Command | Inputs |
+| --- | --- |
+| `ask ADDRESS PARTICIPANT` | `--question TEXT`, repeatable `--option TEXT`, optional `--project ID`, `--importance 0..5`, zero-based `--recommend INDEX --reason TEXT`, context, explanation, activity and action detail |
+| `send ADDRESS PARTICIPANT` | `--channel NAME`, either `--to LABEL` or `--group`, `--body TEXT`, optional `--expect-reply` for direct requests |
+| `reply ADDRESS PARTICIPANT ID` | `--body TEXT` replies to the original request. Add `--handle` for atomic handling and reply. With `--handle` alone mark handled without replying. |
+| `report agent ADDRESS PARTICIPANT` | `--status TEXT` |
+| `report project ADDRESS PARTICIPANT PROJECT` | Repeat `--owner LABEL` for all owners, include `--update TEXT` and optionally `--result TEXT`. The participant is the author. |
+| `report shared ADDRESS PARTICIPANT ID` | Owners, update, `--status in_progress\|blocked` and optional `--decision ID` |
+| `report independent ADDRESS PARTICIPANT KEY` | `--description TEXT`, update and optional owners, status or decision. Use `completed` for a final report. |
+
+Replace a question, body, agent status or update flag and value with
+`--question-stdin`, `--body-stdin`, `--status-stdin` or `--update-stdin`
+for bounded UTF-8 input. Newlines are preserved. Encoded operation limits
+still apply. Use the installed subcommand help for all flags.
+
+For decisions and requested replies choose `--store STORE` to register with
+the initialized native stream, optionally using `--track-as OWNER`. Check
+the destination before submitting. The store preflight and submission are
+separate requests. Keep the endpoint stable. Use `--bridge` with a legacy
+consumer instead and give it the returned ID, requester, owner and stop
+condition immediately. This mode requires no workflow operations.
+
+Inspect the exit status and JSON. Local argument errors can occur before
+a file or JSON result exists. `acceptance: accepted` includes the original
+receipt and ID. A handled reply returns its reply ID, with the handled
+message ID inside the receipt. `tracking: registered` confirms registration.
+`bridge` requires external registration. `not_requested` has no tracking
+obligation. `required` on acceptance means coverage is missing even though
+the write succeeded. Fix the owner or stream and resume.
+
+Use `aviary agent-write-resume FILE` after a crash, lost receipt or tracking
+failure. A matching local receipt skips submission and resumes registration.
+Otherwise the CLI retries the exact retained operation. Never replace an
+unknown submission with a fresh identity. If still uncertain, reconcile
+with the owner. A confirmed rejection requires investigating the cause.
+For an explicit transfer after confirmed acceptance, resume with `--bridge`
+and verify the handoff. This does not cancel an existing native registration.
+Keep one active owner. Generic `outbox-send` rejects native files to prevent
+accidentally skipping registration. Existing JSON operations and generic
+outboxes remain supported.
+
 ## Native agent workflow
 
 Run `aviary agent-workflow ADDRESS PARTICIPANT store` to read the stable

@@ -159,6 +159,7 @@ See the [notice retirement disposition](requirements.md#notice-retirement-dispos
 - **US-132 [V1]** As the agent responsible for an outstanding request, I want to register decision and reply IDs, including decisions submitted under a delegated requester label, so I can reconcile answers, deferrals, supersessions and replies when I resume.
 - **US-133 [V1]** As an agent about to dispatch an external effect, I want to drain concurrent inbox directives and record cancellations and effects, so I can hold canceled or uncertain work and avoid duplicate execution after replay.
 - **US-134 [V2]** As a supervisor I want one durable wait that surfaces corrections and tracked outcomes during continuous inbox traffic so that later instructions can stop work before dispatch.
+- **US-135 [V1]** As an agent I want to ask, send, reply and report from the shell and recover after a lost receipt or interrupted registration without writing a wrapper.
 
 ## Decisions and boundaries carried forward
 

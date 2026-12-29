@@ -94,18 +94,24 @@ with `aviary agent-workflow ADDRESS PARTICIPANT --store STORE`.
 
 ## Send safely
 
-Use `aviary call ADDRESS JSON` or `aviary call ADDRESS - < operation.json`.
-Success prints JSON. Check the exit status. Replace the sample labels, IDs,
-content and identities below before use. Write literal JSON with proper escaping.
-Never splice untrusted text into shell commands.
+Use `ask`, `send`, `reply` and `report`. Substitute your labels and content.
+Choose a **new private outbox path** for each submission. The CLI retains the
+identity and operation before sending. Save the JSON result and keep both
+the outbox and its `.receipt` file together. Deliver updates in order.
 
-Save each fresh deployment-wide identity and exact operation before sending.
-For supported writes use `aviary outbox-stage FILE ADDRESS JSON`, then
-`aviary outbox-send FILE`. Keep the private file until you save the receipt.
-After a timeout or disconnect, check retained state where possible. To recover
-an unknown receipt retry once against the same database with unchanged content
-and identity. If still unknown, stop and report it. Never mint a replacement
-identity for that retry. Deliver queued updates in order.
+For decisions and requested replies, set `AVIARY_STORE` to the pinned store
+of the initialized stream. Use `--track-as OWNER` for an agreed supervisor.
+If an existing bridge owns delivery instead, replace `--store "$AVIARY_STORE"`
+with `--bridge` and hand it the returned ID immediately. Verify registration.
+A bridge receipt alone leaves tracking to you.
+
+Check exit status **and** JSON. On `accepted` with `tracking: required`,
+restore the tracking owner and run `aviary agent-write-resume FILE`.
+After interruption or unknown acceptance, verify the destination and resume
+the same file once. If still uncertain, stop and report the gap. Never create
+a second submission for recovery. Investigate a confirmed rejection before
+changing content. Use `aviary call ADDRESS - < operation.json` for other
+operations. Preserve their exact identity and content for uncertain retries.
 
 ### Ask the operator
 
@@ -114,21 +120,18 @@ Name the actor and concrete action in the question and each option. For a pause
 say what waits and what resumes it. Offer zero or more real choices. The operator
 can always answer freely. Use importance 0–5 by consequence (0 routine, 4 blocked
 work with serious consequences, 5 critical). Respect operator overrides.
-A zero-based recommendation requires a nonempty reason. Use `action_detail`
+A zero-based recommendation requires a nonempty reason. Use `--action-detail`
 for a safe command or dialog the operator needs to inspect.
 
 ```sh
-aviary call "$AVIARY_ADDR" - <<'JSON'
-{"op":"submit","request":{"identity":"skill-decision","agent":"agent-a",
- "question":"Should agent-a publish the report?","importance":4,
- "options":["agent-a holds the report unpublished until the operator reviews it",
-            "agent-a publishes the report"],
- "recommendation":1,"reason":"The report checks passed"}}
-JSON
+aviary ask "$AVIARY_ADDR" "$AVIARY_AGENT" --outbox skill-decision \
+  --store "$AVIARY_STORE" --question 'Should agent-a publish the report?' \
+  --option 'agent-a holds the report unpublished until the operator reviews it' \
+  --option 'agent-a publishes the report' --importance 4 \
+  --recommend 1 --reason 'The report checks passed'
 ```
 
-Save the returned `id` and register or wait on that decision. For managed projects use
-`submit_project_decision` with `project_id` and `request`, or link an existing
+Save the returned `id`. For managed projects add `--project ID`, or link an existing
 decision with `associate_decision` after checking its current project.
 
 - Act only on an explicit answer within your authority. Preserve custom text
@@ -143,29 +146,25 @@ decision with `associate_decision` after checking its current project.
 
 ### Message another participant
 
-Both labels must belong to the channel. Use `"target":{"kind":"group"}` for
-fan-out. For a required direct response set `expects_reply` and retain the
+Both labels must belong to the channel. Use `--group` for
+fan-out. For a required direct response set `--expect-reply` and retain the
 returned request ID. Acceptance records the audience. Even observed listener
 presence cannot prove receipt or action. Report a delivery rejection only
 when confirmed.
 
 ```sh
-aviary call "$AVIARY_ADDR" - <<'JSON'
-{"op":"send_message","message":{"identity":"skill-message","channel":"team",
- "sender":"agent-a","target":{"kind":"participant","name":"agent-b"},
- "body":"Please review","expects_reply":true}}
-JSON
+aviary send "$AVIARY_ADDR" "$AVIARY_AGENT" --outbox skill-message \
+  --channel team --to agent-b --body 'Please review' \
+  --expect-reply --store "$AVIARY_STORE"
 ```
 
-After processing, use `handle_message` to mark handled and optionally reply
-atomically. A separate `reply_message` leaves handling state unchanged.
+As the recipient, use `reply --handle` after processing to mark handled and
+optionally reply atomically. Plain `reply` leaves handling state unchanged.
 Use `send_peer_followup` for another linked request.
 
 ```sh
-aviary call "$AVIARY_ADDR" - <<JSON
-{"op":"handle_message","identity":"skill-handled","id":$AVIARY_MESSAGE_ID,
- "participant":"agent-b","reply":"Reviewed"}
-JSON
+aviary reply "$AVIARY_ADDR" agent-b "$AVIARY_MESSAGE_ID" \
+  --outbox skill-handled --handle --body Reviewed
 ```
 
 For a clarification, reply to its message ID. For a revision proposal, inspect
@@ -222,28 +221,26 @@ supply a correctly encoded operation file.
   changes with all responsible owners and put the final artifact in `result`.
   Only update project status, description or priority separately when authorized
   and current evidence warrants it. A report alone leaves project state unchanged.
-- **Shared queue** — use `claim_work` and `report_shared_work`. Verify the current
+- **Shared queue** — use `claim_work` and `report shared`. Verify the current
   participant and generation before release, resolution or targeted `recover_claim`.
   Claims persist. A retry may return `current:false` and other claims may keep
   work unresolved. Avoid untargeted recovery that could release a replacement.
-- **Standalone** — use `report_independent_work` with a stable work key and fresh
+- **Standalone** — use `report independent` with a stable work key and fresh
   report identities. Include the outcome in the completed update. Use
-  `report_agent_status` for changes to your own status.
+  `report agent` for changes to your own status.
 
 These examples show a project result and a coordinated handoff on another project.
 
 ```sh
-aviary call "$AVIARY_ADDR" - <<'JSON'
-{"op":"report_project_work","identity":"skill-project-result","project_id":"skill-build",
- "owners":["agent-a"],"author":"agent-a","update":"Build finished","result":"Passed; artifact: build.tar"}
-JSON
+aviary report project "$AVIARY_ADDR" "$AVIARY_AGENT" skill-build --outbox skill-project-result \
+  --owner agent-a --update 'Build finished' \
+  --result 'Passed; artifact: build.tar'
 ```
 
 ```sh
-aviary call "$AVIARY_ADDR" - <<'JSON'
-{"op":"report_project_work","identity":"skill-project-handoff","project_id":"release",
- "owners":["agent-b"],"author":"agent-a","update":"Review complete; agent-b owns the release handoff"}
-JSON
+aviary report project "$AVIARY_ADDR" "$AVIARY_AGENT" release --outbox skill-project-handoff \
+  --owner agent-b \
+  --update 'Review complete; agent-b owns the release handoff'
 ```
 
 For direct delegation, capability declarations are advisory. Use `delegate_work`

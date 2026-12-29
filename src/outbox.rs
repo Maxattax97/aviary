@@ -15,10 +15,12 @@ use std::{
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Entry {
+pub(crate) struct Entry {
     version: u8,
-    address: String,
-    operation: Operation,
+    pub(crate) address: String,
+    pub(crate) operation: Operation,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) agent: Option<crate::agent_write::Owner>,
 }
 
 fn valid_text(value: &str, max: usize) -> bool {
@@ -395,14 +397,32 @@ fn validate(entry: &Entry) -> Result<()> {
 }
 
 pub fn stage(path: &Path, address: String, operation: Operation) -> Result<Value> {
+    retain(path, address, operation, None)?;
+    Ok(json!({"state":"retained", "path":path, "acceptance":"unknown"}))
+}
+
+const ENTRY_LIMIT: u64 = MAX_MESSAGE_BYTES + 2048;
+
+pub(crate) fn retain(
+    path: &Path,
+    address: String,
+    operation: Operation,
+    agent: Option<crate::agent_write::Owner>,
+) -> Result<Entry> {
     let entry = Entry {
         version: 1,
         address,
         operation,
+        agent,
     };
     validate(&entry)?;
-    let bytes = serde_json::to_vec(&entry)?;
-    if bytes.len() as u64 >= MAX_MESSAGE_BYTES + 2048 {
+    publish(path, &entry, ENTRY_LIMIT)?;
+    Ok(entry)
+}
+
+pub(crate) fn publish(path: &Path, value: &impl Serialize, limit: u64) -> Result<()> {
+    let bytes = serde_json::to_vec(value)?;
+    if bytes.len() as u64 >= limit {
         return Err(AppError::InvalidFrame);
     }
     let parent = path
@@ -432,20 +452,46 @@ pub fn stage(path: &Path, address: String, operation: Operation) -> Result<Value
     let cleanup = fs::remove_file(&temporary);
     result?;
     cleanup?;
-    Ok(json!({"state":"retained", "path":path, "acceptance":"unknown"}))
+    Ok(())
+}
+
+pub(crate) fn read<T: serde::de::DeserializeOwned>(path: &Path, limit: u64) -> Result<T> {
+    let mut bytes = Vec::new();
+    File::open(path)?.take(limit).read_to_end(&mut bytes)?;
+    if bytes.len() as u64 >= limit {
+        return Err(AppError::InvalidFrame);
+    }
+    Ok(serde_json::from_slice(&bytes)?)
+}
+
+pub(crate) fn load(path: &Path) -> Result<Entry> {
+    let entry = read(path, ENTRY_LIMIT)?;
+    validate(&entry)?;
+    Ok(entry)
 }
 
 pub async fn send(path: PathBuf) -> Result<Value> {
-    let mut bytes = Vec::new();
-    File::open(path)?
-        .take(MAX_MESSAGE_BYTES + 2048)
-        .read_to_end(&mut bytes)?;
-    if bytes.len() as u64 >= MAX_MESSAGE_BYTES + 2048 {
-        return Err(AppError::InvalidFrame);
+    let entry = load(&path)?;
+    if entry.agent.is_some() {
+        return Err(AppError::Task(
+            "resume this outbox with agent-write-resume".into(),
+        ));
     }
-    let entry: Entry = serde_json::from_slice(&bytes)?;
-    validate(&entry)?;
+    let receipt = request(&entry).await?;
+    Ok(json!({"state":"accepted", "receipt":receipt}))
+}
+
+pub(crate) async fn request(entry: &Entry) -> Result<Value> {
     let receipt = network::call(&entry.address, &entry.operation).await?;
+    if !valid_receipt(&entry.operation, &receipt) {
+        return Err(AppError::Task(
+            "invalid receipt; acceptance unknown, retry the unchanged outbox file".into(),
+        ));
+    }
+    Ok(receipt)
+}
+
+pub(crate) fn valid_receipt(operation: &Operation, receipt: &Value) -> bool {
     let valid_report = |expected: Value| {
         receipt
             .get("id")
@@ -458,7 +504,7 @@ pub async fn send(path: PathBuf) -> Result<Value> {
                     .all(|(key, value)| receipt.get(key) == Some(value))
             })
     };
-    let valid = match &entry.operation {
+    match operation {
         Operation::PublishCapabilities {
             kind,
             name,
@@ -486,13 +532,13 @@ pub async fn send(path: PathBuf) -> Result<Value> {
             id,
             participant,
             state,
-        } => valid_message_state_receipt(&receipt, *id, participant, state),
+        } => valid_message_state_receipt(receipt, *id, participant, state),
         Operation::SetSourceFeedback {
             source,
             unhelpful,
             note,
             ..
-        } => valid_source_feedback_receipt(&receipt, source, *unhelpful, note),
+        } => valid_source_feedback_receipt(receipt, source, *unhelpful, note),
         Operation::ReportAgentStatus { agent, status, .. } => {
             valid_report(json!({"agent":agent,"status":status}))
         }
@@ -539,9 +585,9 @@ pub async fn send(path: PathBuf) -> Result<Value> {
         | Operation::ReplyProjectReport { .. }
         | Operation::SupersedeDecision { .. }
         | Operation::RequestClarification { .. }
-        | Operation::ProposeDecisionRevision { .. } => crate::protocol::valid_message_ack(&receipt),
+        | Operation::ProposeDecisionRevision { .. } => crate::protocol::valid_message_ack(receipt),
         Operation::SendPeerFollowup { parent_id, .. } => {
-            crate::protocol::valid_message_ack(&receipt)
+            crate::protocol::valid_message_ack(receipt)
                 && receipt.get("parent_id").and_then(Value::as_i64) == Some(*parent_id)
                 && receipt
                     .get("root_id")
@@ -578,11 +624,11 @@ pub async fn send(path: PathBuf) -> Result<Value> {
                 && receipt.get("resolved").and_then(Value::as_bool).is_some()
         }
         Operation::RespondDelegation { response, .. } => {
-            crate::protocol::valid_message_ack(&receipt)
+            crate::protocol::valid_message_ack(receipt)
                 && receipt.get("request_id").and_then(Value::as_i64) == Some(response.request_id)
         }
         Operation::ReplyMessage { reply, .. } => {
-            crate::protocol::valid_message_ack(&receipt)
+            crate::protocol::valid_message_ack(receipt)
                 && receipt.get("request_id").and_then(Value::as_i64) == Some(reply.request_id)
         }
         Operation::Submit { .. }
@@ -594,13 +640,7 @@ pub async fn send(path: PathBuf) -> Result<Value> {
             .and_then(Value::as_i64)
             .is_some_and(|id| id > 0),
         _ => false,
-    };
-    if !valid {
-        return Err(AppError::Task(
-            "invalid receipt; acceptance unknown, retry the unchanged outbox file".into(),
-        ));
     }
-    Ok(json!({"state":"accepted", "receipt":receipt}))
 }
 
 #[cfg(test)]

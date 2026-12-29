@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Retain decisions, notices and replies across a service outage."""
+"""Retain decisions and replies across an outage and preserve notice retirement."""
 import json
 from pathlib import Path
 from outbox import command
@@ -27,8 +27,13 @@ def main():
             paths.append((path, original))
         restart(service)
         receipts = []
-        for path, original in paths:
+        for (path, original), operation in zip(paths, operations, strict=True):
             result = command("outbox-send", path)
+            if operation["op"] == "submit_notice":
+                # The service permits receipt recovery for old notices only.
+                assert result.returncode != 0 and "notice submissions retired" in result.stderr
+                assert path.read_bytes() == original
+                continue
             assert result.returncode == 0, result.stderr
             receipt = json.loads(result.stdout)
             assert receipt["state"] == "accepted" and receipt["receipt"]["id"] > 0
@@ -37,15 +42,13 @@ def main():
             receipts.append(receipt["receipt"])
         decisions = service.call({"op": "list"})["requests"]
         assert len(decisions) == 1 and decisions[0]["id"] == receipts[0]["id"] and decisions[0]["request"]["question"] == "Choose?"
-        notices = service.call({"op": "notices_page", "offset": 0})["notices"]
-        assert len(notices) == 1 and notices[0]["id"] == receipts[1]["id"]
         replies = service.call({"op": "inbox_page", "participant": "a", "offset": 0})["messages"]
-        assert len(replies) == 1 and replies[0]["id"] == receipts[2]["id"]
-        assert receipts[2]["request_id"] == request_id and replies[0]["message"]["body"] == "Answer"
+        assert len(replies) == 1 and replies[0]["id"] == receipts[1]["id"]
+        assert receipts[1]["request_id"] == request_id and replies[0]["message"]["body"] == "Answer"
         invalid = {"op": "reply_message", "reply": {"identity": "bad", "request_id": 0, "sender": "b", "body": "Answer"}}
         path = Path(service.directory.name) / "invalid.json"
         assert command("outbox-stage", path, service.address, json.dumps(invalid)).returncode != 0 and not path.exists()
-    print("Offline decisions, notices and replies recovered with singular receipts")
+    print("Offline decisions and replies recovered once and new notice rejected")
 
 
 if __name__ == "__main__":

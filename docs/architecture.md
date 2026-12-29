@@ -278,3 +278,12 @@ receipts and transactional dispatch guard. The CLI checks the store capability
 and blocks on changes. One external supervisor owns registration, wake delivery,
 lost-wake reconciliation and rearming. It must retain previous dispositions
 when migrating from a separate bridge. See [the CLI migration contract](cli.md#supervisor-migration-and-rollback).
+
+### Agent writes
+
+The native commands construct existing operations and share validation,
+private file publication and receipt checks with the JSON outbox. The CLI
+owns the local checkpoint. The service owns deduplication and durable track
+registration. A pinned store preflight does not lock an endpoint between
+requests. Keep a single authoritative database at the address throughout
+submission and recovery. See [native agent submissions](cli.md#native-agent-submissions).

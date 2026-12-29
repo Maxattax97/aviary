@@ -77,7 +77,7 @@ def extract_examples(skill: str) -> list[str]:
     blocks = re.findall(r"```sh\n(.*?)\n```", skill, re.DOTALL)
     assert skill.startswith("---\nname: aviary\ndescription: ")
     assert "python" not in skill.lower()
-    markers = ("join-all", '"op":"submit"', "send_message", "handle_message",
+    markers = ("join-all", "aviary ask", "aviary send", "aviary reply",
                "inspect-proposal", "inbox_next", "skill-project-result", "skill-project-handoff")
     if len(blocks) != len(markers):
         raise AssertionError(f"Expected {len(markers)} executable examples, found {len(blocks)}")
@@ -118,11 +118,21 @@ def run_examples(directory: str, skill: str) -> None:
             )
             return [json.loads(line) for line in result.stdout.splitlines()]
 
+        def resume(record: dict) -> dict:
+            output = subprocess.check_output(
+                ["aviary", "agent-write-resume", record["outbox"]], env=env, cwd=directory, timeout=10,
+            )
+            return json.loads(output)
+
+        store = service.call({"op": "agent_workflow_store"})["store"]
+        env["AVIARY_STORE"] = store
+        service.call({"op": "agent_workflow", "store": store, "participant": "agent-a",
+                      "action": {"kind": "init", "after": 0}})
         setup = run_example(0)
         assert setup == [{"channel": "all", "participant": "agent-a"}]
         assert run_example(0) == setup
         [decision] = run_example(1)
-        assert run_example(1) == [decision]
+        assert decision["tracking"] == "registered" and resume(decision) == decision
         assert service.call({"op": "get", "id": decision["id"]})["answer"] is None
         authored = service.call({"op": "operator_record_snapshot", "kind": "decision", "id": decision["id"]})["record"]["request"]
         assert authored["question"] == "Should agent-a publish the report?"
@@ -139,7 +149,8 @@ def run_examples(directory: str, skill: str) -> None:
 
         service.call({"op": "create_project", "id": "skill-build",
                       "description": "Skill build", "status": "in_progress", "priority": 2})
-        [result] = run_example(6)
+        [report] = run_example(6)
+        result = report["receipt"]
         assert result["project_id"] == "skill-build"
         assert result["author"] == "agent-a"
         assert result["result"] == "Passed; artifact: build.tar"
@@ -161,6 +172,7 @@ def run_examples(directory: str, skill: str) -> None:
         assert response["id"] == proposal_id and response["response"] is None
 
         [message] = run_example(2)
+        assert message["tracking"] == "registered"
         env["AVIARY_MESSAGE_ID"] = str(message["id"])
         received = subprocess.run(
             ["aviary", "wait-inbox", service.address, "agent-b", "--after", "0"],
@@ -169,12 +181,12 @@ def run_examples(directory: str, skill: str) -> None:
         assert json.loads(received.stdout)["id"] == message["id"]
         assert json.loads(received.stdout)["message"]["body"] == "Please review"
         [handled] = run_example(3)
-        assert run_example(3) == [handled]
+        assert resume(handled) == handled
         reply = subprocess.run(
             ["aviary", "wait-message", service.address, str(message["id"])],
             env=env, text=True, capture_output=True, timeout=10, check=True,
         )
-        assert json.loads(reply.stdout)["response"]["id"] == handled["reply_id"]
+        assert json.loads(reply.stdout)["response"]["id"] == handled["receipt"]["reply_id"]
 
         def installed_call(operation: dict) -> dict:
             result = subprocess.run(
@@ -208,14 +220,14 @@ def run_examples(directory: str, skill: str) -> None:
         installed_call({"op": "create_project", "id": "release", "description": "Release", "status": "blocked", "priority": 3})
         assert installed_call({"op": "active_projects_page"})["projects"][0]["status"] == "blocked"
         [handoff] = run_example(7)
-        assert handoff["owners"] == ["agent-b"]
-        assert run_example(7) == [handoff]
+        assert handoff["receipt"]["owners"] == ["agent-b"]
+        assert resume(handoff) == handoff
         current = installed_call({"op": "active_projects_page"})["projects"][0]
         assert current["status"] == "blocked" and current["owners"] == ["agent-b"]
         assert current["latest_update"] == "Review complete; agent-b owns the release handoff"
         assert installed_call({"op": "active_projects_page"})["projects"][0] == current
         with sqlite3.connect(Path(service.directory.name) / "state.sqlite") as db:
-            assert db.execute("SELECT COUNT(*) FROM project_work_reports WHERE identity=?", ("skill-project-handoff",)).fetchone()[0] == 1
+            assert db.execute("SELECT COUNT(*) FROM project_work_reports WHERE identity=?", (handoff["identity"],)).fetchone()[0] == 1
         failure = service.run({"op": "get", "id": 999999})
         assert failure.returncode != 0 and "request not found" in failure.stderr
     print("Skill examples: decision, project result, proposal inspection, message recovery, peer exchange, capability and project handoff passed")

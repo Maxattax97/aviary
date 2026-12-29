@@ -1,6 +1,7 @@
 //! Aviary service, command-line client, and operator terminal interface.
 
 mod agent_workflow;
+mod agent_write;
 mod build_info;
 mod client;
 mod error;
@@ -117,6 +118,39 @@ enum Command {
         store: Option<String>,
         #[command(subcommand)]
         command: agent_workflow::Command,
+    },
+    /// Submit a decision and register its outcome for tracking.
+    Ask {
+        #[command(flatten)]
+        delivery: agent_write::Delivery,
+        #[command(flatten)]
+        ask: agent_write::Ask,
+    },
+    /// Send a direct or group message.
+    Send {
+        #[command(flatten)]
+        delivery: agent_write::Delivery,
+        #[command(flatten)]
+        send: agent_write::Send,
+    },
+    /// Reply to or handle an addressed message.
+    Reply {
+        #[command(flatten)]
+        delivery: agent_write::Delivery,
+        #[command(flatten)]
+        reply: agent_write::Reply,
+    },
+    /// Report agent status, project work, shared work, or independent work.
+    Report {
+        #[command(subcommand)]
+        report: agent_write::Report,
+    },
+    /// Resume a retained native write or register its previously accepted ID.
+    AgentWriteResume {
+        path: std::path::PathBuf,
+        /// Hand an already accepted outcome to an external consumer.
+        #[arg(long)]
+        bridge: bool,
     },
     /// Wait for a message response.
     WaitMessage { address: String, id: i64 },
@@ -311,6 +345,17 @@ impl Command {
                 store,
                 command,
             } => agent_workflow::run(&address, participant, store, command).await,
+            Self::Ask { delivery, ask } => {
+                agent_write::run(delivery, agent_write::Command::Ask(ask)).await
+            }
+            Self::Send { delivery, send } => {
+                agent_write::run(delivery, agent_write::Command::Send(send)).await
+            }
+            Self::Reply { delivery, reply } => {
+                agent_write::run(delivery, agent_write::Command::Reply(reply)).await
+            }
+            Self::Report { report } => report.run().await,
+            Self::AgentWriteResume { path, bridge } => agent_write::resume(&path, bridge).await,
             Self::WaitMessage { address, id } => {
                 client::wait_for_message_response(&address, id).await
             }

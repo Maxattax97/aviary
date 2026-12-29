@@ -1732,3 +1732,14 @@ original correction receipt for delegated handling, with no new global cursor
 that could skip an older correction after registration. In this mode any
 correction fences a fresh effect on that answer. The supervisor reconciles
 prior work and owns delivery to the host.
+
+### Native submissions and tracking handoff
+
+Keep the existing wire operations for ask, send, reply and report. Generate
+the identity once and persist the intended tracking owner in the private
+outbox before transmission. A separate acceptance checkpoint binds the full
+retained operation, endpoint and owner to its receipt. This makes a crash
+between acceptance and registration recoverable by ID. A missing checkpoint
+requires an identical retry. The explicit bridge path gives the caller a
+handoff obligation and never claims a supervisor is listening. Keep registration
+and execution authority separate.
